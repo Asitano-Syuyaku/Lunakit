@@ -17,7 +17,7 @@ namespace sead {
 class GraphicsContext {
 public:
     GraphicsContext();
-    virtual ~GraphicsContext() {};
+    virtual ~GraphicsContext(){};
     void apply(sead::DrawContext*) const;
     void applyAlphaTest(sead::DrawContext*) const;
     void applyDepthAndStencilTest(sead::DrawContext*) const;

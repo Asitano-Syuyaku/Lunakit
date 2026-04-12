@@ -26,7 +26,7 @@
 
 class CustomStageManager {
 public:
-    CustomStageManager() {};  // Nothing occurs on construction
+    CustomStageManager(){};  // Nothing occurs on construction
 
     void init(sead::Heap* heap);  // Init and load all data for all custom stage plugin files
 

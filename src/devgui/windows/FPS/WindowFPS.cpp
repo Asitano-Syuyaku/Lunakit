@@ -25,7 +25,7 @@ bool WindowFPS::tryUpdateWinDisplay() {
     nn::oe::OperationMode mode = nn::oe::GetOperationMode();
     auto pos = ImVec2(0.f, 690.f);
     if (mode == nn::oe::OperationMode_Docked)
-        pos.y = 870.f;
+        pos.y = 1300.f;
     ImGui::SetWindowPos(pos);
     ImGui::SetWindowSize(ImVec2(150.f, 30.f));
 
