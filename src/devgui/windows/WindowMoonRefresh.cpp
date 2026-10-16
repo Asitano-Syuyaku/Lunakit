@@ -1,13 +1,16 @@
 #include "devgui/windows/WindowMoonRefresh.h"
 
-#include "nn/swkbd/swkbd.h"
+#include "hk/ro/RoUtil.h"
 
 #include <cstring>
 #include <memory>
 
 #include "devgui/DevGuiManager.h"
 #include "devgui/savedata/DevGuiSaveData.h"
+#include "helpers/ModuleExportLookup.h"
+#include "helpers/SoftwareKeyboard.h"
 #include "imgui.h"
+#include "logger/Logger.hpp"
 
 WindowMoonRefresh::WindowMoonRefresh(DevGuiManager* parent, const char* winName, bool isActiveByDefault)
     : WindowBase(parent, winName, isActiveByDefault) {}
@@ -39,26 +42,44 @@ bool WindowMoonRefresh::tryUpdateWinDisplay() {
         ImGui::SameLine();
         if (ImGui::Button("Japanese / System Keyboard")) {
             mKeyboardTextTooLong = false;
-            // The system keyboard supplies Japanese kana/kanji conversion and UTF-8 output.
-            nn::swkbd::ShowKeyboardArg args{};
-            nn::swkbd::MakePreset(&args.keyboardConfig, nn::swkbd::Preset::Default);
-            args.keyboardConfig.keyboardMode = nn::swkbd::KeyboardMode::ModeFull;
-            args.keyboardConfig.isUseUtf8 = true;
-            args.keyboardConfig.textMaxLength = MaxCharacters;
-            args.keyboardConfig.textMinLength = 0;
-            args.workBufSize = nn::swkbd::GetRequiredWorkBufferSize(false);
-            auto work = std::make_unique<char[]>(args.workBufSize);
-            args.workBuf = work.get();
-            nn::swkbd::SetInitialTextUtf8(&args, mRefreshText);
-            const auto outputSize = nn::swkbd::GetRequiredStringBufferSize();
-            auto output = std::make_unique<char[]>(outputSize);
-            nn::swkbd::String result(outputSize, output.get());
-            mKeyboardFailed = nn::swkbd::ShowKeyboard(&result, args) != 0;
-            if (!mKeyboardFailed && nn::swkbd::GetExitReason() == nn::applet::ExitReason::Normal) {
-                mKeyboardTextTooLong = std::strlen(result.cstr()) >= sizeof(mRefreshText);
-                if (!mKeyboardTextTooLong) {
-                    setRefreshText(result.cstr());
-                    mParent->getSaveData()->queueSaveWrite();
+            SoftwareKeyboard keyboard;
+            if (!keyboard.tryResolve([](const char* name) -> uintptr_t {
+                    for (size_t i = 0; i < hk::ro::getNumModules(); ++i) {
+                        const auto* module = hk::ro::getModuleByIndex(i);
+                        const auto text = module->text(), rodata = module->rodata(), data = module->data();
+                        ModuleExportLookup::Module view{{text.start(), text.size()},
+                                                        {rodata.start(), rodata.size()},
+                                                        {data.start(), data.size()},
+                                                        reinterpret_cast<uintptr_t>(module->getNnModule()->m_pDynamicSection)};
+                        if (const uintptr_t address = ModuleExportLookup::find(view, name))
+                            return address;
+                    }
+                    return 0;
+                })) {
+                mKeyboardFailed = true;
+                Logger::log("System keyboard unavailable: missing %s\n", keyboard.missingSymbol);
+            } else {
+                // The system keyboard supplies Japanese kana/kanji conversion and UTF-8 output.
+                nn::swkbd::ShowKeyboardArg args{};
+                keyboard.makePreset(&args.keyboardConfig, nn::swkbd::Preset::Default);
+                args.keyboardConfig.keyboardMode = nn::swkbd::KeyboardMode::ModeFull;
+                args.keyboardConfig.isUseUtf8 = true;
+                args.keyboardConfig.textMaxLength = MaxCharacters;
+                args.keyboardConfig.textMinLength = 0;
+                args.workBufSize = keyboard.getRequiredWorkBufferSize(false);
+                auto work = std::make_unique<char[]>(args.workBufSize);
+                args.workBuf = work.get();
+                keyboard.setInitialTextUtf8(&args, mRefreshText);
+                const auto outputSize = keyboard.getRequiredStringBufferSize();
+                auto output = std::make_unique<char[]>(outputSize);
+                nn::swkbd::String result(outputSize, output.get());
+                mKeyboardFailed = keyboard.showKeyboard(&result, args) != 0;
+                if (!mKeyboardFailed && keyboard.getExitReason() == nn::applet::ExitReason::Normal) {
+                    mKeyboardTextTooLong = std::strlen(result.cstr()) >= sizeof(mRefreshText);
+                    if (!mKeyboardTextTooLong) {
+                        setRefreshText(result.cstr());
+                        mParent->getSaveData()->queueSaveWrite();
+                    }
                 }
             }
         }
@@ -80,6 +101,6 @@ bool WindowMoonRefresh::tryUpdateWinDisplay() {
     if (mKeyboardTextTooLong)
         ImGui::TextDisabled("Text exceeds 23 UTF-8 bytes (usually 7 Japanese characters). Previous text kept; please enter a shorter name.");
     if (mKeyboardFailed)
-        ImGui::TextDisabled("System keyboard unavailable. Edit RefreshText in the LunaKit settings file instead.");
+        ImGui::TextDisabled("System keyboard unavailable on this game version. Use Set Text or a saved UTF-8 RefreshText setting.");
     return true;
 }
