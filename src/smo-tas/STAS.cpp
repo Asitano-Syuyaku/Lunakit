@@ -41,6 +41,7 @@
 #include "devgui/windows/WindowStagePause.h"
 #include "ghost/GhostManager.h"
 #include "helpers/GetHelper.h"
+#include "helpers/TasController.h"
 #include "helpers/fsHelper.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/Script.h"
@@ -171,6 +172,12 @@ void STAS::endScript() {
     mPrevButtons.fill(0);
     mIsUseAbsJoystick = false;
     mCurTASer = "?";
+    for (int player = 0; player < 2; ++player) {
+        if (mMotionControllers[player] && TasController::get(player) == mMotionControllers[player])
+            mMotionControllers[player]->mSixAxisSensorCount = mOriginalSensorCounts[player];
+        mMotionControllers[player] = nullptr;
+    }
+    mWarnedMotion = false;
     delete mScript;
     mScript = nullptr;
 }
@@ -235,13 +242,15 @@ void STAS::applyCommand(Command* cmd) {
     }
 
     case CommandType::CONTROLLER: {
-        CmdController c = *(CmdController*)cmd->data;
+        if (cmd->size < sizeof(CmdController))
+            break;
+        CmdController c;
+        memcpy(&c, cmd->data, sizeof(c));
 
-        if (c.player > 1)
+        if (c.player > 1 || !mScript || (c.player == 1 && (!mScript->is2P() || !mScene || !rs::isSeparatePlay(mScene))))
             break;
 
-        sead::ControllerMgr* controllerMgr = sead::ControllerMgr::instance();
-        auto* controller = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(c.player));
+        auto* controller = TasController::get(c.player);
 
         if (!controller)
             break;
@@ -265,46 +274,53 @@ void STAS::applyCommand(Command* cmd) {
     }
 
     case CommandType::MOTION: {
-        CmdMotion c = *(CmdMotion*)cmd->data;
-
-        if (c.player > 1)
+        if (cmd->size < sizeof(CmdMotion))
             break;
-
-        sead::ControllerMgr* controllerMgr = sead::ControllerMgr::instance();
-        auto* controller = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(c.player));
-
-        if (!controller)
+        CmdMotion c;
+        memcpy(&c, cmd->data, sizeof(c));
+        if (c.player > 1 || c.conId > 2 || !mScript || (c.player == 1 && (!mScript->is2P() || !mScene || !rs::isSeparatePlay(mScene))))
             break;
+        const bool hasMotion = c.accel.x != 0 || c.accel.y != 0 || c.accel.z != 0 || c.gyro.x != 0 || c.gyro.y != 0 || c.gyro.z != 0;
+        auto* controller = TasController::get(c.player);
+        if (!controller) {
+            mWarnedMotion |= hasMotion;
+            break;
+        }
 
-        controller->mSixAxisSensorCount = 2;
-
-        auto* accelLeft = (al::JoyPadAccelerometerAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 0);
-        auto* accelRight = (al::JoyPadAccelerometerAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 1);
-        auto* gyroLeft = (al::PadGyroAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 0);
-        auto* gyroRight = (al::PadGyroAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 1);
-
-        switch (c.conId) {
-        case 0:
-        case 2:
-            accelLeft->mAcceleration = c.accel;
-            gyroLeft->mAngularVelocity = c.gyro;
-
-            gyroLeft->mSide = {1.0f, 0.0f, 0.0f};   // ex
-            gyroLeft->mUp = {0.0f, 1.0f, 0.0f};     // ey
-            gyroLeft->mFront = {0.0f, 0.0f, 1.0f};  // ez
-
-            if (c.conId != 2)
+        // Synthetic input needs game-owned addons, but does not require connected hardware.
+        sead::AccelerometerAddon* accel[2] = {};
+        al::PadGyroAddon* gyro[2] = {};
+        int count = 0;
+        for (int side = 0; side < 2; ++side) {
+            auto* a = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, side);
+            auto* g = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, side);
+            if (!a || !g || a->mController != controller || g->mController != controller || a->mId != sead::ControllerDefine::cAddon_Accelerometer ||
+                g->mId != sead::ControllerDefine::cAddon_Gyro)
                 break;
-            [[fallthrough]];
-        case 1:
-            accelRight->mAcceleration = c.accel;
-            gyroRight->mAngularVelocity = c.gyro;
-
-            gyroRight->mSide = {1.0f, 0.0f, 0.0f};   // ex
-            gyroRight->mUp = {0.0f, 1.0f, 0.0f};     // ey
-            gyroRight->mFront = {0.0f, 0.0f, 1.0f};  // ez
-
-            break;
+            accel[side] = static_cast<sead::AccelerometerAddon*>(a);
+            gyro[side] = static_cast<al::PadGyroAddon*>(g);
+            ++count;
+        }
+        if (mMotionControllers[c.player] != controller) {
+            mMotionControllers[c.player] = controller;
+            mOriginalSensorCounts[c.player] = controller->mSixAxisSensorCount;
+        }
+        controller->mSixAxisSensorCount = count;
+        if (hasMotion && ((count < 2 && c.conId == 2) || (c.conId < 2 && c.conId >= count))) {
+            if (!mWarnedMotion)
+                Logger::log("STAS: requested motion addon unavailable; unsupported side skipped\n");
+            mWarnedMotion = true;
+        }
+        for (int side = 0; side < count; ++side) {
+            if (c.conId != 2 && c.conId != side)
+                continue;
+            accel[side]->mAcceleration = c.accel;
+            accel[side]->mIsEnable = true;
+            gyro[side]->mAngularVelocity = c.gyro;
+            gyro[side]->mGyroStatus = true;
+            gyro[side]->mSide = {1.0f, 0.0f, 0.0f};
+            gyro[side]->mUp = {0.0f, 1.0f, 0.0f};
+            gyro[side]->mFront = {0.0f, 0.0f, 1.0f};
         }
         break;
     }
@@ -431,9 +447,12 @@ void STAS::applyCommand(Command* cmd) {
 void STAS::exeUpdate() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
 
-    sead::ControllerMgr* controllerMgr = sead::ControllerMgr::instance();
-    for (int player = 0; player < 2; player++) {
-        auto* controller = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(player));
+    if (!mScript) {
+        endScript();
+        return;
+    }
+    for (int player = 0; player < (mScript->is2P() && mScene && rs::isSeparatePlay(mScene) ? 2 : 1); player++) {
+        auto* controller = TasController::get(player);
         if (controller) {
             mPrevButtons[player] = controller->mPadHold;
             controller->mPadTrig.makeAllZero();
@@ -458,19 +477,27 @@ void STAS::exeUpdate() {
     mCurFrame++;
 }
 
+bool STAS::ownsController(const sead::Controller* controller) {
+    if (!controller || !mScript || !isRunning())
+        return false;
+    return controller == TasController::get(0) || (mScript->is2P() && mScene && rs::isSeparatePlay(mScene) && controller == TasController::get(1));
+}
+
 bool STAS::isRunning() {
     return al::isNerve(this, &NrvSTAS.Update);
 }
 
-#define hookCode(ORIG)                                                                                                                               \
+#define hookCode(ORIG, owner)                                                                                                                        \
     STAS* tas = STAS::instance();                                                                                                                    \
-    if (tas && tas->isRunning())                                                                                                                     \
+    if (tas && tas->ownsController(owner))                                                                                                           \
         return;                                                                                                                                      \
     orig(ORIG);
 
-HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controller) -> void { hookCode(controller); };
-HkTrampoline inputHookAccel = [](TrampolineStatic(), al::JoyPadAccelerometerAddon* addon) -> void { hookCode(addon); };
-HkTrampoline inputHookGyro = [](TrampolineStatic(), al::PadGyroAddon* addon) -> void { hookCode(addon); };
+HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controller) -> void { hookCode(controller, controller); };
+HkTrampoline inputHookAccel = [](TrampolineStatic(), al::JoyPadAccelerometerAddon* addon) -> void {
+    hookCode(addon, addon ? addon->mController : nullptr);
+};
+HkTrampoline inputHookGyro = [](TrampolineStatic(), al::PadGyroAddon* addon) -> void { hookCode(addon, addon ? addon->mController : nullptr); };
 
 void STAS::installHooks() {
     inputHookCont.installAtSym<"_ZN2al14NpadController9calcImpl_Ev">();

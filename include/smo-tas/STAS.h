@@ -16,6 +16,14 @@
 
 #define TAS_SCRIPTPATH "sd:/smo/tas/scripts"
 
+namespace al {
+class NpadController;
+}
+
+namespace sead {
+class Controller;
+}
+
 class STAS : public al::NerveExecutor {
     SEAD_SINGLETON_DISPOSER(STAS);
     STAS();
@@ -32,6 +40,10 @@ public:
     hk::Result tryStartScript();
     hk::Result tryLoadScript();
     bool isRunning();
+
+    bool hasUnavailableMotion() const { return mWarnedMotion; }
+
+    bool ownsController(const sead::Controller* controller);
 
     void setScene(al::Scene* scene) { mScene = scene; };
 
@@ -72,6 +84,9 @@ private:
     nn::fs::DirectoryEntry* mEntries = nullptr;
 
     Script* mScript = nullptr;
+    al::NpadController* mMotionControllers[2] = {};
+    s32 mOriginalSensorCounts[2] = {};
+    bool mWarnedMotion = false;
 
     al::Scene* mScene = nullptr;
 };

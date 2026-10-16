@@ -9,6 +9,7 @@
 #include "devgui/savedata/DevGuiSaveData.h"
 #include "devgui/windows/WindowBase.h"
 #include "devgui/windows/WindowStagePause.h"
+#include "helpers/TasController.h"
 #include "imgui.h"
 
 WindowInput::WindowInput(DevGuiManager* parent, const char* winName, bool isActiveByDefault) : WindowBase(parent, winName, isActiveByDefault) {}
@@ -167,9 +168,13 @@ void WindowInput::updateWin() {
     WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
     // STAS* tas = STAS::instance();
 
-    controller = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(0));
+    controller = TasController::get(0);
+    if (!controller)
+        return;
     if (mIs2P)
-        controller2 = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(1));
+        controller2 = TasController::get(1);
+    if (mIs2P && !controller2)
+        return;
 
     padHold = controller->mPadHold;
     mLStick = controller->mLeftStick;

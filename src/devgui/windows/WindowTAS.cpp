@@ -63,5 +63,8 @@ bool WindowTAS::tryUpdateWinDisplay() {
     else
         ImGui::Text("TAS is not running.");
 
+    if (tas->hasUnavailableMotion())
+        ImGui::TextWrapped("Motion input unavailable for one or more controller sides.");
+
     return true;
 }

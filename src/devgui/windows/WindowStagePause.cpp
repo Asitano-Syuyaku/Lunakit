@@ -10,12 +10,15 @@
 #include "al/Library/Controller/NpadController.h"
 #include "al/Library/Nerve/NerveUtil.h"
 
+#include "game/Util/StageInputFunction.h"
+
 #include "custom/al/Pad/PadGyroAddon.h"
 #include "custom/game/Scene/StageScene.h"
 
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "helpers/GetHelper.h"
+#include "helpers/TasController.h"
 #include "imgui.h"
 #include "stage-pause/StageSceneStateStagePause.h"
 
@@ -44,46 +47,18 @@ void WindowStagePause::runFrame() {
     if (!mIsUseBuffer)
         return;
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
-    sead::ControllerMgr* controllerMgr = sead::ControllerMgr::instance();
-    auto* controller = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(0));
-    controller->mSixAxisSensorCount = 2;  // number of accelerometers for joycons
-    auto* accelLeft = (al::JoyPadAccelerometerAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 0);
-    auto* accelRight = (al::JoyPadAccelerometerAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 1);
-    auto* gyroLeft = (al::PadGyroAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 0);
-    auto* gyroRight = (al::PadGyroAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 1);
-    // do all the controller shit with frame
-    controller->mLeftStick = {0, 0};
-    controller->mRightStick = {0, 0};
-    // accelLeft->mAcceleration = frame.mLeftAccel;
-    // accelRight->mAcceleration = frame.mRightAccel;
-    // gyroLeft->mDirection = frame.mLeftGyro.mDirection;
-    // gyroRight->mDirection = frame.mRightGyro.mDirection;
-    // gyroLeft->mAngularVel = frame.mLeftGyro.mAngularV;
-    // gyroRight->mAngularVel = frame.mRightGyro.mAngularV;
-
-    controller->mPadTrig = 0;
-    controller->mPadRelease = 0;
-    controller->mPadHold = 0;
-
-    auto* controller2 = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(1));
-    controller->mSixAxisSensorCount = 2;  // number of accelerometers for joycons
-    auto* accelLeft2 = (al::JoyPadAccelerometerAddon*)controller2->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 0);
-    auto* accelRight2 = (al::JoyPadAccelerometerAddon*)controller2->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 1);
-    auto* gyroLeft2 = (al::PadGyroAddon*)controller2->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 0);
-    auto* gyroRight2 = (al::PadGyroAddon*)controller2->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 1);
-
-    controller2->mLeftStick = {0, 0};
-    controller2->mRightStick = {0, 0};
-    // accelLeft2->mAcceleration = frame.mLeftAccel;
-    // accelRight2->mAcceleration = frame.mRightAccel;
-    // gyroLeft2->mDirection = frame.mLeftGyro.mDirection;
-    // gyroRight2->mDirection = frame.mRightGyro.mDirection;
-    // gyroLeft2->mAngularVel = frame.mLeftGyro.mAngularV;
-    // gyroRight2->mAngularVel = frame.mRightGyro.mAngularV;
-
-    controller2->mPadTrig = 0;
-    controller2->mPadRelease = 0;
-    controller2->mPadHold = 0;
+    auto* scene = tryGetStageScene();
+    const int players = scene && rs::isSeparatePlay(scene) ? 2 : 1;
+    for (int player = 0; player < players; ++player) {
+        auto* controller = TasController::get(player);
+        if (!controller)
+            continue;
+        controller->mLeftStick = {0, 0};
+        controller->mRightStick = {0, 0};
+        controller->mPadTrig = 0;
+        controller->mPadRelease = 0;
+        controller->mPadHold = 0;
+    }
 }
 
 void WindowStagePause::updateWin() {
