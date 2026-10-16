@@ -35,6 +35,7 @@
 #include "custom/al/Pad/PadGyroAddon.h"
 
 #include <cstring>
+#include <limits>
 
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowStagePause.h"
@@ -76,13 +77,27 @@ void STAS::updateDir() {
         return;
     }
 
-    auto* entryBuffer = new nn::fs::DirectoryEntry[entryCount];
-    if (nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount).IsFailure()) {
+    if (entryCount < 0 || static_cast<u64>(entryCount) > std::numeric_limits<size_t>::max() / sizeof(nn::fs::DirectoryEntry)) {
+        nn::fs::CloseDirectory(handle);
+        return;
+    }
+    const size_t bytes = static_cast<size_t>(entryCount) * sizeof(nn::fs::DirectoryEntry);
+    if (bytes > DevGuiManager::instance()->getHeap()->getMaxAllocatableSize(alignof(void*))) {
+        nn::fs::CloseDirectory(handle);
+        return;
+    }
+    auto* entryBuffer = entryCount ? new nn::fs::DirectoryEntry[entryCount] : nullptr;
+    if (entryCount && !entryBuffer) {
+        nn::fs::CloseDirectory(handle);
+        return;
+    }
+    if (entryCount && nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount).IsFailure()) {
         nn::fs::CloseDirectory(handle);
         delete[] entryBuffer;
         return;
     }
 
+    nn::fs::CloseDirectory(handle);
     delete[] mEntries;
     mEntries = entryBuffer;
     mEntryCount = entryCount;
@@ -139,8 +154,8 @@ hk::Result STAS::tryLoadScript() {
         return hk::ResultFailed();
     };
 
-    if (mScript->getPlayerCount() > 2) {
-        Logger::log("Player Count > 2\n");
+    if (mScript->getPlayerCount() < 1 || mScript->getPlayerCount() > 2) {
+        Logger::log("Invalid player count (expected 1 or 2)\n");
         endScript();
         return hk::ResultInvalidArgument();
     }
@@ -157,6 +172,7 @@ void STAS::endScript() {
     mIsUseAbsJoystick = false;
     mCurTASer = "?";
     delete mScript;
+    mScript = nullptr;
 }
 
 sead::BitFlag32 convertButtonsSTASToSead(sead::BitFlag64 stasPad) {

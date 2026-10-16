@@ -68,7 +68,7 @@ private:
     sead::SafeArray<u64, 2> mPrevButtons = {0, 0};
 
     s64 mEntryCount = 0;
-    nn::fs::DirectoryEntry mLoadedEntry;
+    nn::fs::DirectoryEntry mLoadedEntry{};
     nn::fs::DirectoryEntry* mEntries = nullptr;
 
     Script* mScript = nullptr;
