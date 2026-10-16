@@ -6,6 +6,20 @@
 
 利用者から、8a54aa6の変更でJoy-Conなしでも下投げができたとの確認を得た。途中の「変わらない」という報告は利用者によって訂正された。種別変更を取り消す作業と診断表示の追加はキャンセルし、8a54aa6の実装を維持する。こちらから実機を操作して確認したものではない。
 
+## 最終フレームの終了順序の修正
+
+追加の実機情報では、m-ddをスクリプト末尾に置くと通常投げになり、後ろに数フレーム足すと下投げになった。したがって、先の成功報告だけではJoyDual種別変更の効果を単独では証明できない。
+
+現行の順序を追うと `RunTasHookScene -> runTas -> STAS::exeUpdate -> orig(scene)`。以前はexeUpdate内で最終コマンドを適用した直後にendScriptし、センサー数・種別を復元していた。その後でorig(scene)がゲームを更新するため、最後の合成入力をゲームが処理するときにはTASの状態が解除されていた。
+
+最終フレームでは終了予約だけを立て、orig(scene)の後のfinishFrameで終了処理するよう変更した。手動End・失敗時は引き続き即時終了し、予約も消す。既存のフレーム番号・入力値・物理接続フラグ・Ghost記録終了の指定は変更していない。
+
+ホストテストでは実際のexeUpdate/finishFrame/endScript/MOTION本体を使い、「TAS更新→ゲームが読む位置で状態を検査→後処理」の順で確認する。変更前のexeUpdateに戻すと状態検査が失敗し、変更後は1P/2P・末尾待機なし/あり・手動End・後処理の重複呼び出しで通過する。ASan/UBSan、既存logger/parser/directoryテストも通過。変換器の実出力でも末尾m-ddの最終フレーム番号と左右のペイロードを確認した。
+
+`cmake --build build-hakkun -j8`成功。静的検証では新しい起動時importなし、ELF/NSO/配置用subsdk4の一致を確認する。実機で「末尾m-ddでも下投げになる」ことはこの変更後にはまだ未確認。ゲーム内の認識が複数フレームを要する場合までホストテストで保証するものではない。
+
+新しいZIPは `build-hakkun/LunaKit-hakkun-final-frame-fix.zip`。同梱の `smo/tas/scripts/m-dd-last-frame.stas` は60フレーム待機後のm-ddで終了し、比較用 `m-dd-check.stas` はその後に119フレームある。地上静止状態から両者を比較する。以前のZIP名も同じ最新生成物に更新する。
+
 ## 確認と今回の小さな変更
 
 TSV-TAS-2の実際の変換器で `60\tls(0) / 1\tm-dd / 119` をSTAS化し、frame 60の左右それぞれに加速度(0,3,0)・角速度(2,0,0)が入ることを確認した。これは変換器単体の確認で、利用者の実際のスクリプトを検査したものではない。
@@ -27,7 +41,7 @@ TSV-TAS-2の実際の変換器で `60\tls(0) / 1\tm-dd / 119` をSTAS化し、fr
 
 実機用は `build-hakkun/LunaKit-hakkun-virtual-joycon-fix.zip`。中のatmosphereをSDルートへ配置する。同梱の `smo/tas/scripts/m-dd-check.stas` は1Pで60フレーム待機後に1フレームのm-ddを入れる。地上で静止してStartし、下投げになるか確認する。
 
-subsdk4 SHA-256: `222185d6a40ea1705db65aa372957d9e82c965994006b48d979d0241353afc65`
+8a54aa6時点のsubsdk4 SHA-256: `222185d6a40ea1705db65aa372957d9e82c965994006b48d979d0241353afc65`
 
 利用者の実機では下投げ成功を確認。今後ほかの条件で通常投げになる場合は「Motion input unavailable…」の有無と、利用したSTASを確認して次の判断をする。全コントローラー構成での完全対応や、ゲーム内の判定本体まで確認できたとは扱わない。
 
@@ -38,3 +52,5 @@ subsdk4 SHA-256: `222185d6a40ea1705db65aa372957d9e82c965994006b48d979d0241353afc
 > 再生入力の検証と、実際の結果が正しいことは分けて確認する。本件のSwitch固有の根拠には使わない。
 >
 > 🔗 [Read Full Discussion](https://dev.to/yulingg_zhang_dfbce7a345a/testing-a-deterministic-browser-game-seeds-replay-and-invalid-state-12ob)
+
+最終フレーム修正版subsdk4 SHA-256: `9e847bc6002cca5f7e96b481c0e25c7f75595bd1a70f5840514713b14ab4282d`

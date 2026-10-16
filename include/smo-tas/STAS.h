@@ -33,6 +33,7 @@ public:
     static void installHooks();
 
     void endScript();
+    void finishFrame();
     void applyCommand(Command* cmd);
     void exeUpdate();
     void exeWait() {};
@@ -88,6 +89,7 @@ private:
     s32 mOriginalSensorCounts[2] = {};
     u32 mOriginalStyles[2] = {};
     bool mWarnedMotion = false;
+    bool mIsEndPending = false;
 
     al::Scene* mScene = nullptr;
 };

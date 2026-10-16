@@ -97,6 +97,8 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 
     free(sceneNerveName);
     orig(scene);
+    if (auto* tas = STAS::instance())
+        tas->finishFrame();
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {

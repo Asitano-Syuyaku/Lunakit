@@ -167,6 +167,7 @@ hk::Result STAS::tryLoadScript() {
 void STAS::endScript() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     al::setNerve(this, &NrvSTAS.Wait);
+    mIsEndPending = false;
     mCurFrame = -1;
     mNextFrame = -1;
     mPrevButtons.fill(0);
@@ -478,10 +479,16 @@ void STAS::exeUpdate() {
         auto* ghostMgr = GhostManager::instance();
         if (ghostMgr->isRecording())
             ghostMgr->setNerveRecordEnd();
-        endScript();
+        // Keep the final synthetic controller state until the game consumes it.
+        mIsEndPending = true;
         return;
     }
     mCurFrame++;
+}
+
+void STAS::finishFrame() {
+    if (mIsEndPending)
+        endScript();
 }
 
 bool STAS::ownsController(const sead::Controller* controller) {

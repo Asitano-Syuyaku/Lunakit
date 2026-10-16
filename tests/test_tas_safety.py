@@ -26,6 +26,8 @@ prefix = r'''
 #include <array>
 using s32=int32_t; using u32=uint32_t; using u64=uint64_t; using u8=uint8_t;
 namespace nn::hid {enum class NpadStyleTag {NpadStyleFullKey=0,NpadStyleJoyDual=2};}
+namespace hk {template<class T>struct ValueOrResult {T value{};bool hasValue(){return value!=nullptr;}T getInnerValue(){return value;}};}
+struct Flag {u64 value=0;void makeAllZero(){value=0;}operator u64()const{return value;}};
 struct Vec { float x=0,y=0,z=0; };
 namespace sead {
 struct ControllerDefine { enum {cController_Npad=15,cAddon_Accelerometer=1,cAddon_Gyro=4}; };
@@ -41,7 +43,7 @@ ControllerMgr* ControllerMgr::manager=nullptr;
 struct ScopedCurrentHeapSetter { explicit ScopedCurrentHeapSetter(void*){} };
 }
 namespace al {
-struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false; nn::hid::NpadStyleTag mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey; };
+struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false;u64 mPadHold=0;Flag mPadTrig,mPadRelease; nn::hid::NpadStyleTag mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey; };
 struct PadGyroAddon:sead::ControllerAddon {Vec mAngularVelocity,mSide,mUp,mFront; bool mGyroStatus=false;};
 int ports[2]={0,1}; int getPlayerControllerPort(int player){return ports[player];}
 void setNerve(void*,void*){}
@@ -51,22 +53,29 @@ namespace TasController {
 prefix += get_controller + '\n}\n'
 prefix += r'''
 struct Scene { bool two=false; }; namespace rs {bool isSeparatePlay(Scene* s){return s->two;}}
-struct Script { static int deleted; bool two=false; bool is2P(){return two;} ~Script(){++deleted;} }; int Script::deleted=0;
+struct Command;
+struct Script { static int deleted; bool two=false;u32 frames=0;Command* pending[2]={};int cursor=0;
+ bool is2P(){return two;}u32 getFrames(){return frames;}
+ hk::ValueOrResult<Command*> tryReadCommand(){return {cursor<2?pending[cursor++]:nullptr};}
+ ~Script(){++deleted;} }; int Script::deleted=0;
 struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager d;return &d;} void* getHeap(){return nullptr;}};
+struct GhostManager {bool recording=false;int ended=0;static GhostManager* instance(){static GhostManager g;return &g;}
+ bool isRecording(){return recording;}void setNerveRecordEnd(){++ended;recording=false;}};
 struct Logger {static void log(const char*,...){}};
 struct {int Wait;} NrvSTAS;
 struct CmdMotion {u8 player=0,conId=2,pad[2]={}; Vec accel,gyro;};
 struct Command {u64 size; u8* data;};
 struct STAS {
  Script* mScript=nullptr; Scene* mScene=nullptr;
- al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;
+ al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;bool mIsEndPending=false;
  int mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurTASer="?";
+ void exeUpdate();void finishFrame();void applyCommand(Command* cmd){motion(cmd);delete cmd;}
  void endScript(); void motion(Command* cmd){do {
 '''
 program = prefix + motion + r'''
  }while(false);}
 };
-''' + end_script + r'''
+''' + end_script + method(source, 'void STAS::exeUpdate()') + method(source, 'void STAS::finishFrame()') + r'''
 struct Pair {
  sead::AccelerometerAddon a[2];al::PadGyroAddon g[2];al::NpadController c;
  Pair(){for(int i=0;i<2;++i){a[i].mId=1;a[i].mController=&c;g[i].mId=4;g[i].mController=&c;c.a[i]=&a[i];c.g[i]=&g[i];}}
@@ -106,10 +115,34 @@ int main(){
  p.c.mNpadStyleIndex=static_cast<nn::hid::NpadStyleTag>(1);p.c.mSixAxisSensorCount=1;
  tas.mScript=new Script;tas.motion(&cmd);assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
  tas.endScript();assert(Script::deleted==2 && static_cast<int>(p.c.mNpadStyleIndex)==1 && p.c.mSixAxisSensorCount==1);
+ // Model the actual hook order: TAS update -> game consumes input -> finishFrame.
+ // The last command must work without trailing neutral frames, for 1P and 2P.
+ for(bool two:{false,true}) for(int trailing:{0,3}) {
+   scene.two=two;p.c.mSixAxisSensorCount=0;p.c.mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey;
+   tas.mScript=new Script;tas.mScript->two=two;tas.mScript->frames=trailing;
+   CmdMotion down[2];for(int player=0;player<(two?2:1);++player){down[player].player=player;down[player].accel={0,3,0};down[player].gyro={2,0,0};
+     tas.mScript->pending[player]=new Command{sizeof(CmdMotion),reinterpret_cast<u8*>(&down[player])};}
+   tas.mCurFrame=0;tas.mNextFrame=0;auto* ghost=GhostManager::instance();ghost->recording=true;int stopped=ghost->ended;
+   for(int frame=0;frame<=trailing;++frame){
+     tas.exeUpdate();
+     // This is where orig(scene) reads the final motion. Old exeUpdate already freed/restored it.
+     assert(tas.mScript && p.c.mSixAxisSensorCount==2 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
+     assert(p.a[0].mAcceleration.y==3 && p.a[1].mAcceleration.y==3 && p.g[0].mAngularVelocity.x==2 && p.g[1].mAngularVelocity.x==2);
+     if(two)assert(q.c.mSixAxisSensorCount==2 && q.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
+     assert(tas.mIsEndPending==(frame==trailing));
+     tas.finishFrame();
+     if(frame<trailing)assert(tas.mScript);else assert(!tas.mScript && !tas.mIsEndPending && p.c.mSixAxisSensorCount==0 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey);
+   }
+   assert(ghost->ended==stopped+1);
+   tas.finishFrame();tas.endScript(); // Cleanup remains safe if called again.
+ }
+ tas.mScript=new Script;tas.mIsEndPending=true;tas.endScript();assert(!tas.mIsEndPending);tas.finishFrame();
 }
 '''
+hook = (ROOT / 'src/main.cpp').read_text().split('HkTrampoline RunTasHookScene', 1)[1].split('HkTrampoline SceneEndInitHook', 1)[0]
+assert hook.index('orig(scene);') < hook.index('tas->finishFrame();')
 with tempfile.TemporaryDirectory(prefix='lunakit-tas-test-') as d:
     cpp=Path(d)/'tas.cpp'; exe=Path(d)/'tas';cpp.write_text(program)
     subprocess.run(['clang++','-std=c++20','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('PASS: actual TAS motion/end bodies: disconnected/connected, missing/wrong-owner addons, one sensor, 1P/2P, invalid ports, repeated cleanup (ASan/UBSan).')
+print('PASS: actual TAS motion/end bodies: disconnected/connected, missing/wrong-owner addons, one sensor, 1P/2P, invalid ports, repeated cleanup, final-frame consumption before restoration with/without padding (ASan/UBSan).')
