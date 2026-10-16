@@ -7,6 +7,8 @@
 #include "sead/math/seadQuat.h"
 #include "sead/math/seadVectorFwd.h"
 
+#include <cstring>
+
 enum Button : s32 {
     cSTAS_A = 0,
     cSTAS_B,
@@ -156,7 +158,7 @@ private:
 #pragma pack(pop)
 
 public:
-    Script(sead::Heap* heap) : mHeap(heap) {};
+    Script(sead::Heap* heap) : mHeap(heap){};
 
     ~Script() { unload(); };
 
@@ -186,7 +188,8 @@ public:
 private:
     template <typename T>
     T read() {
-        T data = *(T*)&mData[mCursor];
+        T data;
+        memcpy(&data, &mData[mCursor], sizeof(T));
         mCursor += sizeof(T);
         return data;
     }

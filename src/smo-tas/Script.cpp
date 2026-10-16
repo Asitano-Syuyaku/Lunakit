@@ -42,7 +42,7 @@ hk::Result Script::load(const char* path) {
 
     switch (mFileHeader.version) {
     case 1: {
-        if (mCursor + 20 > mFileSize) {
+        if (mCursor + 22 > mFileSize) {
             unload();
             Logger::log("Script Header too small\n");
             return hk::ResultInvalidSize();
@@ -60,8 +60,13 @@ hk::Result Script::load(const char* path) {
                 unload();
                 return hk::ResultInvalidSize();
             }
-            if (mScriptHeader.author_len)
+            if (mScriptHeader.author_len) {
+                if (mData[mCursor + mScriptHeader.author_len - 1] != 0) {
+                    unload();
+                    return hk::ResultInvalidSize();
+                }
                 mScriptHeader.author = (char*)&mData[mCursor];
+            }
 
             mCursor += mScriptHeader.author_len;
             mCursor = hk::alignUp(mCursor, 4);
@@ -70,13 +75,22 @@ hk::Result Script::load(const char* path) {
         }
 
         {
+            if (mCursor > mFileSize || mFileSize - mCursor < sizeof(u32)) {
+                unload();
+                return hk::ResultInvalidSize();
+            }
             mScriptHeader.title_len = read<u32>();
             if (mCursor + mScriptHeader.title_len > mFileSize) {
                 unload();
                 return hk::ResultInvalidSize();
             }
-            if (mScriptHeader.title_len)
+            if (mScriptHeader.title_len) {
+                if (mData[mCursor + mScriptHeader.title_len - 1] != 0) {
+                    unload();
+                    return hk::ResultInvalidSize();
+                }
                 mScriptHeader.title = (char*)&mData[mCursor];
+            }
 
             mCursor += mScriptHeader.title_len;
             mCursor = hk::alignUp(mCursor, 4);
@@ -84,13 +98,22 @@ hk::Result Script::load(const char* path) {
         }
 
         {
+            if (mCursor > mFileSize || mFileSize - mCursor < sizeof(u32)) {
+                unload();
+                return hk::ResultInvalidSize();
+            }
             mScriptHeader.desc_len = read<u32>();
             if (mCursor + mScriptHeader.desc_len > mFileSize) {
                 unload();
                 return hk::ResultInvalidSize();
             }
-            if (mScriptHeader.desc_len)
+            if (mScriptHeader.desc_len) {
+                if (mData[mCursor + mScriptHeader.desc_len - 1] != 0) {
+                    unload();
+                    return hk::ResultInvalidSize();
+                }
                 mScriptHeader.desc = (char*)&mData[mCursor];
+            }
 
             mCursor += mScriptHeader.desc_len;
             mCursor = hk::alignUp(mCursor, 4);
@@ -118,13 +141,48 @@ void Script::unload() {
 hk::ValueOrResult<Command*> Script::tryReadCommand() {
     sead::ScopedCurrentHeapSetter s(DevGuiManager::instance()->getHeap());
 
-    if (mCursor >= mFileSize)
+    if (mCursor > mFileSize || mFileSize - mCursor < 8)
         return hk::ResultOutOfRange();
 
     CommandType type = read<CommandType>();
 
-    u64 size = read<u64>() & 0xffffffffffff;
-    mCursor -= 2;
+    u64 size = 0;
+    memcpy(&size, &mData[mCursor], 6);
+    mCursor += 6;
+    if (size > mFileSize - mCursor)
+        return hk::ResultInvalidSize();
+    u64 minimum = 0;
+    switch (type) {
+    case CommandType::FRAME:
+        minimum = sizeof(CmdFrame);
+        break;
+    case CommandType::CONTROLLER:
+        minimum = sizeof(CmdController);
+        break;
+    case CommandType::MOTION:
+        minimum = sizeof(CmdMotion);
+        break;
+    case CommandType::SAVEFILE:
+        minimum = sizeof(CmdSaveFile);
+        break;
+    case CommandType::TPMARIO:
+    case CommandType::TPCAP:
+        minimum = sizeof(CmdTpMarCap);
+        break;
+    case CommandType::ABSSTICK:
+        minimum = sizeof(CmdAbsStick);
+        break;
+    case CommandType::SPEEDUP:
+        minimum = sizeof(CmdSpeedup);
+        break;
+    case CommandType::DEMO:
+        minimum = sizeof(CmdDemo);
+        break;
+    default:
+        break;
+    }
+    if (size < minimum)
+        return hk::ResultInvalidSize();
 
     if (size == 0 && type != CommandType::PAUSE)
         return hk::ResultOutOfRange();
