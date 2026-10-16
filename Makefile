@@ -1,28 +1,21 @@
-FTP_IP ?= 192.168.178.78 # put console IP here
-.PHONY: debug all clean
-
-# all:
-# 	cmake --toolchain=cmake/toolchain.cmake -S . -B build && $(MAKE) -C build subsdk9_meta
-
-# send: format
-# 	cmake --toolchain=cmake/toolchain.cmake -DFTP_IP=$(FTP_IP) -S . -B build && $(MAKE) -C build subsdk9_meta
-
-DEBUGLOG ?= 1 # defaults to disable debug logger 
-
-PROJNAME ?= smo-lunakit
+.PHONY: debug clean format check_includes
+ 
+CMAKE_FLAGS =	-G Ninja \
+				-DCMAKE_C_COMPILER_LAUNCHER=ccache \
+				-DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
 debug: format
-	cmake -DCMAKE_BUILD_TYPE=Debug -DDEBUG=TRUE -DPROJNAME=$(PROJNAME) -DDEBUGLOG=$(DEBUGLOG) -S . -B build && $(MAKE) -C build
-
+	cmake $(CMAKE_FLAGS) -DCMAKE_BUILD_TYPE=Debug -S . -B build && cmake --build build
 
 clean:
-	rm -r build || true
-
-log: all
-	python3.8 scripts/tcpServer.py 0.0.0.0
+	rm -rf build
 
 format:
-	clear || true
-	find ./src -name "*.*" | xargs clang-format -i || true
-	find ./include -name "*.*" | xargs clang-format -i || true
-	find ./lib/custom -name "*.*" | xargs clang-format -i || true
+	-clear
+	find src include lib/custom -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.hpp" -o -name "*.h" \) -print0 | xargs --null clang-format -i
+
+check_includes:
+	-clear
+	python3 check_includes.py
+
+check: check_includes format

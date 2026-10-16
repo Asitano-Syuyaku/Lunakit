@@ -2,6 +2,9 @@
 
 #include "nn/oe.h"
 
+#include "sead/heap/seadExpHeap.h"
+#include "sead/heap/seadHeap.h"
+
 #include "al/Library/Base/StringUtil.h"
 #include "al/Library/Yaml/ByamlIter.h"
 #include "al/Library/Yaml/Writer/ByamlWriter.h"
@@ -11,12 +14,13 @@
 #include "devgui/settings/DevGuiSettings.h"
 #include "devgui/settings/PrimMenuSettings.h"
 #include "devgui/theme/DevGuiTheme.h"
-#include "devgui/windows/MoonRefresh/WindowMoonRefresh.h"
 #include "devgui/windows/WindowBase.h"
-#include "devgui/windows/input/WindowInput.h"
+#include "devgui/windows/WindowInput.h"
+#include "devgui/windows/WindowMoonRefresh.h"
 #include "ghost/GhostManager.h"
 #include "helpers/fsHelper.h"
 #include "imgui.h"
+#include "logger/Logger.hpp"
 
 void DevGuiSaveData::init(DevGuiManager* parent) {
     mParent = parent;
@@ -36,7 +40,7 @@ void DevGuiSaveData::read() {
     }
 
     FsHelper::loadFileFromPath(loadData);
-    al::ByamlIter root = al::ByamlIter((u8*)loadData.buffer);
+    al::ByamlIter root = al::ByamlIter(loadData.buffer);
 
     // Check if the program version matches the save file version, if so wipe the save and write a new one
     const char* saveVer;
@@ -107,56 +111,78 @@ void DevGuiSaveData::read() {
 
     if (root.isExistKey("MoonRefresh")) {
         al::ByamlIter moonRefresh = root.getIterByKey("MoonRefresh");
-        bool isRefreshEnabled;
-        bool isGrayRefreshEnabled;
+        bool isRefreshEnabled = false;
+        bool isGrayRefreshEnabled = false;
         moonRefresh.tryGetBoolByKey(&isRefreshEnabled, "Refresh");
         moonRefresh.tryGetBoolByKey(&isGrayRefreshEnabled, "GrayRefresh");
+        WindowMoonRefresh* win = DevGuiManager::instance()->getWindow<WindowMoonRefresh>(windowNameMoonRefresh);
 
-        WindowMoonRefresh::setIsRefreshEnabled(isRefreshEnabled);
-        WindowMoonRefresh::setIsGrayRefreshEnabled(isGrayRefreshEnabled);
+        if (win) {
+            win->setIsRefreshEnabled(isRefreshEnabled);
+            win->setIsGrayRefreshEnabled(isGrayRefreshEnabled);
 
-        const char* refreshText;
-        if (moonRefresh.tryGetStringByKey(&refreshText, "RefreshText"))
-            WindowMoonRefresh::setRefreshText((char*)refreshText);
+            const char* refreshText;
+            if (moonRefresh.tryGetStringByKey(&refreshText, "RefreshText"))
+                win->setRefreshText(refreshText);
+        }
     }
     if (root.isExistKey("InputDisplay")) {
         WindowInput* inp = DevGuiManager::instance()->getWindow<WindowInput>(windowNameInput);
-        al::ByamlIter inputDisplay = root.getIterByKey("InputDisplay");
-        bool isEnabled;
-        inputDisplay.tryGetBoolByKey(&isEnabled, "Enabled");
-        inp->setEnabled(isEnabled);
+        if (inp) {
+            al::ByamlIter inputDisplay = root.getIterByKey("InputDisplay");
+            bool isEnabled;
+            inputDisplay.tryGetBoolByKey(&isEnabled, "Enabled");
+            inp->setEnabled(isEnabled);
 
-        bool is2P;
-        inputDisplay.tryGetBoolByKey(&is2P, "Is2P");
-        inp->set2P(is2P);
+            bool is2P;
+            inputDisplay.tryGetBoolByKey(&is2P, "Is2P");
+            inp->set2P(is2P);
 
-        ImVec2 pos;
-        inputDisplay.tryGetFloatByKey(&pos.x, "Pos1X");
-        inputDisplay.tryGetFloatByKey(&pos.y, "Pos1Y");
-        inp->setPos(pos);
+            ImVec2 pos;
+            inputDisplay.tryGetFloatByKey(&pos.x, "Pos1X");
+            inputDisplay.tryGetFloatByKey(&pos.y, "Pos1Y");
+            inp->setPos(pos);
 
-        ImVec2 pos2;
-        inputDisplay.tryGetFloatByKey(&pos2.x, "Pos2X");
-        inputDisplay.tryGetFloatByKey(&pos2.y, "Pos2Y");
-        inp->setPos2(pos2);
+            ImVec2 pos2;
+            inputDisplay.tryGetFloatByKey(&pos2.x, "Pos2X");
+            inputDisplay.tryGetFloatByKey(&pos2.y, "Pos2Y");
+            inp->setPos2(pos2);
+
+            const char* colorKeys[] = {"ButtonColor", "PressedColor", "StickOutlineColor", "BackgroundColor"};
+            const char* channels[] = {"R", "G", "B", "A"};
+            for (int slot = 0; slot < WindowInput::ColorCount; ++slot) {
+                if (!inputDisplay.isExistKey(colorKeys[slot]))
+                    continue;
+                al::ByamlIter colorIter = inputDisplay.getIterByKey(colorKeys[slot]);
+                ImVec4 color = inp->getColor(slot);
+                for (int channel = 0; channel < 4; ++channel) {
+                    float value;
+                    if (colorIter.tryGetFloatByKey(&value, channels[channel]) && value >= 0.f && value <= 1.f)
+                        (&color.x)[channel] = value;
+                }
+                inp->setColor(slot, color);
+            }
+        }
     }
+
+    delete[] loadData.buffer;
 
     Logger::log("Successfully read save file information\n");
 }
 
 bool DevGuiSaveData::trySave() {
     if (mIsQueueSave) {
-        mSaveTimer += -0.017f;  // FIX THIS, THIS SHOULD BE DElTA TIME SO IT IGNORES LAG!!
+        mSaveTimer += -0.017f;  // FIXME: THIS SHOULD BE DElTA TIME SO IT IGNORES LAG!!
         if (mSaveTimer < 0.f) {
             mIsQueueSave = false;
-            return write().IsSuccess();
+            return write().succeeded();
         }
     }
 
     return false;
 }
 
-nn::Result DevGuiSaveData::write() {
+hk::Result DevGuiSaveData::write() {
     mWriteStream->rewind();
 
     sead::Heap* writerHeap = sead::ExpHeap::create(1500000, "GDWriterHeap", mHeap, 8, sead::Heap::HeapDirection::cHeapDirection_Forward, false);
@@ -171,7 +197,9 @@ nn::Result DevGuiSaveData::write() {
     file->addFloat("Opacity", ImGui::GetStyle().Alpha);
     file->addFloat("DockSize", *mParent->getScreenSizeMultiDocked());
     file->addFloat("HandSize", *mParent->getScreenSizeMultiHandheld());
-    file->addInt("MaxGhosts", *GhostManager::instance()->getMaxGhosts());
+    GhostManager* m = GhostManager::instance();
+    if (m)
+        file->addInt("MaxGhosts", *m->getMaxGhosts());
 
     // Open/close state of all windows
     file->pushHash("ActiveWins");
@@ -218,22 +246,36 @@ nn::Result DevGuiSaveData::write() {
 
     file->pop();
 
-    file->pushHash("MoonRefresh");
+    WindowMoonRefresh* win = DevGuiManager::instance()->getWindow<WindowMoonRefresh>(windowNameMoonRefresh);
+    if (win) {
+        file->pushHash("MoonRefresh");
 
-    file->addBool("Refresh", WindowMoonRefresh::getIsRefreshEnabled());
-    file->addBool("GrayRefresh", WindowMoonRefresh::getIsGrayRefreshEnabled());
-    file->addString("RefreshText", WindowMoonRefresh::getRefreshText());
+        file->addBool("Refresh", win->getIsRefreshEnabled());
+        file->addBool("GrayRefresh", win->getIsGrayRefreshEnabled());
+        file->addString("RefreshText", win->getRefreshText());
 
-    file->pop();
+        file->pop();
+    }
 
     file->pushHash("InputDisplay");
     WindowInput* inp = mParent->getWindow<WindowInput>(windowNameInput);
-    file->addBool("Enabled", inp->isEnabled());
-    file->addBool("Is2P", inp->is2P());
-    file->addFloat("Pos1X", inp->getPos().x);
-    file->addFloat("Pos1Y", inp->getPos().y);
-    file->addFloat("Pos2X", inp->getPos2().x);
-    file->addFloat("Pos2Y", inp->getPos2().y);
+    if (inp) {
+        file->addBool("Enabled", inp->isEnabled());
+        file->addBool("Is2P", inp->is2P());
+        file->addFloat("Pos1X", inp->getPos().x);
+        file->addFloat("Pos1Y", inp->getPos().y);
+        file->addFloat("Pos2X", inp->getPos2().x);
+        file->addFloat("Pos2Y", inp->getPos2().y);
+        const char* colorKeys[] = {"ButtonColor", "PressedColor", "StickOutlineColor", "BackgroundColor"};
+        const char* channels[] = {"R", "G", "B", "A"};
+        for (int slot = 0; slot < WindowInput::ColorCount; ++slot) {
+            file->pushHash(colorKeys[slot]);
+            ImVec4 color = inp->getColor(slot);
+            for (int channel = 0; channel < 4; ++channel)
+                file->addFloat(channels[channel], (&color.x)[channel]);
+            file->pop();
+        }
+    }
     file->pop();
 
     // Close inital hash and write data
@@ -241,7 +283,7 @@ nn::Result DevGuiSaveData::write() {
     file->write(mWriteStream);
 
     u32 size = file->calcPackSize();
-    nn::Result result = FsHelper::writeFileToPath(mWorkBuf, size, SAVEPATH);
+    hk::Result result = FsHelper::writeFileToPath(mWorkBuf, size, SAVEPATH);
 
     Logger::log("Saved data to %s\n", SAVEPATH);
 
@@ -277,6 +319,7 @@ void DevGuiSaveData::readImGuiLayout() {
     FsHelper::loadFileFromPath(loadData);
 
     ImGui::LoadIniSettingsFromMemory((const char*)loadData.buffer, loadData.bufSize);
+    delete[] loadData.buffer;
 }
 
 void DevGuiSaveData::writeImGuiLayout() {

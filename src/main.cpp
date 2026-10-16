@@ -5,12 +5,9 @@
 */
 
 #include "hk/gfx/ImGuiBackendNvn.h"
+#include "hk/hook/Replace.h"
 #include "hk/hook/Trampoline.h"
-#include "hk/ro/RoUtil.h"
-#include "hk/svc/api.h"
-#include "hk/svc/types.h"
 
-#include "nn/diag.h"
 #include "nn/fs/fs_mount.h"
 #include "nn/nifm.h"
 
@@ -18,21 +15,20 @@
 #include "sead/filedevice/nin/seadNinFileDeviceBaseNin.h"
 #include "sead/filedevice/seadFileDeviceMgr.h"
 #include "sead/filedevice/seadPath.h"
-#include "sead/framework/nx/seadGameFrameworkNx.h"
 #include "sead/gfx/seadPrimitiveRenderer.h"
 #include "sead/heap/seadExpHeap.h"
 #include "sead/prim/seadSafeString.h"
-#include "sead/random/seadGlobalRandom.h"
-#include "sead/random/seadRandom.h"
 #include "sead/resource/seadArchiveRes.h"
 
-#include "Project/Draw/GpuPerf.h"
+#include "al/Library/Base/StringUtil.h"
 #include "al/Library/LiveActor/ActorInitInfo.h"
 #include "al/Library/LiveActor/LiveActor.h"
 #include "al/Library/Memory/HeapUtil.h"
 #include "al/Library/Nerve/NerveUtil.h"
 #include "al/Library/Scene/Scene.h"
+#include "al/Library/Sequence/Sequence.h"
 #include "al/Library/System/GameSystemInfo.h"
+#include "al/Project/Draw/GpuPerf.h"
 #include "al/Project/File/FileLoader.h"
 
 #include "agl/common/aglDrawContext.h"
@@ -43,64 +39,36 @@
 #include "game/System/GameDataFile.h"
 #include "game/System/GameDataFunction.h"
 #include "game/System/GameSystem.h"
+#include "game/Util/DemoUtil.h"
 
 #include "custom/game/Scene/StageScene.h"
 
 #include <cstring>
+#include <cxxabi.h>
 
 #include "Imgui.hpp"
-#include "Util/DemoUtil.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
-#include "devgui/windows/StagePause/WindowStagePause.h"
-#include "devgui/windows/input/WindowInput.h"
+#include "devgui/windows/WindowInput.h"
+#include "devgui/windows/WindowStagePause.h"
 #include "ghost/GhostManager.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 #include "imgui.h"
-#include "logger/LoadLogger.hpp"
 #include "logger/Logger.hpp"
-#include "smo-tas/TAS.h"
-#include "stage-pause/StageSceneStateStagePause.h"
-
-void getSymbolName(char* buffer, uintptr_t address) {
-    nn::diag::GetSymbolName(buffer, 0x100, address);
-}
-
-struct stack_frame {
-    stack_frame* fp;
-    size_t lr;
-};
-
-HkTrampoline<u32, sead::Random*> RandomGetU32 = hk::hook::trampoline([](sead::Random* random) -> u32 {
-    if (random != sead::GlobalRandom::instance())
-        return RandomGetU32.orig(random);
-    register stack_frame* framePointer asm("x29");
-    register uintptr_t startingLink asm("x30");
-    stack_frame* fp = framePointer;
-    uintptr_t lr = startingLink - hk::ro::getMainModule()->range().start();
-    while (fp) {
-        hk::svc::MemoryInfo memInfo;
-        u32 pageInfo;
-        if (hk::svc::QueryMemory(&memInfo, &pageInfo, (uintptr_t)fp).failed() || (memInfo.permission & hk::svc::MemoryPermission_Read) == 0)
-            break;
-
-        lr += fp->lr - hk::ro::getMainModule()->range().start();
-        fp = fp->fp;
-    }
-    return RandomGetU32.orig(random);
-});
+#include "smo-tas/STAS.h"
 
 void runTas(al::Scene* scene) {
-    if (al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
+    auto* tas = STAS::instance();
+    if (!tas || al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
         return;
 
-    auto* tas = TAS::instance();
-
-    if (tas->isRunning() && tas->getSpeedUntilFrame() > 0 && !tas->hasSpeedUntilFrame()) {
-        if (tas->getFrameIndex() == tas->getSpeedUntilFrame()) {
-            (DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause))->tryTogglePause();
-            tas->setHasSpeedUntilFrame(true);
+    if (tas->isRunning() && tas->mSpeedupFrame > 0 && !tas->mIsSpeedupDone) {
+        if (tas->getCurFrame() == tas->mSpeedupFrame) {
+            WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+            if (win)
+                win->tryTogglePause();
+            tas->mIsSpeedupDone = true;
             return;
         }
     }
@@ -113,114 +81,98 @@ void runTas(al::Scene* scene) {
     ghostManager->updateGhostNerve();
 }
 
-HkTrampoline<void, HakoniwaSequence*> RunTasHook = hk::hook::trampoline([](HakoniwaSequence* seq) -> void {
-    al::Scene* scene = tryGetScene(seq);
-    if (!scene) {
-        RunTasHook.orig(seq);
+HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void {
+    int status;
+    al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
+    if (!sceneNerveKeeper)
         return;
-    }
 
-    WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
-    TAS* tas = TAS::instance();
-    if (tas->isRunning() && !win->isPausing() && tas->getFrameIndex() != 0) {
-        for (int i = 1; i < tas->getSpeed(); i++) {
-            scene = tryGetScene(seq);
-            if (scene)
-                runTas(scene);
+    const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
+    char* sceneNerveName = abi::__cxa_demangle(typeid(*sceneNerve).name(), nullptr, nullptr, &status);
+    auto prefixLen = sceneNerveName[0] == '(' ? strlen("(anonymous namespace)::") : 0;
+    char* nrvName = sceneNerveName + prefixLen;
 
-            RunTasHook.orig(seq);
-        }
-    }
-    if (scene)
+    if (!al::isEqualString(nrvName, "TitleMenuSceneNrvLoadWait"))
         runTas(scene);
-    RunTasHook.orig(seq);
-});
 
-HkTrampoline<void, al::Scene*, const al::ActorInitInfo&> SceneEndInitHook =
-    hk::hook::trampoline([](al::Scene* scene, const al::ActorInitInfo& info) -> void {
-        GhostManager::instance()->init(info);
-        SceneEndInitHook.orig(scene, info);
-    });
+    free(sceneNerveName);
+    orig(scene);
+};
 
-HkTrampoline<void, sead::FileDeviceMgr*> CreateFileDeviceMgr = hk::hook::trampoline([](sead::FileDeviceMgr* thisPtr) -> void {
-    CreateFileDeviceMgr.orig(thisPtr);
+HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
+    GhostManager::instance()->init(info);
+    orig(scene, info);
+};
+
+HkTrampoline CreateFileDeviceMgr = [](TrampolineStatic(), sead::FileDeviceMgr* thisPtr) -> void {
+    orig(thisPtr);
     thisPtr->mMountedSd = nn::fs::MountSdCardForDebug("sd");
     sead::NinFileDeviceBase* sdFileDevice = new sead::NinFileDeviceBase("sd", "sd");
     thisPtr->mount(sdFileDevice);
-});
+};
 
-HkTrampoline<sead::FileDevice*, sead::FileDeviceMgr*, sead::SafeString&, sead::BufferedSafeString*> RedirectFileDevice =
-    hk::hook::trampoline([](sead::FileDeviceMgr* thisPtr, sead::SafeString& path, sead::BufferedSafeString* pathNoDrive) -> sead::FileDevice* {
-        sead::FixedSafeString<32> driveName;
-        sead::FileDevice* device;
-        if (!sead::Path::getDriveName(&driveName, path)) {
-            device = thisPtr->findDevice("sd");
-            if (!(device && device->isExistFile(path))) {
-                device = thisPtr->getDefaultFileDevice();
-                if (!device)
-                    return nullptr;
-            } else {
-            }
-        } else
-            device = thisPtr->findDevice(driveName);
+HkTrampoline RedirectFileDevice = [](TrampolineStatic(), sead::FileDeviceMgr* thisPtr, sead::SafeString& path,
+                                     sead::BufferedSafeString* pathNoDrive) -> sead::FileDevice* {
+    sead::FixedSafeString<32> driveName;
+    sead::FileDevice* device;
+    if (!sead::Path::getDriveName(&driveName, path)) {
+        device = thisPtr->findDevice("sd");
+        if (!(device && device->isExistFile(path))) {
+            device = thisPtr->getDefaultFileDevice();
+            if (!device)
+                return nullptr;
+        } else {
+        }
+    } else
+        device = thisPtr->findDevice(driveName);
 
-        if (!device)
-            return nullptr;
+    if (!device)
+        return nullptr;
 
-        if (pathNoDrive != nullptr)
-            sead::Path::getPathExceptDrive(pathNoDrive, path);
+    if (pathNoDrive != nullptr)
+        sead::Path::getPathExceptDrive(pathNoDrive, path);
 
-        return device;
-    });
+    return device;
+};
 
-HkTrampoline<sead::ArchiveRes*, al::FileLoader*, sead::SafeString&, const char*, sead::FileDevice*> FileLoaderLoadArc =
-    hk::hook::trampoline([](al::FileLoader* thisPtr, sead::SafeString& path, const char* ext, sead::FileDevice* device) -> sead::ArchiveRes* {
-        ResourceLoadLogger* log = ResourceLoadLogger::instance();
+HkTrampoline FileLoaderLoadArc = [](TrampolineStatic(), al::FileLoader* thisPtr, sead::SafeString& path, const char* ext,
+                                    sead::FileDevice* device) -> sead::ArchiveRes* {
+    sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
 
-        if (log)
-            log->pushTextToVector(path.cstr());
+    if (sdFileDevice && sdFileDevice->isExistFile(path))
+        device = sdFileDevice;
 
-        sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
+    return orig(thisPtr, path, ext, device);
+};
 
-        if (sdFileDevice && sdFileDevice->isExistFile(path))
-            device = sdFileDevice;
+HkTrampoline FileLoaderIsExistFile = [](TrampolineStatic(), al::FileLoader* thisPtr, sead::SafeString& path, sead::FileDevice* device) -> bool {
+    sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
 
-        return FileLoaderLoadArc.orig(thisPtr, path, ext, device);
-    });
+    if (sdFileDevice && sdFileDevice->isExistFile(path))
+        device = sdFileDevice;
 
-HkTrampoline<bool, al::FileLoader*, sead::SafeString&, sead::FileDevice*> FileLoaderIsExistFile =
-    hk::hook::trampoline([](al::FileLoader* thisPtr, sead::SafeString& path, sead::FileDevice* device) -> bool {
-        ResourceLoadLogger* log = ResourceLoadLogger::instance();
+    return orig(thisPtr, path, device);
+};
 
-        if (log)
-            log->pushTextToVector(path.cstr());
+HkTrampoline FileLoaderIsExistArchive = [](TrampolineStatic(), al::FileLoader* thisPtr, sead::SafeString& path, sead::FileDevice* device) -> bool {
+    sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
 
-        sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
+    if (sdFileDevice && sdFileDevice->isExistFile(path))
+        device = sdFileDevice;
 
-        if (sdFileDevice && sdFileDevice->isExistFile(path))
-            device = sdFileDevice;
+    return orig(thisPtr, path, device);
+};
 
-        return FileLoaderIsExistFile.orig(thisPtr, path, device);
-    });
+void seadPrint(const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    Logger::log(format, args);
+    va_end(args);
+}
 
-HkTrampoline<bool, al::FileLoader*, sead::SafeString&, sead::FileDevice*> FileLoaderIsExistArchive =
-    hk::hook::trampoline([](al::FileLoader* thisPtr, sead::SafeString& path, sead::FileDevice* device) -> bool {
-        sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
+HkReplaceVarArgs ReplaceSeadPrint = seadPrint;
 
-        if (sdFileDevice && sdFileDevice->isExistFile(path))
-            device = sdFileDevice;
-
-        return FileLoaderIsExistArchive.orig(thisPtr, path, device);
-    });
-
-// HkTrampolineVarArgs<void, const char*> ReplaceSeadPrint = hk::hook::trampoline([](const char* format, ...) -> void {
-//     va_list args;
-//     va_start(args, format);
-//     Logger::log(format, args);
-//     va_end(args);
-// });
-
-HkTrampoline<void> DisableSocketInit = hk::hook::trampoline([]() -> void {});
+HkTrampoline DisableSocketInit = [](TrampolineStatic()) -> void {};
 static sead::Heap* lkHeap;
 
 void draw() {
@@ -239,52 +191,72 @@ void draw() {
     hk::gfx::ImGuiBackendNvn::instance()->draw(ImGui::GetDrawData(), drawContext->getCommandBuffer()->ToData()->pNvnCommandBuffer);
 };
 
-HkTrampoline<void, GameSystem*> GameSystemInit = hk::hook::trampoline([](GameSystem* thisPtr) -> void {
+HkTrampoline GameSystemInit = [](TrampolineStatic(), GameSystem* thisPtr) -> void {
     nn::nifm::Initialize();
 
-    // creates heap for LunaKit at 9MB directly off the Stationed heap
-    lkHeap = sead::ExpHeap::create(9_MB, "LunaKitHeap", al::getStationedHeap(), 8, sead::Heap::HeapDirection::cHeapDirection_Forward, false);
+    // creates heap for LunaKit at 10MB directly off the Stationed heap
+    lkHeap = sead::ExpHeap::create(10_MB, "LunaKitHeap", al::getStationedHeap(), 8, sead::Heap::HeapDirection::cHeapDirection_Forward, false);
     lkHeap->enableLock(true);
-
-    imgui::setup(lkHeap);
 
     Logger::instance().init(lkHeap);
     DisableSocketInit.installAtSym<"_ZN2nn6socket10InitializeEPvmmi">();
 
-    ResourceLoadLogger::createInstance(lkHeap);
-    ResourceLoadLogger::instance()->init(lkHeap);
+    imgui::setup(lkHeap);
 
     DevGuiManager::createInstance(lkHeap);
     DevGuiManager::instance()->init(lkHeap);
 
     // create TAS instance on LunaKit heap
-    TAS::createInstance(lkHeap);
+    STAS::createInstance(lkHeap);
 
     // create GhostManager instance on LunaKit heap
     GhostManager::createInstance(lkHeap);
 
-    GameSystemInit.orig(thisPtr);
+    orig(thisPtr);
 
     InputHelper::initKBM();
-});
+};
 
-HkTrampoline<void, HakoniwaSequence*> UpdateLunaKit = hk::hook::trampoline([](HakoniwaSequence* thisPtr) -> void {
-    UpdateLunaKit.orig(thisPtr);
+HkTrampoline UpdateLunaKit = [](TrampolineStatic(), HakoniwaSequence* thisPtr) -> void {
+    orig(thisPtr);
     DevGuiManager::instance()->update();
-});
+};
 
-HkTrampoline<void, sead::GameFrameworkNx*> DrawMainHook = hk::hook::trampoline([](sead::GameFrameworkNx* system) -> void {
-    DrawMainHook.orig(system);
+HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
+    orig(system);
 
     imgui::updateImGuiInput();
     InputHelper::updatePadState();
     draw();
-});
+};
+
+HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void {
+    al::Scene* scene = tryGetSuperScene(seq);
+    if (!scene) {
+        orig(seq);
+        return;
+    }
+
+    WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+    STAS* tas = STAS::instance();
+    if (tas && win && tas->isRunning() && !win->isPausing() && !al::isLessEqualStep(seq, 2) && !tas->mIsSpeedupDone) {
+        for (int i = 1; i < tas->mSpeed; i++) {
+            if (tas->mIsSpeedupDone)
+                break;
+            orig(seq);
+            if (tryGetScene(seq) && al::isFirstStep(tryGetScene(seq)))
+                // seq->drawMain();
+                DrawMainHook.orig(GameSystemFunction::getGameSystem());
+        }
+    }
+
+    orig(seq);
+};
 
 extern "C" void hkMain() {
     GameSystemInit.installAtSym<"_ZN10GameSystem4initEv">();
     DrawMainHook.installAtSym<"_ZN10GameSystem8drawMainEv">();
-    // ReplaceSeadPrint::InstallAtSymbol("_ZN4sead6system5PrintEPKcz");
+    ReplaceSeadPrint.installAtSym<"_ZN4sead6system5PrintEPKcz">();
 
     // RandomGetU32.installAtSym<"_ZN4sead6Random6getU32Ev">();
 
@@ -300,12 +272,12 @@ extern "C" void hkMain() {
 
     // TAS
     RunTasHook.installAtSym<"_ZN16HakoniwaSequence6updateEv">();
+    RunTasHookScene.installAtSym<"_ZN2al5Scene8movementEv">();
     SceneEndInitHook.installAtSym<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">();
+    STAS::installHooks();
 
     // Debug Text Writer Drawing
     UpdateLunaKit.installAtSym<"_ZNK16HakoniwaSequence8drawMainEv">();
-
-    // ImGui Hooks
 
     hk::gfx::ImGuiBackendNvn::instance()->installHooks(false);
     // hk::gfx::DebugRenderer::instance()->installHooks();

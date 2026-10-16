@@ -4,10 +4,10 @@
 
 #include "sead/gfx/seadColor.h"
 
-#include "Library/LiveActor/LiveActor.h"
-#include "Library/Rail/Rail.h"
-#include "Project/Rail/BezierCurve.h"
 #include "al/Library/Collision/CollisionPartsTriangle.h"
+#include "al/Library/LiveActor/LiveActor.h"
+#include "al/Library/Rail/Rail.h"
+#include "al/Project/Rail/BezierCurve.h"
 
 enum PrimitiveTypes { PRIM_NONE = -1, PRIM_POINT, PRIM_LINE, PRIM_AXIS, PRIM_AREA, PRIM_TRIANGLE, PRIM_HIT_SENSOR, PRIM_BEZIER_CURVE, PRIM_RAIL };
 
@@ -142,7 +142,7 @@ enum HitSensorRenderTypes {
     HitSensorType_HOLDOBJ = 1 << 8,
     HitSensorType_MISC = 1 << 9,
     HitSensorType_ALL = HitSensorType_ATTACK | HitSensorType_EYE | HitSensorType_NPC | HitSensorType_TRAMPLE | HitSensorType_BIND |
-                        HitSensorType_ENEMYBODY | HitSensorType_MAPOBJ | HitSensorType_PLAYERALL | HitSensorType_HOLDOBJ | HitSensorType_MISC
+        HitSensorType_ENEMYBODY | HitSensorType_MAPOBJ | HitSensorType_PLAYERALL | HitSensorType_HOLDOBJ | HitSensorType_MISC
 };
 
 class PrimitiveTypeHitSensor : public PrimitiveTypeBase {

@@ -1,9 +1,6 @@
 #pragma once
 
 #include "sead/math/seadQuat.h"
-#include "sead/math/seadVector.h"
-
-#include "Library/LiveActor/LiveActorFlag.h"
 
 #include "game/Player/PlayerActorHakoniwa.h"
 
@@ -19,5 +16,6 @@ private:
     void drawActorInspectorTreePose(PlayerActorHakoniwa* player);
     sead::Vector3f QuatToEuler(sead::Quatf* quat);
     int sliderValue = 2;
-    char format[16];
+    char format[16] = {"\0"};
+    bool mUseDeg = true;
 };

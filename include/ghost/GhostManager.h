@@ -1,17 +1,19 @@
 #pragma once
 
+#include "hk/Result.h"
+
 #include "nn/fs/fs_types.h"
 
 #include "sead/container/seadPtrArray.h"
 #include "sead/heap/seadDisposer.h"
 #include "sead/stream/seadRamStream.h"
 
-#include "Library/Scene/Scene.h"
+#include "al/Library/Scene/Scene.h"
 
 #include "game/Player/PlayerActorHakoniwa.h"
 
-#include "Ghost.h"
 #include "devgui/savedata/DevGuiWriteStream.h"
+#include "ghost/Ghost.h"
 
 #define REPLAY_SAVEPATH "sd:/smo/tas/replay"
 #define MAX_GHOST_COUNT 8
@@ -50,7 +52,7 @@ public:
     void setMaxGhosts(int max) { mMaxGhostNum = max; };
 
 private:
-    nn::Result write();
+    hk::Result write();
     s64 mEntryCount;
     nn::fs::DirectoryEntry* mEntries = nullptr;
     bool* mActiveReplays = nullptr;

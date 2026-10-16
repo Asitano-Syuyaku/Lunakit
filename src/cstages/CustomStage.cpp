@@ -1,9 +1,10 @@
 #include "cstages/CustomStage.h"
 
+#include "sead/heap/seadHeapMgr.h"
+
 #include "al/Library/File/FileUtil.h"
 #include "al/Library/Yaml/ByamlUtil.h"
 
-#include "heap/seadHeapMgr.h"
 #include "helpers/fsHelper.h"
 
 CustomStageEntry::CustomStageEntry(const char* stageName) {
@@ -41,7 +42,7 @@ CustomStageResource::CustomStageResource(const char* resourcePath, const char* r
 
     FsHelper::loadFileFromPath(loadData);
 
-    mRootByaml = al::ByamlIter((u8*)loadData.buffer);
+    mRootByaml = al::ByamlIter(loadData.buffer);
 
     unsigned int size = mRootByaml.getSize();
     mCategories.allocBuffer(size, heap);

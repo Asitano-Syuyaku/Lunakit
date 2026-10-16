@@ -21,7 +21,7 @@
 #include "helpers/GetHelper.h"
 #include "helpers/fsHelper.h"
 #include "logger/Logger.hpp"
-#include "smo-tas/TAS.h"
+#include "smo-tas/STAS.h"
 
 namespace {
 NERVE_IMPL(GhostManager, Record);
@@ -68,14 +68,14 @@ void GhostManager::updateGhostNerve() {
 
 bool GhostManager::tryStartRecord() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
-    auto* tas = TAS::instance();
-    if (!tas->hasScript())
+    auto* tas = STAS::instance();
+    if (!tas || !tas->hasScript())
         return false;
     mReplayPath = sead::FormatFixedSafeString<256>(REPLAY_SAVEPATH "/%s", tas->getScriptName());
     Logger::log("%s\n", mReplayPath.cstr());
-    Script* script = tas->getScript();
-    mFrameLength = script->mFrames[script->mFrameCount - 1].mStep;
-    mFrames = new ReplayFrame[mFrameLength];
+    // OScript* script = tas->getScript();
+    // mFrameLength = script->mFrames[script->mFrameCount - 1].mStep;
+    mFrames = new ReplayFrame[tas->getScript()->getFrames()];
     //    static const uint workBufSize = sizeof(ReplayFrame)* mFrameLength;
     //    mWorkBuf = new u8[workBufSize];
     //    sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
@@ -110,13 +110,13 @@ void GhostManager::tryStartReplay() {
         nn::fs::DirectoryEntry& curEntry = mEntries[i];
         sead::FormatFixedSafeString<256> scriptPath(REPLAY_SAVEPATH "/%s", curEntry.mName);
         nn::fs::FileHandle handle;
-        nn::Result r = nn::fs::OpenFile(&handle, scriptPath.cstr(), nn::fs::OpenMode::OpenMode_Read);
-        if (r.IsFailure())
+        hk::Result r = nn::fs::OpenFile(&handle, scriptPath.cstr(), nn::fs::OpenMode::OpenMode_Read).GetInnerValueForDebug();
+        if (r.failed())
             continue;
         auto* frames = (ReplayFrame*)new u8[curEntry.mFileSize];
-        r = nn::fs::ReadFile(handle, 0, frames, curEntry.mFileSize);
+        r = nn::fs::ReadFile(handle, 0, frames, curEntry.mFileSize).GetInnerValueForDebug();
         nn::fs::CloseFile(handle);
-        if (r.IsFailure()) {
+        if (r.failed()) {
             delete[] frames;
             continue;
         }
@@ -135,7 +135,8 @@ void GhostManager::exeWait() {}
 
 void GhostManager::exeRecord() {
     Logger::log("Ghost Manager: exeRecord\n");
-    if (!TAS::instance()->isRunning())
+    auto* tas = STAS::instance();
+    if (!tas || !tas->isRunning())
         return;
     Logger::log("    TAS is running!\n");
     mPlayer = tryGetPlayerActorHakoniwa(mScene);
@@ -143,7 +144,7 @@ void GhostManager::exeRecord() {
         return;
     Logger::log("    Player exists!\n");
     int step = al::getNerveStep(this);
-    if (TAS::instance()->getFrameIndex() >= TAS::instance()->getFrameCount()) {
+    if (tas->getCurFrame() >= tas->getFrameCount()) {
         al::setNerve(this, &NrvGhostManager.RecordEnd);
         return;
     }
@@ -181,19 +182,19 @@ void GhostManager::exeRecordEnd() {
 void GhostManager::updateDir() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     nn::fs::DirectoryHandle handle = {};
-    nn::Result r = nn::fs::OpenDirectory(&handle, REPLAY_SAVEPATH, nn::fs::OpenDirectoryMode_File);
-    if (r.IsFailure())
+    hk::Result r = nn::fs::OpenDirectory(&handle, REPLAY_SAVEPATH, nn::fs::OpenDirectoryMode_File).GetInnerValueForDebug();
+    if (r.failed())
         return;
     s64 entryCount = 0;
-    r = nn::fs::GetDirectoryEntryCount(&entryCount, handle);
-    if (r.IsFailure()) {
+    r = nn::fs::GetDirectoryEntryCount(&entryCount, handle).GetInnerValueForDebug();
+    if (r.failed()) {
         nn::fs::CloseDirectory(handle);
         return;
     }
     auto* entryBuffer = new nn::fs::DirectoryEntry[entryCount];
-    r = nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount);
+    r = nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount).GetInnerValueForDebug();
     nn::fs::CloseDirectory(handle);
-    if (r.IsFailure()) {
+    if (r.failed()) {
         delete[] entryBuffer;
         return;
     }
@@ -204,7 +205,7 @@ void GhostManager::updateDir() {
     mActiveReplays = new bool[entryCount];
 }
 
-nn::Result GhostManager::write() {
+hk::Result GhostManager::write() {
     return FsHelper::writeFileToPath(mFrames, sizeof(ReplayFrame) * mFrameLength, mReplayPath.cstr());
 }
 

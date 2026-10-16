@@ -5,12 +5,14 @@
 #include "sead/heap/seadDisposer.h"
 #include "sead/heap/seadHeapMgr.h"
 
-#include "Library/Camera/CameraUtil.h"
-#include "Library/Nerve/Nerve.h"
-#include "Library/Nerve/NerveUtil.h"
-#include "Library/System/GameSystemInfo.h"
+#include "al/Library/Camera/CameraUtil.h"
+#include "al/Library/Nerve/Nerve.h"
+#include "al/Library/Nerve/NerveUtil.h"
+#include "al/Library/System/GameSystemInfo.h"
 
 #include "agl/common/aglDrawContext.h"
+
+#include "game/Sequence/HakoniwaSequence.h"
 
 #include <typeinfo>
 
@@ -33,7 +35,7 @@ void PrimitiveQueue::render() {
     }
 
     al::Scene* curScene = tryGetScene(seq);
-    const al::Nerve* currentNerve = al::getCurrentNerve(seq);
+    const al::Nerve* currentNerve = al::getCurrentNerve(static_cast<al::Sequence*>(seq));
     const char* sceneNrv = typeid(*currentNerve).name();
 
     // Check if the scene exists and if the current sequence nerve is save
@@ -42,7 +44,8 @@ void PrimitiveQueue::render() {
         return;
     }
 
-    agl::DrawContext* drawContext = seq->getDrawInfo()->drawContext;
+    // getDrawInfo() is at same offset in both versions
+    agl::DrawContext* drawContext = static_cast<HakoniwaSequence*>(seq)->getDrawInfo()->drawContext;
     sead::PrimitiveRenderer* renderer = sead::PrimitiveRenderer::instance();
     const sead::LookAtCamera* cam = &al::getLookAtCamera(curScene, 0);
     const sead::Projection* proj = &al::getProjectionSead(curScene, 0);

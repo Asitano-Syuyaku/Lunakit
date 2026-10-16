@@ -17,16 +17,17 @@
 
 #pragma once
 
-#include "basis/seadNew.h"
+#include "nn/fs/fs_types.h"
+
+#include "sead/basis/seadNew.h"
+
+#include "cstages/CustomStage.h"
+
 #define CUSTOMSTAGEPATH "sd:/LunaKit/LKData/CustomStages/"
-
-#include "nn/fs/fs_directories.h"
-
-#include "CustomStage.h"
 
 class CustomStageManager {
 public:
-    CustomStageManager(){};  // Nothing occurs on construction
+    CustomStageManager() {};  // Nothing occurs on construction
 
     void init(sead::Heap* heap);  // Init and load all data for all custom stage plugin files
 

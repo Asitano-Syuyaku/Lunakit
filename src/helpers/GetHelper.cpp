@@ -1,15 +1,23 @@
 #include "helpers/GetHelper.h"
 
-#include "Library/Base/StringUtil.h"
-#include "al/Library/Player/PlayerUtil.h"
-#include "al/Library/Scene/SceneUtil.h"
+#include "hk/ro/RoUtil.h"
 
+#include "sead/prim/seadSafeString.h"
+
+#include "al/Library/Base/StringUtil.h"
+#include "al/Library/Player/PlayerUtil.h"
+#include "al/Library/Scene/Scene.h"
+#include "al/Library/Scene/SceneUtil.h"
+#include "al/Library/Sequence/Sequence.h"
+
+#include "game/MapObj/ChangeStageInfo.h"
 #include "game/Player/PlayerActorBase.h"
-#include "game/Sequence/ChangeStageInfo.h"
+#include "game/Sequence/HakoniwaSequence.h"
 #include "game/System/GameDataFunction.h"
 #include "game/System/GameSystem.h"
 
 #include "custom/game/Scene/StageScene.h"
+#include "custom/game/Sequence/HakoniwaSequence12.h"
 
 #include <typeinfo>
 
@@ -223,4 +231,39 @@ bool tryReloadStage() {
                               ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
     GameDataFunction::tryChangeNextStage(scene->mGameDataHolder.mData, &stageInfo);
     return true;
+}
+
+al::Scene* tryGetSuperScene(HakoniwaSequence* seq) {
+    if (!seq)
+        return nullptr;
+
+    auto curScene = static_cast<al::Sequence*>(seq)->mCurrentScene;
+    if (curScene && curScene->mIsAlive)
+        return curScene;
+
+    return nullptr;
+};
+
+const sead::FixedSafeString<128> getStageNameFromHakoniwa(HakoniwaSequence* seq) {
+    if (!seq)
+        return sead::FixedSafeString<128>("");
+
+    if (hk::ro::getMainModule()->isVersion("120")) {
+        HakoniwaSequence12* seq12 = reinterpret_cast<HakoniwaSequence12*>(seq);
+        return seq12->mStageName;
+    } else {
+        return seq->mStageName;
+    }
+}
+
+s32 getScenarioFromHakoniwa(HakoniwaSequence* seq) {
+    if (!seq)
+        return -1;
+
+    if (hk::ro::getMainModule()->isVersion("120")) {
+        HakoniwaSequence12* seq12 = reinterpret_cast<HakoniwaSequence12*>(seq);
+        return seq12->mNextScenarioNum;
+    } else {
+        return seq->mNextScenarioNum;
+    }
 }

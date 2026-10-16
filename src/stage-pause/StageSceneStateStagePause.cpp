@@ -12,8 +12,7 @@
 #include "custom/al/graphics/GraphicsFunction.h"
 
 #include "devgui/DevGuiManager.h"
-#include "devgui/windows/StagePause/WindowStagePause.h"
-#include "devgui/windows/TASTools/WindowTASTools.h"
+#include "devgui/windows/WindowStagePause.h"
 
 namespace ScenePlayerFunction {
 void startSnapShotMode(const al::Scene*);
@@ -59,7 +58,8 @@ void StageSceneStateStagePause::exeWait() {
 
     mParent->mLiveActorKit->getEffectSystem()->setIsUpdateKit(true);
     al::updateKitListPrev(mParent);
-    if (DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause)->isCamDuringPause())
+    WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+    if (win && win->isCamDuringPause())
         al::updateKitList(mParent, "カメラ");            // camera
     al::updateKitList(mParent, "クリッピング");          // clipping
     al::updateKitTable(mParent, "スナップショット");     // snap shot

@@ -1,8 +1,9 @@
 #include "devgui/categories/edit/CategoryHomeShip.h"
 
-#include "game/System/GameDataFile.h"
+#include "hk/ro/RoUtil.h"
 
-#include "custom/game/GameData/GameProgressData.h"
+#include "game/System/GameDataFile.h"
+#include "game/System/GameProgressData.h"
 
 #include "helpers/GetHelper.h"
 #include "helpers/helpers.h"
@@ -18,7 +19,11 @@ void CategoryHomeShip::updateCat() {
     if (!holder)
         return;
 
-    GameProgressData* progress = holder->getGameDataFile()->mGameProgressData;
+    GameProgressData* progress = nullptr;
+    if (hk::ro::getMainModule()->isVersion("120"))
+        progress = *(&holder->getGameDataFile()->mGameProgressData - 1);
+    else
+        progress = holder->getGameDataFile()->mGameProgressData;
 
     if (mIsUpdateWorld) {
         mIsUpdateWorld = false;
@@ -27,7 +32,7 @@ void CategoryHomeShip::updateCat() {
 
     if (mIsUpdateStatus) {
         mIsUpdateStatus = false;
-        progress->mHomeStatus = (HomeShipStates)mUpdateWorldIdx;
+        progress->mHomeStatus = (GameProgressData::HomeStatus)mUpdateWorldIdx;
     }
 
     if (mIsUpdateLevel) {
@@ -37,7 +42,7 @@ void CategoryHomeShip::updateCat() {
 
     if (mIsUpdateWaterfall) {
         mIsUpdateWaterfall = false;
-        progress->mWaterfallWorldProgress = (WaterfallWorldProgressStates)mUpdateWorldIdx;
+        progress->mWaterfallWorldProgress = (GameProgressData::WaterfallWorldProgress)mUpdateWorldIdx;
     }
 }
 
@@ -48,7 +53,12 @@ void CategoryHomeShip::updateCatDisplay() {
     if (!holder)
         return;
 
-    GameProgressData* progress = holder->getGameDataFile()->mGameProgressData;
+    GameProgressData* progress = nullptr;
+    if (hk::ro::getMainModule()->isVersion("120"))
+        progress = *(&holder->getGameDataFile()->mGameProgressData - 1);
+    else
+        progress = holder->getGameDataFile()->mGameProgressData;
+    ;
 
     if (ImGui::BeginTabBar("Sub-categories")) {
         if (ImGui::BeginTabItem("Worlds")) {

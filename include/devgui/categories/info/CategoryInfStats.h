@@ -1,8 +1,5 @@
 #pragma once
 
-#include "Library/Scene/Scene.h"
-
-#include "System/GameDataHolderAccessor.h"
 #include "devgui/categories/CategoryBase.h"
 
 class CategoryInfStats : public CategoryBase {

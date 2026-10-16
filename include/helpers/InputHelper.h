@@ -1,6 +1,7 @@
 #pragma once
-#include "OdysseyHeaders/NintendoSDK/nn/hid.h"
-#include "helpers/ImGuiHelper.h"
+#include "nn/hid.h"
+
+#include "sead/math/seadVector.h"  // IWYU pragma: keep
 
 class InputHelper {
 public:

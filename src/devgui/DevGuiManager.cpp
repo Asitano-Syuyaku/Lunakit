@@ -1,7 +1,5 @@
 #include "devgui/DevGuiManager.h"
 
-#include "al/Library/Base/StringUtil.h"
-
 #include <cstddef>
 
 // sead
@@ -10,6 +8,8 @@
 
 // Helpers
 #include "helpers/InputHelper.h"
+#include "imgui.h"
+#include "logger/Logger.hpp"
 
 // Custom stage plugin support
 #include "cstages/CustomStageManager.h"
@@ -26,21 +26,19 @@
 #include "devgui/theme/DevGuiTheme.h"
 
 // All windows
-#include "devgui/windows/ActorBrowse/WindowActorBrowse.h"
-#include "devgui/windows/DupHotkeys/WindowDupHotkeys.h"
-#include "devgui/windows/Editor/WindowEditor.h"
-#include "devgui/windows/FPS/WindowFPS.h"
-#include "devgui/windows/Graphics/WindowGBuffer.h"
-#include "devgui/windows/Graphics/WindowPresets.h"
-#include "devgui/windows/Info/WindowInfo.h"
-#include "devgui/windows/MemoryTools/WindowLoadLog.h"
-#include "devgui/windows/MemoryTools/WindowMemoryManage.h"
-#include "devgui/windows/MoonRefresh/WindowMoonRefresh.h"
-#include "devgui/windows/StagePause/WindowStagePause.h"
-#include "devgui/windows/TAS/WindowTAS.h"
-#include "devgui/windows/TASTools/WindowTASTools.h"
+#include "devgui/windows/WindowActorBrowse.h"
+#include "devgui/windows/WindowDupHotkeys.h"
+#include "devgui/windows/WindowEditor.h"
+#include "devgui/windows/WindowFPS.h"
 #include "devgui/windows/WindowGroup.h"
-#include "devgui/windows/input/WindowInput.h"
+#include "devgui/windows/WindowInfo.h"
+#include "devgui/windows/WindowInput.h"
+#include "devgui/windows/WindowMemoryManage.h"
+#include "devgui/windows/WindowMoonRefresh.h"
+#include "devgui/windows/WindowStagePause.h"
+#include "devgui/windows/WindowTAS.h"
+#include "devgui/windows/WindowTASInfo.h"
+#include "devgui/windows/WindowTASTools.h"
 
 // All tabs on the bar the top of the screen
 #include "devgui/homemenu/HomeMenuCStages.h"
@@ -50,7 +48,6 @@
 #include "devgui/homemenu/HomeMenuSettings.h"
 #include "devgui/homemenu/HomeMenuWindows.h"
 #include "devgui/homemenu/HomeMenuWorlds.h"
-#include "imgui.h"
 
 // This class is a singleton! It does not have a typical constructor
 // This is class is created in GameSystemInit in main.cpp
@@ -67,21 +64,16 @@ void DevGuiManager::createElements() {
     createWindow<WindowEditor>(windowNameParamEditor, true);
     createWindow<WindowInfo>(windowNameInfo, true);
     createWindow<WindowActorBrowse>(windowNameactorBrowse, false);
+    WindowGroup* tasGroup = createWindowGroup("TAS", 3);
     createWindow<WindowFPS>(windowNameFps, true);
-    createWindow<WindowTAS>(windowNameTas, false);
+    createWindow<WindowTAS>(windowNameTas, false, tasGroup);
+    createWindow<WindowTASTools>(windowNameTasTools, false, tasGroup);
+    createWindow<WindowTASInfo>(windowNameTasInfo, false, tasGroup);
     createWindow<WindowDupHotkeys>(windowNameDupHotkeys, false);
     createWindow<WindowMoonRefresh>(windowNameMoonRefresh, false);
-    createWindow<WindowTASTools>(windowNameTasTools, false);
     createWindow<WindowInput>(windowNameInput, false);
     createWindow<WindowStagePause>(windowNameStagePause, false);
-
-    WindowGroup* memoryGroup = createWindowGroup("Memory Tools", 2);
-    createWindow<WindowLoadLog>(windowNameLoadLog, false, memoryGroup);
-    createWindow<WindowMemoryManage>(windowNameMemoryManage, true, memoryGroup);
-
-    WindowGroup* graphicsGroup = createWindowGroup("Graphics", 2);
-    createWindow<WindowPresets>(windowNamePresets, false, graphicsGroup);
-    createWindow<WindowGBuffer>(windowNameGbuffer, false, graphicsGroup);
+    createWindow<WindowMemoryManage>(windowNameMemoryManage, true);
 
     // Create all home menu tabs
     Logger::log("Constructing all home menu items\n");
