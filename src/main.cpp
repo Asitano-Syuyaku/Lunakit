@@ -166,7 +166,8 @@ HkTrampoline FileLoaderIsExistArchive = [](TrampolineStatic(), al::FileLoader* t
 void seadPrint(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    Logger::log(format, args);
+    // Includes the game's exception diagnostics: never send over sockets here.
+    Logger::logDebug(format, args);
     va_end(args);
 }
 
@@ -199,7 +200,8 @@ HkTrampoline GameSystemInit = [](TrampolineStatic(), GameSystem* thisPtr) -> voi
     lkHeap->enableLock(true);
 
     Logger::instance().init(lkHeap);
-    DisableSocketInit.installAtSym<"_ZN2nn6socket10InitializeEPvmmi">();
+    if (Logger::instance().isSocketInitialized())
+        DisableSocketInit.installAtSym<"_ZN2nn6socket10InitializeEPvmmi">();
 
     imgui::setup(lkHeap);
 

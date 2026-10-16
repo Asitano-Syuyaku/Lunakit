@@ -5,6 +5,9 @@
 
 #include "sead/heap/seadHeap.h"
 
+#include <atomic>
+#include <cstdarg>
+
 #include "devgui/savedata/DevGuiWriteStream.h"
 
 #define LOGGERSAVEPATH "sd:/LunaKit/LKData/logger.byml"
@@ -21,15 +24,20 @@ public:
 
     static void log(const char* fmt, ...);
     static void log(const char* fmt, va_list args);
+    static void logDebug(const char* fmt, va_list args);
 
     hk::Result writeLoggerSave(sead::Heap* heap, bool disable, const char* ip, u32 port);
+
+    bool isSocketInitialized() const { return mSocketInitialized; }
 
     static bool getDisabledState() { return instance().mIsDisabled; }
 
 private:
-    LoggerState mState;
-    int mSocketFd;
-    bool mIsDisabled;
+    LoggerState mState = LoggerState::UNINITIALIZED;
+    int mSocketFd = -1;
+    bool mIsDisabled = true;
+    bool mSocketInitialized = false;
+    std::atomic_flag mIsLogging = ATOMIC_FLAG_INIT;
 
     sead::RamStreamSrc* mRamStream;
     DevGuiWriteStream* mWriteStream;
