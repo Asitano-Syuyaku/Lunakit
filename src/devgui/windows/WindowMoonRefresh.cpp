@@ -2,6 +2,7 @@
 
 #include "nn/swkbd/swkbd.h"
 
+#include <cstring>
 #include <memory>
 
 #include "devgui/DevGuiManager.h"
@@ -37,6 +38,7 @@ bool WindowMoonRefresh::tryUpdateWinDisplay() {
             mWasKeyboardOpen = mParent->tryOpenKeyboard(MaxCharacters, KEYTYPE_QWERTY, &mKeyboardText, &mIsKeyboardInUse);
         ImGui::SameLine();
         if (ImGui::Button("Japanese / System Keyboard")) {
+            mKeyboardTextTooLong = false;
             // The system keyboard supplies Japanese kana/kanji conversion and UTF-8 output.
             nn::swkbd::ShowKeyboardArg args{};
             nn::swkbd::MakePreset(&args.keyboardConfig, nn::swkbd::Preset::Default);
@@ -53,8 +55,11 @@ bool WindowMoonRefresh::tryUpdateWinDisplay() {
             nn::swkbd::String result(outputSize, output.get());
             mKeyboardFailed = nn::swkbd::ShowKeyboard(&result, args) != 0;
             if (!mKeyboardFailed && nn::swkbd::GetExitReason() == nn::applet::ExitReason::Normal) {
-                setRefreshText(result.cstr());
-                mParent->getSaveData()->queueSaveWrite();
+                mKeyboardTextTooLong = std::strlen(result.cstr()) >= sizeof(mRefreshText);
+                if (!mKeyboardTextTooLong) {
+                    setRefreshText(result.cstr());
+                    mParent->getSaveData()->queueSaveWrite();
+                }
             }
         }
         if (ImGui::IsItemHovered())
@@ -72,6 +77,8 @@ bool WindowMoonRefresh::tryUpdateWinDisplay() {
         mParent->getSaveData()->queueSaveWrite();
         mWasKeyboardOpen = false;
     }
+    if (mKeyboardTextTooLong)
+        ImGui::TextDisabled("Text exceeds 23 UTF-8 bytes (usually 7 Japanese characters). Previous text kept; please enter a shorter name.");
     if (mKeyboardFailed)
         ImGui::TextDisabled("System keyboard unavailable. Edit RefreshText in the LunaKit settings file instead.");
     return true;

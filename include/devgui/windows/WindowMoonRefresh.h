@@ -35,4 +35,5 @@ private:
     bool mIsKeyboardInUse = false;
     bool mWasKeyboardOpen = false;
     bool mKeyboardFailed = false;
+    bool mKeyboardTextTooLong = false;
 };

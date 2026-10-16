@@ -155,12 +155,13 @@ void DevGuiSaveData::read() {
                     continue;
                 al::ByamlIter colorIter = inputDisplay.getIterByKey(colorKeys[slot]);
                 ImVec4 color = inp->getColor(slot);
+                float values[] = {color.x, color.y, color.z, color.w};
                 for (int channel = 0; channel < 4; ++channel) {
                     float value;
                     if (colorIter.tryGetFloatByKey(&value, channels[channel]) && value >= 0.f && value <= 1.f)
-                        (&color.x)[channel] = value;
+                        values[channel] = value;
                 }
-                inp->setColor(slot, color);
+                inp->setColor(slot, ImVec4(values[0], values[1], values[2], values[3]));
             }
         }
     }
@@ -271,8 +272,9 @@ hk::Result DevGuiSaveData::write() {
         for (int slot = 0; slot < WindowInput::ColorCount; ++slot) {
             file->pushHash(colorKeys[slot]);
             ImVec4 color = inp->getColor(slot);
+            const float values[] = {color.x, color.y, color.z, color.w};
             for (int channel = 0; channel < 4; ++channel)
-                file->addFloat(channels[channel], (&color.x)[channel]);
+                file->addFloat(channels[channel], values[channel]);
             file->pop();
         }
     }
