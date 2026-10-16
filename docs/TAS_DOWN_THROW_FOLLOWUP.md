@@ -1,6 +1,10 @@
-# Joy-Conなしのm-dd下投げ：追加対応
+# Joy-Conなしのm-dd下投げ：追加対応（利用者実機確認済み）
 
 再現条件はJoy-Conなし・地上で静止。前回の修正後はクラッシュせず、下投げではなく通常の振り投げになったとの実機報告。
+
+## 最新の実機結果
+
+利用者から、8a54aa6の変更でJoy-Conなしでも下投げができたとの確認を得た。途中の「変わらない」という報告は利用者によって訂正された。種別変更を取り消す作業と診断表示の追加はキャンセルし、8a54aa6の実装を維持する。こちらから実機を操作して確認したものではない。
 
 ## 確認と今回の小さな変更
 
@@ -12,7 +16,7 @@ TSV-TAS-2の実際の変換器で `60\tls(0) / 1\tm-dd / 119` をSTAS化し、fr
 
 変更は `include/smo-tas/STAS.h` の保存用フィールド1つと `src/smo-tas/STAS.cpp` の小さな処理追加。OS/HID仮想デバイス、Addonの新規生成、接続済みフラグの変更、判定関数の強制フックは追加していない。途中で追加した診断表示も取り除いた。
 
-これはコントローラー種別不一致への修正候補。左右2組のAddonがない構成や、別のゲーム内判定が原因の場合は下投げまで直らない可能性がある。
+この変更で下投げ成功の実機報告を得た。ただし、左右2組のAddonがない構成まで対応できたことを意味しない。
 
 ## 検証と配置
 
@@ -25,7 +29,7 @@ TSV-TAS-2の実際の変換器で `60\tls(0) / 1\tm-dd / 119` をSTAS化し、fr
 
 subsdk4 SHA-256: `222185d6a40ea1705db65aa372957d9e82c965994006b48d979d0241353afc65`
 
-実機の下投げ成功は未確認。引き続き通常投げの場合は「Motion input unavailable…」の有無と、利用したSTASを確認して次の判断をする。成功確認前に根本原因確定・完全対応済みとは扱わない。
+利用者の実機では下投げ成功を確認。今後ほかの条件で通常投げになる場合は「Motion input unavailable…」の有無と、利用したSTASを確認して次の判断をする。全コントローラー構成での完全対応や、ゲーム内の判定本体まで確認できたとは扱わない。
 
 ### 🌐 Community Wisdom: [Testing a deterministic browser game: seeds, replay and invalid state](https://dev.to/yulingg_zhang_dfbce7a345a/testing-a-deterministic-browser-game-seeds-replay-and-invalid-state-12ob)
 > **Source**: [yulingg_zhang_dfbce7a345a](https://dev.to/yulingg_zhang_dfbce7a345a)
