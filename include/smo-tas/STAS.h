@@ -86,6 +86,7 @@ private:
     Script* mScript = nullptr;
     al::NpadController* mMotionControllers[2] = {};
     s32 mOriginalSensorCounts[2] = {};
+    u32 mOriginalStyles[2] = {};
     bool mWarnedMotion = false;
 
     al::Scene* mScene = nullptr;

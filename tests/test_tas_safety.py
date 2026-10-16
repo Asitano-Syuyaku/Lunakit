@@ -24,7 +24,8 @@ prefix = r'''
 #include <cstring>
 #include <cstdint>
 #include <array>
-using s32=int32_t; using u64=uint64_t; using u8=uint8_t;
+using s32=int32_t; using u32=uint32_t; using u64=uint64_t; using u8=uint8_t;
+namespace nn::hid {enum class NpadStyleTag {NpadStyleFullKey=0,NpadStyleJoyDual=2};}
 struct Vec { float x=0,y=0,z=0; };
 namespace sead {
 struct ControllerDefine { enum {cController_Npad=15,cAddon_Accelerometer=1,cAddon_Gyro=4}; };
@@ -40,7 +41,7 @@ ControllerMgr* ControllerMgr::manager=nullptr;
 struct ScopedCurrentHeapSetter { explicit ScopedCurrentHeapSetter(void*){} };
 }
 namespace al {
-struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false; };
+struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false; nn::hid::NpadStyleTag mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey; };
 struct PadGyroAddon:sead::ControllerAddon {Vec mAngularVelocity,mSide,mUp,mFront; bool mGyroStatus=false;};
 int ports[2]={0,1}; int getPlayerControllerPort(int player){return ports[player];}
 void setNerve(void*,void*){}
@@ -58,7 +59,7 @@ struct CmdMotion {u8 player=0,conId=2,pad[2]={}; Vec accel,gyro;};
 struct Command {u64 size; u8* data;};
 struct STAS {
  Script* mScript=nullptr; Scene* mScene=nullptr;
- al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={}; bool mWarnedMotion=false;
+ al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;
  int mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurTASer="?";
  void endScript(); void motion(Command* cmd){do {
 '''
@@ -77,12 +78,17 @@ int main(){
  CmdMotion m; m.accel={0,3,0};m.gyro={2,0,0};Command cmd{sizeof(m),reinterpret_cast<u8*>(&m)};
  // Hardware connection is intentionally irrelevant to injection into existing addons.
  for(bool connected:{false,true}){p.c.connected=connected;tas.motion(&cmd);assert(p.a[0].mAcceleration.y==3 && p.a[1].mAcceleration.y==3);
- assert(p.g[0].mAngularVelocity.x==2 && p.g[1].mAngularVelocity.x==2);assert(p.a[0].mIsEnable && p.g[0].mGyroStatus);assert(p.c.mSixAxisSensorCount==2);}
+ assert(p.g[0].mAngularVelocity.x==2 && p.g[1].mAngularVelocity.x==2);assert(p.a[0].mIsEnable && p.g[0].mGyroStatus);assert(p.c.mSixAxisSensorCount==2);assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);}
+ // The real converter emits separate L/R commands in the same frame.
+ p.g[0].mAngularVelocity={};p.g[1].mAngularVelocity={};
+ m.conId=0;tas.motion(&cmd);assert(p.g[0].mAngularVelocity.x==2 && p.g[1].mAngularVelocity.x==0);
+ m.conId=1;tas.motion(&cmd);assert(p.g[0].mAngularVelocity.x==2 && p.g[1].mAngularVelocity.x==2);
+ assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);m.conId=2;
  m.player=1;tas.motion(&cmd);assert(q.a[0].mAcceleration.y==0); // converter's 1P/P2 reset must be ignored
  tas.mScript->two=true;tas.motion(&cmd);assert(q.a[0].mAcceleration.y==0); // script/scene disagreement
  scene.two=true;tas.motion(&cmd);assert(q.a[0].mAcceleration.y==3);m.player=0;
  // Pro/one pair: never claim two sensors or access the absent pair.
- p.c.a[1]=nullptr;p.c.g[1]=nullptr;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==1);
+ p.c.a[1]=nullptr;p.c.g[1]=nullptr;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==1);assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey);
  p.c.a[0]=nullptr;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==0);
  p.c.a[0]=&p.a[0];p.a[0].mController=&q.c;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==0);
  p.a[0].mController=&p.c;p.a[0].mId=4;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==0);p.a[0].mId=1;
@@ -93,8 +99,13 @@ int main(){
  p.c.mId=0;assert(!TasController::get(0));p.c.mId=15;
  sead::ControllerMgr::manager=nullptr;tas.motion(&cmd);sead::ControllerMgr::manager=&manager;
  tas.endScript();assert(!tas.mScript && p.c.mSixAxisSensorCount==0 && q.c.mSixAxisSensorCount==0);
+ assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey && q.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey);
  tas.endScript();assert(Script::deleted==1); // repeated End / failed-load cleanup / retry
- tas.mScript=new Script;tas.endScript();assert(Script::deleted==2);
+ // Restore a different original style/count as well, not a hard-coded Pro default.
+ p.c.a[0]=&p.a[0];p.c.a[1]=&p.a[1];p.c.g[1]=&p.g[1];
+ p.c.mNpadStyleIndex=static_cast<nn::hid::NpadStyleTag>(1);p.c.mSixAxisSensorCount=1;
+ tas.mScript=new Script;tas.motion(&cmd);assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
+ tas.endScript();assert(Script::deleted==2 && static_cast<int>(p.c.mNpadStyleIndex)==1 && p.c.mSixAxisSensorCount==1);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='lunakit-tas-test-') as d:

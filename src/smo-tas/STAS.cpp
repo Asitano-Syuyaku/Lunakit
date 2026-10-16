@@ -173,8 +173,10 @@ void STAS::endScript() {
     mIsUseAbsJoystick = false;
     mCurTASer = "?";
     for (int player = 0; player < 2; ++player) {
-        if (mMotionControllers[player] && TasController::get(player) == mMotionControllers[player])
+        if (mMotionControllers[player] && TasController::get(player) == mMotionControllers[player]) {
             mMotionControllers[player]->mSixAxisSensorCount = mOriginalSensorCounts[player];
+            mMotionControllers[player]->mNpadStyleIndex = static_cast<nn::hid::NpadStyleTag>(mOriginalStyles[player]);
+        }
         mMotionControllers[player] = nullptr;
     }
     mWarnedMotion = false;
@@ -304,8 +306,13 @@ void STAS::applyCommand(Command* cmd) {
         if (mMotionControllers[c.player] != controller) {
             mMotionControllers[c.player] = controller;
             mOriginalSensorCounts[c.player] = controller->mSixAxisSensorCount;
+            mOriginalStyles[c.player] = static_cast<u32>(controller->mNpadStyleIndex);
         }
         controller->mSixAxisSensorCount = count;
+        // A two-sided STAS motion source is a Joy-Con pair, regardless of attached hardware.
+        // Only advertise it when both game-owned accel/gyro pairs actually exist.
+        controller->mNpadStyleIndex =
+            count == 2 ? nn::hid::NpadStyleTag::NpadStyleJoyDual : static_cast<nn::hid::NpadStyleTag>(mOriginalStyles[c.player]);
         if (hasMotion && ((count < 2 && c.conId == 2) || (c.conId < 2 && c.conId >= count))) {
             if (!mWarnedMotion)
                 Logger::log("STAS: requested motion addon unavailable; unsupported side skipped\n");
