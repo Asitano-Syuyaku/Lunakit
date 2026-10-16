@@ -73,6 +73,7 @@ void runTas(al::Scene* scene) {
         }
     }
 
+    tas->prepareFrame(scene);
     tas->setScene(scene);
     tas->updateNerve();
     auto* ghostManager = GhostManager::instance();

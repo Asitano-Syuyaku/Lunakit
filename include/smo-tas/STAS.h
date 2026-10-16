@@ -32,7 +32,9 @@ class STAS : public al::NerveExecutor {
 public:
     static void installHooks();
 
-    void endScript();
+    void endScript(bool preserveMotion = false);
+    void prepareFrame(al::Scene* scene);
+    void refreshReleasedMotion(al::NpadController* controller);
     void finishFrame();
     void applyCommand(Command* cmd);
     void exeUpdate();
@@ -45,6 +47,7 @@ public:
     bool hasUnavailableMotion() const { return mWarnedMotion; }
 
     bool ownsController(const sead::Controller* controller);
+    bool ownsMotionController(const sead::Controller* controller);
 
     void setScene(al::Scene* scene) { mScene = scene; };
 
@@ -74,6 +77,11 @@ public:
     bool mIsUseAbsJoystick = false;
 
 private:
+    void restoreMotion();
+    enum class MotionRelease { None, Pending, Applied };
+    MotionRelease mMotionRelease = MotionRelease::None;
+    bool mActiveMotion[2][2] = {};
+
     s64 mCurFrame = -1;
     s64 mNextFrame = -1;
     const char* mCurTASer = "?";

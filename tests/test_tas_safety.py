@@ -18,7 +18,7 @@ def method(text, name):
 motion = source.split('    case CommandType::MOTION: {', 1)[1].split('\n    case CommandType::SAVEFILE:', 1)[0]
 motion = motion.rsplit('    }', 1)[0]
 get_controller = method((ROOT / 'include/helpers/TasController.h').read_text(), 'inline al::NpadController* get(')
-end_script = method(source, 'void STAS::endScript()')
+end_script = method(source, 'void STAS::endScript(')
 prefix = r'''
 #include <cassert>
 #include <cstring>
@@ -43,7 +43,7 @@ ControllerMgr* ControllerMgr::manager=nullptr;
 struct ScopedCurrentHeapSetter { explicit ScopedCurrentHeapSetter(void*){} };
 }
 namespace al {
-struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false;u64 mPadHold=0;Flag mPadTrig,mPadRelease; nn::hid::NpadStyleTag mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey; };
+struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false;Vec mLeftStick,mRightStick;u64 mPadHold=0;Flag mPadTrig,mPadRelease; nn::hid::NpadStyleTag mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey; };
 struct PadGyroAddon:sead::ControllerAddon {Vec mAngularVelocity,mSide,mUp,mFront; bool mGyroStatus=false;};
 int ports[2]={0,1}; int getPlayerControllerPort(int player){return ports[player];}
 void setNerve(void*,void*){}
@@ -52,7 +52,7 @@ namespace TasController {
 '''
 prefix += get_controller + '\n}\n'
 prefix += r'''
-struct Scene { bool two=false; }; namespace rs {bool isSeparatePlay(Scene* s){return s->two;}}
+struct Scene { bool two=false; }; namespace al {using Scene=::Scene;} namespace rs {bool isSeparatePlay(Scene* s){return s->two;}}
 struct Command;
 struct Script { static int deleted; bool two=false;u32 frames=0;Command* pending[2]={};int cursor=0;
  bool is2P(){return two;}u32 getFrames(){return frames;}
@@ -66,16 +66,19 @@ struct {int Wait;} NrvSTAS;
 struct CmdMotion {u8 player=0,conId=2,pad[2]={}; Vec accel,gyro;};
 struct Command {u64 size; u8* data;};
 struct STAS {
+ enum class MotionRelease {None,Pending,Applied};MotionRelease mMotionRelease=MotionRelease::None;bool mActiveMotion[2][2]={};
+ void restoreMotion();void prepareFrame(Scene* scene);void refreshReleasedMotion(al::NpadController* controller);
+ bool isRunning(){return mScript!=nullptr;}bool ownsController(const sead::Controller* controller);bool ownsMotionController(const sead::Controller* controller);
  Script* mScript=nullptr; Scene* mScene=nullptr;
  al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;bool mIsEndPending=false;
  int mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurTASer="?";
  void exeUpdate();void finishFrame();void applyCommand(Command* cmd){motion(cmd);delete cmd;}
- void endScript(); void motion(Command* cmd){do {
+ void endScript(bool preserveMotion=false); void motion(Command* cmd){do {
 '''
 program = prefix + motion + r'''
  }while(false);}
 };
-''' + end_script + method(source, 'void STAS::exeUpdate()') + method(source, 'void STAS::finishFrame()') + r'''
+''' + end_script + method(source, 'void STAS::exeUpdate()')  + ''.join(method(source, name) for name in ['void STAS::finishFrame()', 'void STAS::restoreMotion()', 'void STAS::prepareFrame(', 'void STAS::refreshReleasedMotion(', 'bool STAS::ownsController(', 'bool STAS::ownsMotionController(']) + r'''
 struct Pair {
  sead::AccelerometerAddon a[2];al::PadGyroAddon g[2];al::NpadController c;
  Pair(){for(int i=0;i<2;++i){a[i].mId=1;a[i].mController=&c;g[i].mId=4;g[i].mController=&c;c.a[i]=&a[i];c.g[i]=&g[i];}}
@@ -115,34 +118,80 @@ int main(){
  p.c.mNpadStyleIndex=static_cast<nn::hid::NpadStyleTag>(1);p.c.mSixAxisSensorCount=1;
  tas.mScript=new Script;tas.motion(&cmd);assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
  tas.endScript();assert(Script::deleted==2 && static_cast<int>(p.c.mNpadStyleIndex)==1 && p.c.mSixAxisSensorCount==1);
- // Model the actual hook order: TAS update -> game consumes input -> finishFrame.
- // The last command must work without trailing neutral frames, for 1P and 2P.
- for(bool two:{false,true}) for(int trailing:{0,3}) {
+ // TAS frames end on schedule; release takes place in the first *normal* frame.
+ for(bool two:{false,true}) for(int held:{1,2}) for(int trailing:{0,1,3}) {
    scene.two=two;p.c.mSixAxisSensorCount=0;p.c.mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey;
-   tas.mScript=new Script;tas.mScript->two=two;tas.mScript->frames=trailing;
-   CmdMotion down[2];for(int player=0;player<(two?2:1);++player){down[player].player=player;down[player].accel={0,3,0};down[player].gyro={2,0,0};
+   tas.mScript=new Script;tas.mScript->two=two;tas.mScript->frames=held-1+trailing;
+   CmdMotion down[2],neutral[2];
+   for(int player=0;player<(two?2:1);++player){down[player].player=neutral[player].player=player;down[player].accel={0,3,0};down[player].gyro={2,0,0};
      tas.mScript->pending[player]=new Command{sizeof(CmdMotion),reinterpret_cast<u8*>(&down[player])};}
-   tas.mCurFrame=0;tas.mNextFrame=0;auto* ghost=GhostManager::instance();ghost->recording=true;int stopped=ghost->ended;
-   for(int frame=0;frame<=trailing;++frame){
-     tas.exeUpdate();
-     // This is where orig(scene) reads the final motion. Old exeUpdate already freed/restored it.
-     assert(tas.mScript && p.c.mSixAxisSensorCount==2 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
-     assert(p.a[0].mAcceleration.y==3 && p.a[1].mAcceleration.y==3 && p.g[0].mAngularVelocity.x==2 && p.g[1].mAngularVelocity.x==2);
-     if(two)assert(q.c.mSixAxisSensorCount==2 && q.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
-     assert(tas.mIsEndPending==(frame==trailing));
-     tas.finishFrame();
-     if(frame<trailing)assert(tas.mScript);else assert(!tas.mScript && !tas.mIsEndPending && p.c.mSixAxisSensorCount==0 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey);
+   tas.mCurFrame=0;tas.mNextFrame=0;auto* ghost=GhostManager::instance();ghost->recording=true;int stopped=ghost->ended,frames=0;
+   for(int frame=0;frame<held+trailing;++frame){
+     if(frame==held){tas.mScript->cursor=0;for(int player=0;player<(two?2:1);++player)
+       tas.mScript->pending[player]=new Command{sizeof(CmdMotion),reinterpret_cast<u8*>(&neutral[player])};}
+     tas.prepareFrame(&scene);tas.exeUpdate();++frames;
+     assert(tas.isRunning() && tas.mScript && p.c.mSixAxisSensorCount==2 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
+     assert(p.a[0].mAcceleration.y==(frame<held?3:0) && p.g[0].mAngularVelocity.x==(frame<held?2:0));
+     if(two)assert(q.c.mSixAxisSensorCount==2);
+     assert(tas.mIsEndPending==(frame==held+trailing-1));tas.finishFrame();
+     if(frame<held+trailing-1)assert(tas.mScript);else assert(!tas.mScript && !tas.isRunning() && !tas.mIsEndPending && tas.mCurFrame==-1);
    }
-   assert(ghost->ended==stopped+1);
-   tas.finishFrame();tas.endScript(); // Cleanup remains safe if called again.
+   assert(frames==held+trailing && ghost->ended==stopped+1);
+   if(trailing==0){
+     assert(tas.mMotionRelease==STAS::MotionRelease::Pending);
+     // Native controller polling resumes. Only motion is overridden afterward.
+     p.c.mPadHold=0x55;p.c.mPadTrig.value=8;p.c.mPadRelease.value=16;p.c.mLeftStick={0.25f,0.5f,0};p.c.mRightStick={-0.25f,0.75f,0};
+     p.c.mSixAxisSensorCount=0;p.c.mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey;
+     p.a[0].mIsEnable=false;p.g[0].mGyroStatus=false;
+     tas.prepareFrame(&scene);
+     assert(!tas.isRunning() && !tas.mScript && tas.mCurFrame==-1 && tas.mMotionRelease==STAS::MotionRelease::Applied);
+     assert(!tas.ownsController(&p.c) && tas.ownsMotionController(&p.c));
+     assert(p.c.mPadHold==0x55 && p.c.mPadTrig.value==8 && p.c.mPadRelease.value==16 && p.c.mLeftStick.x==0.25f && p.c.mRightStick.y==0.75f);
+     assert(p.c.mSixAxisSensorCount==2 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
+     assert(p.a[0].mAcceleration.y==0 && p.a[1].mAcceleration.y==0 && p.g[0].mAngularVelocity.x==0 && p.g[1].mAngularVelocity.x==0);
+     assert(p.a[0].mIsEnable && p.g[0].mGyroStatus);
+     if(two)assert(q.a[0].mAcceleration.y==0 && q.g[1].mAngularVelocity.x==0);
+     // If polling occurs again during Scene::movement, reapply motion after it, preserving buttons.
+     p.c.mSixAxisSensorCount=0;tas.refreshReleasedMotion(&p.c);assert(p.c.mSixAxisSensorCount==2 && p.c.mPadHold==0x55);
+     tas.finishFrame();
+   }
+   assert(tas.mMotionRelease==STAS::MotionRelease::None && p.c.mSixAxisSensorCount==0 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey);
+   p.a[0].mAcceleration.y=7;tas.prepareFrame(&scene);tas.refreshReleasedMotion(&p.c);assert(p.a[0].mAcceleration.y==7);
+   assert(!tas.ownsMotionController(&p.c));tas.finishFrame();tas.endScript();
  }
+ // Inactive 2P motion and a transition back to 1P are never overridden.
+ for(bool modeChange:{false,true}) {
+   scene.two=true;tas.mScene=&scene;tas.mScript=new Script;tas.mScript->two=true;
+   CmdMotion other;other.player=1;if(modeChange){other.accel={0,3,0};other.gyro={2,0,0};}
+   Command otherCommand{sizeof(other),reinterpret_cast<u8*>(&other)};tas.motion(&otherCommand);tas.motion(&cmd);tas.endScript(true);
+   scene.two=!modeChange;q.a[0].mAcceleration.y=9;tas.prepareFrame(&scene);
+   assert(q.a[0].mAcceleration.y==9 && !tas.ownsMotionController(&q.c));tas.finishFrame();
+ }
+ // Manual cancellation/restart and a scene change discard a deferred release safely.
+ for(int action=0;action<3;++action){
+   scene.two=false;tas.mScene=&scene;tas.mScript=new Script;tas.motion(&cmd);tas.endScript(true);
+   assert(tas.mMotionRelease==STAS::MotionRelease::Pending);
+   if(action==0){tas.endScript();tas.prepareFrame(&scene);}
+   if(action==1){Scene changed;tas.prepareFrame(&changed);}
+   if(action==2){Pair replacement;replacement.a[0].mAcceleration.y=9;manager.mControllers.p[0]=&replacement.c;
+     tas.prepareFrame(&scene);tas.finishFrame();assert(replacement.a[0].mAcceleration.y==9 && replacement.c.mSixAxisSensorCount==0);manager.mControllers.p[0]=&p.c;}
+   assert(tas.mMotionRelease==STAS::MotionRelease::None);tas.endScript();
+ }
+ // A script ending without motion does not schedule any post-TAS override.
+ tas.mScript=new Script;tas.mCurFrame=0;tas.mNextFrame=0;tas.exeUpdate();tas.finishFrame();
+ assert(!tas.mScript && tas.mMotionRelease==STAS::MotionRelease::None);
  tas.mScript=new Script;tas.mIsEndPending=true;tas.endScript();assert(!tas.mIsEndPending);tas.finishFrame();
+
 }
 '''
 hook = (ROOT / 'src/main.cpp').read_text().split('HkTrampoline RunTasHookScene', 1)[1].split('HkTrampoline SceneEndInitHook', 1)[0]
 assert hook.index('orig(scene);') < hook.index('tas->finishFrame();')
+main = (ROOT / 'src/main.cpp').read_text()
+assert main.index('tas->prepareFrame(scene);') < main.index('tas->setScene(scene);')
+controller_hook=source.split('HkTrampoline inputHookCont',1)[1].split('HkTrampoline inputHookAccel',1)[0]
+assert controller_hook.index('orig(controller);') < controller_hook.index('tas->refreshReleasedMotion(controller);')
 with tempfile.TemporaryDirectory(prefix='lunakit-tas-test-') as d:
     cpp=Path(d)/'tas.cpp'; exe=Path(d)/'tas';cpp.write_text(program)
     subprocess.run(['clang++','-std=c++20','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('PASS: actual TAS motion/end bodies: disconnected/connected, missing/wrong-owner addons, one sensor, 1P/2P, invalid ports, repeated cleanup, final-frame consumption before restoration with/without padding (ASan/UBSan).')
+print('PASS: actual TAS motion/end bodies: disconnected/connected, missing/wrong-owner addons, one sensor, 1P/2P, invalid ports, repeated cleanup, unchanged TAS duration, post-TAS neutral motion, native buttons/sticks, cancellation/scene/controller changes (ASan/UBSan).')

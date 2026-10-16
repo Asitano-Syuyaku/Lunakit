@@ -164,7 +164,7 @@ hk::Result STAS::tryLoadScript() {
     return hk::ResultSuccess();
 }
 
-void STAS::endScript() {
+void STAS::endScript(bool preserveMotion) {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     al::setNerve(this, &NrvSTAS.Wait);
     mIsEndPending = false;
@@ -173,16 +173,67 @@ void STAS::endScript() {
     mPrevButtons.fill(0);
     mIsUseAbsJoystick = false;
     mCurTASer = "?";
+    if (preserveMotion)
+        mMotionRelease = MotionRelease::Pending;
+    else
+        restoreMotion();
+    mWarnedMotion = false;
+    delete mScript;
+    mScript = nullptr;
+}
+
+void STAS::restoreMotion() {
     for (int player = 0; player < 2; ++player) {
         if (mMotionControllers[player] && TasController::get(player) == mMotionControllers[player]) {
             mMotionControllers[player]->mSixAxisSensorCount = mOriginalSensorCounts[player];
             mMotionControllers[player]->mNpadStyleIndex = static_cast<nn::hid::NpadStyleTag>(mOriginalStyles[player]);
         }
         mMotionControllers[player] = nullptr;
+        mActiveMotion[player][0] = mActiveMotion[player][1] = false;
     }
-    mWarnedMotion = false;
-    delete mScript;
-    mScript = nullptr;
+    mMotionRelease = MotionRelease::None;
+}
+
+void STAS::prepareFrame(al::Scene* scene) {
+    if (mMotionRelease != MotionRelease::Pending)
+        return;
+    if (scene != mScene) {
+        restoreMotion();
+        return;
+    }
+    mMotionRelease = MotionRelease::Applied;
+    for (auto* controller : mMotionControllers)
+        if (controller)
+            refreshReleasedMotion(controller);
+}
+
+void STAS::refreshReleasedMotion(al::NpadController* controller) {
+    if (!controller || mMotionRelease != MotionRelease::Applied)
+        return;
+    for (int player = 0; player < 2; ++player) {
+        if ((!mActiveMotion[player][0] && !mActiveMotion[player][1]) || (player == 1 && (!mScene || !rs::isSeparatePlay(mScene))))
+            continue;
+        if (controller != mMotionControllers[player] || controller != TasController::get(player))
+            continue;
+        int count = 0;
+        for (int side = 0; side < 2; ++side) {
+            auto* a = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, side);
+            auto* g = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, side);
+            if (!a || !g || a->mController != controller || g->mController != controller || a->mId != sead::ControllerDefine::cAddon_Accelerometer ||
+                g->mId != sead::ControllerDefine::cAddon_Gyro)
+                break;
+            auto* accel = static_cast<sead::AccelerometerAddon*>(a);
+            auto* gyro = static_cast<al::PadGyroAddon*>(g);
+            accel->mAcceleration = {0, 0, 0};
+            accel->mIsEnable = true;
+            gyro->mAngularVelocity = {0, 0, 0};
+            gyro->mGyroStatus = true;
+            ++count;
+        }
+        controller->mSixAxisSensorCount = count;
+        controller->mNpadStyleIndex =
+            count == 2 ? nn::hid::NpadStyleTag::NpadStyleJoyDual : static_cast<nn::hid::NpadStyleTag>(mOriginalStyles[player]);
+    }
 }
 
 sead::BitFlag32 convertButtonsSTASToSead(sead::BitFlag64 stasPad) {
@@ -322,6 +373,7 @@ void STAS::applyCommand(Command* cmd) {
         for (int side = 0; side < count; ++side) {
             if (c.conId != 2 && c.conId != side)
                 continue;
+            mActiveMotion[c.player][side] = hasMotion;
             accel[side]->mAcceleration = c.accel;
             accel[side]->mIsEnable = true;
             gyro[side]->mAngularVelocity = c.gyro;
@@ -487,8 +539,12 @@ void STAS::exeUpdate() {
 }
 
 void STAS::finishFrame() {
-    if (mIsEndPending)
-        endScript();
+    if (mIsEndPending) {
+        const bool active = mActiveMotion[0][0] || mActiveMotion[0][1] || mActiveMotion[1][0] || mActiveMotion[1][1];
+        endScript(active);
+    } else if (mMotionRelease == MotionRelease::Applied) {
+        restoreMotion();
+    }
 }
 
 bool STAS::ownsController(const sead::Controller* controller) {
@@ -497,17 +553,38 @@ bool STAS::ownsController(const sead::Controller* controller) {
     return controller == TasController::get(0) || (mScript->is2P() && mScene && rs::isSeparatePlay(mScene) && controller == TasController::get(1));
 }
 
+bool STAS::ownsMotionController(const sead::Controller* controller) {
+    if (ownsController(controller))
+        return true;
+    if (!controller || mMotionRelease != MotionRelease::Applied)
+        return false;
+    for (int player = 0; player < 2; ++player) {
+        if ((!mActiveMotion[player][0] && !mActiveMotion[player][1]) || (player == 1 && (!mScene || !rs::isSeparatePlay(mScene))))
+            continue;
+        if (controller == mMotionControllers[player] && controller == TasController::get(player))
+            return true;
+    }
+    return false;
+}
+
 bool STAS::isRunning() {
     return al::isNerve(this, &NrvSTAS.Update);
 }
 
 #define hookCode(ORIG, owner)                                                                                                                        \
     STAS* tas = STAS::instance();                                                                                                                    \
-    if (tas && tas->ownsController(owner))                                                                                                           \
+    if (tas && tas->ownsMotionController(owner))                                                                                                     \
         return;                                                                                                                                      \
     orig(ORIG);
 
-HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controller) -> void { hookCode(controller, controller); };
+HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controller) -> void {
+    auto* tas = STAS::instance();
+    if (tas && tas->ownsController(controller))
+        return;
+    orig(controller);
+    if (tas)
+        tas->refreshReleasedMotion(controller);
+};
 HkTrampoline inputHookAccel = [](TrampolineStatic(), al::JoyPadAccelerometerAddon* addon) -> void {
     hookCode(addon, addon ? addon->mController : nullptr);
 };
