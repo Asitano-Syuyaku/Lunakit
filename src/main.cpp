@@ -41,6 +41,8 @@
 #include "game/System/GameSystem.h"
 #include "game/Util/DemoUtil.h"
 
+#include "custom/al/Library/Collision/CustomKCollisionServer.h"
+#include "custom/al/Library/Execute/CustomActorExecuteInfo.h"
 #include "custom/game/Scene/StageScene.h"
 
 #include <cstring>
@@ -49,11 +51,14 @@
 #include "Imgui.hpp"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
+#include "devgui/windows/WindowFreecam.h"
 #include "devgui/windows/WindowInput.h"
 #include "devgui/windows/WindowStagePause.h"
 #include "ghost/GhostManager.h"
+#include "helpers/ExecuteHelper.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
+#include "helpers/ShaderHelper.h"
 #include "imgui.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/STAS.h"
@@ -118,13 +123,19 @@ HkTrampoline RedirectFileDevice = [](TrampolineStatic(), sead::FileDeviceMgr* th
                                      sead::BufferedSafeString* pathNoDrive) -> sead::FileDevice* {
     sead::FixedSafeString<32> driveName;
     sead::FileDevice* device;
+
     if (!sead::Path::getDriveName(&driveName, path)) {
+        sead::FixedSafeString<0xff> nPath;
+        nPath.format("LunaKit/%s", path.cstr());
         device = thisPtr->findDevice("sd");
-        if (!(device && device->isExistFile(path))) {
+        if (!(device && device->isExistFile(nPath))) {
             device = thisPtr->getDefaultFileDevice();
             if (!device)
                 return nullptr;
         } else {
+            if (pathNoDrive)
+                pathNoDrive->copy(nPath);
+            return device;
         }
     } else
         device = thisPtr->findDevice(driveName);
@@ -138,30 +149,42 @@ HkTrampoline RedirectFileDevice = [](TrampolineStatic(), sead::FileDeviceMgr* th
     return device;
 };
 
-HkTrampoline FileLoaderLoadArc = [](TrampolineStatic(), al::FileLoader* thisPtr, sead::SafeString& path, const char* ext,
+HkTrampoline FileLoaderLoadArc = [](TrampolineStatic(), al::FileLoader* thisPtr, const sead::SafeString& path, const char* ext,
                                     sead::FileDevice* device) -> sead::ArchiveRes* {
     sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
 
-    if (sdFileDevice && sdFileDevice->isExistFile(path))
-        device = sdFileDevice;
+    sead::FixedSafeString<0xff> nPath;
+    nPath.format("LunaKit/%s", path.cstr());
+
+    if (sdFileDevice && sdFileDevice->isExistFile(nPath)) {
+        return orig(thisPtr, nPath, ext, sdFileDevice);
+    }
 
     return orig(thisPtr, path, ext, device);
 };
 
-HkTrampoline FileLoaderIsExistFile = [](TrampolineStatic(), al::FileLoader* thisPtr, sead::SafeString& path, sead::FileDevice* device) -> bool {
+HkTrampoline FileLoaderIsExistFile = [](TrampolineStatic(), al::FileLoader* thisPtr, const sead::SafeString& path, sead::FileDevice* device) -> bool {
     sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
 
-    if (sdFileDevice && sdFileDevice->isExistFile(path))
-        device = sdFileDevice;
+    sead::FixedSafeString<0xff> nPath;
+    nPath.format("LunaKit/%s", path.cstr());
+
+    if (sdFileDevice && sdFileDevice->isExistFile(nPath)) {
+        return orig(thisPtr, nPath, sdFileDevice);
+    }
 
     return orig(thisPtr, path, device);
 };
 
-HkTrampoline FileLoaderIsExistArchive = [](TrampolineStatic(), al::FileLoader* thisPtr, sead::SafeString& path, sead::FileDevice* device) -> bool {
+HkTrampoline FileLoaderIsExistArchive = [](TrampolineStatic(), al::FileLoader* thisPtr, const sead::SafeString& path, sead::FileDevice* device) -> bool {
     sead::FileDevice* sdFileDevice = sead::FileDeviceMgr::instance()->findDevice("sd");
 
-    if (sdFileDevice && sdFileDevice->isExistFile(path))
-        device = sdFileDevice;
+    sead::FixedSafeString<0xff> nPath;
+    nPath.format("LunaKit/%s", path.cstr());
+
+    if (sdFileDevice && sdFileDevice->isExistFile(nPath)) {
+        return orig(thisPtr, nPath, sdFileDevice);
+    }
 
     return orig(thisPtr, path, device);
 };
@@ -207,6 +230,12 @@ HkTrampoline GameSystemInit = [](TrampolineStatic(), GameSystem* thisPtr) -> voi
         DisableSocketInit.installAtSym<"_ZN2nn6socket10InitializeEPvmmi">();
 
     imgui::setup(lkHeap);
+
+    ExecuteHelper::createInstance(lkHeap);
+    ShaderHelper::createInstance(lkHeap);
+
+    al::CustomActorExecuteInfo::installHooks();
+    al::CustomKCollisionServer::installHooks();
 
     DevGuiManager::createInstance(lkHeap);
     DevGuiManager::instance()->init(lkHeap);
@@ -280,6 +309,9 @@ extern "C" void hkMain() {
     RunTasHookScene.installAtSym<"_ZN2al5Scene8movementEv">();
     SceneEndInitHook.installAtSym<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">();
     STAS::installHooks();
+
+    // Utilities
+    WindowFreecam::installHooks();
 
     // Debug Text Writer Drawing
     UpdateLunaKit.installAtSym<"_ZNK16HakoniwaSequence8drawMainEv">();

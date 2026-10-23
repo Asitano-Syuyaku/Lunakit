@@ -2,6 +2,7 @@
 
 #include "devgui/DevGuiManager.h"
 #include "devgui/categories/info/CategoryInfCappy.h"
+#include "devgui/categories/info/CategoryInfInput.h"
 #include "devgui/categories/info/CategoryInfPlayer.h"
 #include "devgui/categories/info/CategoryInfScene.h"
 #include "devgui/categories/info/CategoryInfSensors.h"
@@ -15,4 +16,5 @@ WindowInfo::WindowInfo(DevGuiManager* parent, const char* winName, bool isActive
     createCategory<CategoryInfScene>("Scene", "Scene Information");
     createCategory<CategoryInfSensors>("Sensors", "Hiit Sensor Information");
     createCategory<CategoryInfStats>("Stats", "Stats Information");
+    createCategory<CategoryInfInput>("Input", "Input Information");
 }

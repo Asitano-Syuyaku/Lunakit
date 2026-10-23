@@ -12,15 +12,16 @@
 #include "sead/heap/seadHeapMgr.h"
 #include "sead/math/seadQuat.h"
 
-#include "Library/Sequence/Sequence.h"
 #include "al/Library/Base/StringUtil.h"
 #include "al/Library/Controller/InputFunction.h"
 #include "al/Library/Controller/JoyPadAccelerometerAddon.h"
 #include "al/Library/Controller/NpadController.h"
+#include "al/Library/Controller/PadGyroAddon.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
 #include "al/Library/Nerve/NerveSetupUtil.h"
 #include "al/Library/Nerve/NerveUtil.h"
 #include "al/Library/Scene/Scene.h"
+#include "al/Library/Sequence/Sequence.h"
 
 #include "game/MapObj/ChangeStageInfo.h"
 #include "game/Player/HackCap.h"
@@ -31,8 +32,6 @@
 #include "game/System/GameDataHolder.h"
 #include "game/System/GameDataHolderAccessor.h"
 #include "game/Util/StageInputFunction.h"
-
-#include "custom/al/Pad/PadGyroAddon.h"
 
 #include <cstring>
 #include <limits>
@@ -142,6 +141,7 @@ hk::Result STAS::tryLoadScript() {
     for (int i = 0; i < mEntryCount; i++) {
         if (al::isEqualString(mEntries[i].mName, mLoadedEntry.mName)) {
             mLoadedEntry = mEntries[i];
+            mEntryLoaded = true;
             isEntryExist = true;
         }
     }
@@ -172,7 +172,8 @@ void STAS::endScript(bool preserveMotion) {
     mNextFrame = -1;
     mPrevButtons.fill(0);
     mIsUseAbsJoystick = false;
-    mCurTASer = "?";
+    mCurMarTASer = "";
+    mCurCapTASer = "";
     if (preserveMotion)
         mMotionRelease = MotionRelease::Pending;
     else
@@ -281,13 +282,94 @@ sead::BitFlag32 convertButtonsSTASToSead(sead::BitFlag64 stasPad) {
 
 template <typename T>
 T read(u8* src, u64* cursor) {
-    T data = *(T*)&src[*cursor];
+    T data;
+    memcpy(&data, &src[*cursor], sizeof(T));
     *cursor += sizeof(T);
     return data;
 }
 
+inline bool invalidCmd(const char* name, u64 need, u64 has) {
+    Logger::log("Invalid %s command: needs %llu bytes, has %llu\n", name, need, has);
+    return false;
+};
+
+static bool isValidCmd(CommandType type, u64 size) {
+    switch (type) {
+    case CommandType::FRAME:
+        if (size < sizeof(CmdFrame))
+            return invalidCmd("FRAME", sizeof(CmdFrame), size);
+        break;
+
+    case CommandType::CONTROLLER:
+        if (size < sizeof(CmdController))
+            return invalidCmd("CONTROLLER", sizeof(CmdController), size);
+        break;
+
+    case CommandType::MOTION:
+        if (size < sizeof(CmdMotion))
+            return invalidCmd("MOTION", sizeof(CmdMotion), size);
+        break;
+
+    case CommandType::SAVEFILE:
+        if (size < sizeof(CmdSaveFile))
+            return invalidCmd("SAVEFILE", sizeof(CmdSaveFile), size);
+        break;
+
+    case CommandType::GO:
+        // scenario(1) + subScenario(1) + returnPrev(1) + pad(1) + stageLen(2)
+        if (size < 6)
+            return invalidCmd("GO", 6, size);
+        break;
+
+    case CommandType::TPMARIO:
+        if (size < sizeof(CmdTpMarCap))
+            return invalidCmd("TPMARIO", sizeof(CmdTpMarCap), size);
+        break;
+
+    case CommandType::TPCAP:
+        if (size < sizeof(CmdTpMarCap))
+            return invalidCmd("TPCAP", sizeof(CmdTpMarCap), size);
+        break;
+
+    case CommandType::ABSSTICK:
+        if (size < sizeof(CmdAbsStick))
+            return invalidCmd("ABSSTICK", sizeof(CmdAbsStick), size);
+        break;
+
+    case CommandType::SPEEDUP:
+        if (size < sizeof(CmdSpeedup))
+            return invalidCmd("SPEEDUP", sizeof(CmdSpeedup), size);
+        break;
+
+    case CommandType::DEMO:
+        if (size < sizeof(CmdDemo))
+            return invalidCmd("DEMO", sizeof(CmdDemo), size);
+        break;
+
+    case CommandType::SECTION:
+        // player(1) + taserLen(2)
+        if (size < 3)
+            return invalidCmd("SECTION", 3, size);
+        break;
+
+    // PAUSE carries no payload, and the rest are never executed.
+    case CommandType::PAUSE:
+    case CommandType::AMIIBO:
+    case CommandType::TOUCH:
+    case CommandType::COMMENT:
+    case CommandType::INVALID:
+        break;
+    }
+    return true;
+}
+
 void STAS::applyCommand(Command* cmd) {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
+
+    if (!isValidCmd(cmd->type, cmd->size)) {
+        delete cmd;
+        return;
+    }
 
     switch (cmd->type) {
     case CommandType::FRAME: {
@@ -401,18 +483,33 @@ void STAS::applyCommand(Command* cmd) {
         CmdGo c;
         u8* data = cmd->data;
         u64 cursor = 0;
+
         c.scenario = read<s8>(data, &cursor);
         c.subScenario = read<s8>(data, &cursor);
         c.returnPrev = read<bool>(data, &cursor);
         cursor++;
         c.stageLen = read<u16>(data, &cursor);
+        if (c.stageLen == 0 || c.stageLen > cmd->size - cursor || data[cursor + c.stageLen - 1] != 0) {
+            Logger::log("Invalid GO stage name length");
+            break;
+        }
+
         c.stageName = (char*)&data[cursor];
         cursor += c.stageLen;
         cursor = hk::alignUp(cursor, 4);
+        if (cursor > cmd->size || cmd->size - cursor < sizeof(u16))
+            break;
         c.entrLen = read<u16>(data, &cursor);
+        if (c.entrLen == 0 || c.entrLen > cmd->size - cursor || data[cursor + c.entrLen - 1] != 0) {
+            Logger::log("Invalid GO entrance id length");
+            break;
+        }
         c.entrId = (char*)&data[cursor];
 
         GameDataHolder* holder = tryGetGameDataHolder();
+        if (!holder)
+            break;
+
         ChangeStageInfo info(holder, c.entrId, c.stageName, c.returnPrev, c.scenario, (ChangeStageInfo::SubScenarioType)c.subScenario);
         holder->changeNextStage(&info);
 
@@ -462,6 +559,8 @@ void STAS::applyCommand(Command* cmd) {
 
     case CommandType::PAUSE: {
         WindowStagePause* win = (WindowStagePause*)DevGuiManager::instance()->getWindow(windowNameStagePause);
+        if (!win)
+            break;
         win->requestPause();
         break;
     }
@@ -483,12 +582,22 @@ void STAS::applyCommand(Command* cmd) {
         u8* data = cmd->data;
         u64 cursor = 0;
 
+        const u8 player = read<u8>(data, &cursor);
+        if (player > 1)
+            break;
+        c.player = player;
         c.taserLen = read<u16>(data, &cursor);
-        c.taser = (char*)&data[cursor];
-        cursor += c.taserLen;
-        cursor = hk::alignUp(cursor, 4);
 
-        mCurTASer = c.taser;
+        if (c.taserLen == 0 || c.taserLen > cmd->size - cursor || data[cursor + c.taserLen - 1] != 0) {
+            Logger::log("Invalid SECTION taser length");
+            break;
+        }
+        c.taser = (char*)&data[cursor];
+
+        if (c.player)
+            mCurCapTASer = c.taser;
+        else
+            mCurMarTASer = c.taser;
         break;
     }
 

@@ -8,11 +8,11 @@
 #include "al/Library/Controller/InputFunction.h"
 #include "al/Library/Controller/JoyPadAccelerometerAddon.h"
 #include "al/Library/Controller/NpadController.h"
+#include "al/Library/Controller/PadGyroAddon.h"
 #include "al/Library/Nerve/NerveUtil.h"
 
 #include "game/Util/StageInputFunction.h"
 
-#include "custom/al/Pad/PadGyroAddon.h"
 #include "custom/game/Scene/StageScene.h"
 
 #include "devgui/DevGuiHooks.h"
@@ -92,6 +92,11 @@ bool WindowStagePause::tryPauseScene() {
         return false;
     }
 
+    if (!stage->mStatePause) {
+        mIsStagePaused = false;
+        return false;
+    }
+
     mPreviousNerveKeeper = *stage->getNerveKeeper();
     auto state = stage->getNerveKeeper()->mStateCtrl;
     mPreviousState = state->mCurrentState;
@@ -113,6 +118,10 @@ bool WindowStagePause::tryUnpauseScene() {
 
     if (!stage->getNerveKeeper())
         return false;
+
+    if (!stage->mStatePause)
+        return false;
+
     stage->mStatePause->mIsPaused = false;
     stage->getNerveKeeper()->mStateCtrl->tryEndCurrentState();
     *stage->getNerveKeeper() = mPreviousNerveKeeper;

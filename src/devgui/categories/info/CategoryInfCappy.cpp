@@ -9,10 +9,9 @@
 #include "al/Library/Nerve/NerveStateCtrl.h"
 #include "al/Library/Nerve/NerveUtil.h"
 
+#include "game/Player/HackCap.h"
 #include "game/Player/PlayerActorBase.h"
 #include "game/Player/PlayerActorHakoniwa.h"
-
-#include "custom/game/Player/HackCap.h"
 
 #include <cstdio>
 #include <cxxabi.h>
@@ -92,8 +91,13 @@ void CategoryInfCappy::updateCatDisplay() {
     al::ActorPoseKeeperBase* pose = cappy->mPoseKeeper;
     StageScene* stageScene = tryGetStageScene();
 
-    if (!pose)
+    if (!pose) {
+        free(stateName);
+        free(stateNrvName);
+        stateName = nullptr;
+        stateNrvName = nullptr;
         return;
+    }
 
     float hSpeed = al::calcSpeedH(cappy), vSpeed = al::calcSpeedV(cappy), speed = al::calcSpeed(cappy);
     float hSpeedAngle = atan2f(pose->getVelocityPtr()->z, pose->getVelocityPtr()->x);

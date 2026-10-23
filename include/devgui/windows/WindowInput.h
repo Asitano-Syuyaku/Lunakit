@@ -51,6 +51,8 @@ private:
     ImVec4 mColors[ColorCount] = {
         {1, 1, 1, 1}, {225.f / 255, 52.f / 255, 235.f / 255, 1}, {128.f / 255, 128.f / 255, 128.f / 255, 1}, {0, 0, 0, 128.f / 255}};
 
+    void drawDisplay(ImVec2 posIn, sead::BitFlag<u32> padHold, sead::Vector2f lStick, sead::Vector2f rStick, const char* player, const char* taser);
+
     ImVec2 mPos = ImVec2(1000, 500);
     ImVec2 mPos2 = ImVec2(1000, 800);
     bool mIsEnabled = false;

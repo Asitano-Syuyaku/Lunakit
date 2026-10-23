@@ -23,7 +23,7 @@ bool WindowTAS::tryUpdateWinDisplay() {
     if (!tas)
         return false;
     auto* ghostManager = GhostManager::instance();
-    ImGui::Text("Loaded Script: %s", tas->hasScript() ? tas->getScriptName() : "None.");
+    ImGui::Text("Loaded Script: %s", tas->getScriptName());
     ImGui::Checkbox("TAS", &isStartTAS);
     ImGui::SameLine();
     ImGui::Checkbox("Record", &isStartRecord);
