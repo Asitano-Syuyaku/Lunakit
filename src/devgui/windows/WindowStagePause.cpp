@@ -72,7 +72,8 @@ void WindowStagePause::updateWin() {
 }
 
 void WindowStagePause::tryTogglePause() {
-    mIsStagePaused ? tryUnpauseScene() : tryPauseScene();
+    if (!(mIsStagePaused ? tryUnpauseScene() : tryPauseScene()))
+        return;
     mIsStagePaused = !mIsStagePaused;
     mIsPausing = !mIsPausing;
 }
@@ -132,12 +133,14 @@ bool WindowStagePause::tryUnpauseScene() {
 
 bool WindowStagePause::tryAdvanceFrame() {
     if (mIsAdvanceFrame && !mIsStagePaused) {
-        tryPauseScene();
+        if (!tryPauseScene())
+            return false;
         mIsAdvanceFrame = false;
         mIsStagePaused = true;
     }
     if (mIsAdvanceFrame && mIsStagePaused) {
-        tryUnpauseScene();
+        if (!tryUnpauseScene())
+            return false;
         mIsStagePaused = false;
     }
     return true;

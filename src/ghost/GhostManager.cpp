@@ -78,6 +78,7 @@ bool GhostManager::tryStartRecord() {
 
     delete[] mFrames;
     mFrames = new ReplayFrame[tas->getScript()->getFrames()];
+    mFrameLength = 0;
     //    static const uint workBufSize = sizeof(ReplayFrame)* mFrameLength;
     //    mWorkBuf = new u8[workBufSize];
     //    sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
@@ -159,8 +160,8 @@ void GhostManager::exeRecord() {
     if (!mPlayer)
         return;
     Logger::log("    Player exists!\n");
-    int step = al::getNerveStep(this);
-    if (tas->getCurFrame() >= tas->getFrameCount()) {
+    const u32 step = mFrameLength;
+    if (step >= tas->getFrameCount() || tas->getCurFrame() >= tas->getFrameCount()) {
         al::setNerve(this, &NrvGhostManager.RecordEnd);
         return;
     }
@@ -184,6 +185,7 @@ void GhostManager::exeRecord() {
     mFrames[step].isCapVisible = !mPlayer->mHackCap->mFlags->isModelHidden;
     mFrames[step].is2D = rs::isPlayer2D(mPlayer);
     mFrames[step].isHack = false;
+    ++mFrameLength;
     Logger::log("    End of GhostManager::exeRecord()\n");
 }
 

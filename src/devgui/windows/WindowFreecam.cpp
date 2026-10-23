@@ -149,7 +149,7 @@ bool WindowFreecam::tryUpdateWinDisplay() {
 
     ImGui::DragFloat("Near Clipping", (f32*)&mNearClip, 1.0f, 1.0f, 1.0f, "%.0f");
     ImGui::DragFloat("Far Clipping", (f32*)&mFarClip, 100.0f, 10'000.0f, 1'000'000.0f, "%.0f");
-    ImGui::DragFloat("Field of View", (f32*)&mFovyDegree, 1.0f, 179.0f, 1.0f, "%.0f°");
+    ImGui::DragFloat("Field of View", (f32*)&mFovyDegree, 1.0f, 1.0f, 179.0f, "%.0f°", ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::Separator();
 
@@ -175,6 +175,7 @@ bool WindowFreecam::tryUpdateWinDisplay() {
                 activeProj = poseUpdater->mProjection;
             } else {
                 Logger::log("Failed to get scene!\n");
+                return true;
             }
         }
 

@@ -40,18 +40,15 @@ static void drawCollision(al::RenderVariables& renderVars, agl::RenderBuffer* re
 }
 
 static void drawCollisionWrapper() {
-    asm volatile("stp x29, x30, [sp, #-32]\n"
-                 "add x29, sp, #-32\n"
+    asm volatile("stp x29, x30, [sp, #-32]!\n"
+                 "mov x29, sp\n"
                  "stp x0, x1, [sp, #16]\n"
 
-                 // Load al::RenderVariables* from stack
+                 // Load al::RenderVariables* relative to the caller's stack (+32 for our frame)
                  "add x0, sp, #0x2, LSL #12\n"
-                 "add x0, x0, #0x328\n"
+                 "add x0, x0, #0x348\n"
                  // Load agl::RenderBuffer* from register
                  "mov x1, x28\n"
-
-                 // Only offset stack now, such that the previous stack calculation matches vanilla
-                 "add sp, sp, #-32\n"
 
                  "bl %0\n"
 
