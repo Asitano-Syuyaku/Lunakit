@@ -1,7 +1,6 @@
 #include "helpers/FileMonitor.h"
 
 #include "nn/fs/fs_directories.h"
-#include "nn/fs/fs_files.h"
 
 #include <algorithm>
 #include <cstring>
@@ -16,11 +15,9 @@ void FileMonitor::suspend() {
 }
 
 void FileMonitor::close() {
-    if (mFileOpen)
-        nn::fs::CloseFile(mFile);
     if (mDirectoryOpen)
         nn::fs::CloseDirectory(mDirectory);
-    mFileOpen = mDirectoryOpen = false;
+    mDirectoryOpen = false;
 }
 
 FileMonitor::Result FileMonitor::fail(double now) {
@@ -34,6 +31,7 @@ FileMonitor::Result FileMonitor::fail(double now) {
 FileMonitor::Result FileMonitor::complete(double now) {
     mPhase = Phase::Wait;
     mNextScan = now + 1.0;
+    mTimestampUnavailable = mScanTimeUnavailable;
     mScan.resize(mCount);
     std::sort(mScan.begin(), mScan.end(), [](const File& a, const File& b) { return a.name < b.name; });
     if (!mInitialized) {
@@ -55,12 +53,10 @@ FileMonitor::Result FileMonitor::complete(double now) {
         listChanged = mScan[i].name != mBaseline[i].name || mScan[i].size != mBaseline[i].size;
     mBaseline.swap(mScan);
     mPendingValid = false;
-    return listChanged ? Result::ListChanged : Result::ContentChanged;
+    return listChanged ? Result::ListChanged : Result::MetadataChanged;
 }
 
-FileMonitor::Result FileMonitor::step(double now, void* buffer, std::size_t capacity) {
-    if (!buffer || !capacity)
-        return Result::Idle;
+FileMonitor::Result FileMonitor::step(double now) {
     switch (mPhase) {
     case Phase::Wait:
         if (now < mNextScan)
@@ -69,6 +65,7 @@ FileMonitor::Result FileMonitor::step(double now, void* buffer, std::size_t capa
             return fail(now);
         mDirectoryOpen = true;
         mCount = 0;
+        mScanTimeUnavailable = false;
         mPhase = Phase::Entry;
         break;
     case Phase::Entry: {
@@ -79,7 +76,7 @@ FileMonitor::Result FileMonitor::step(double now, void* buffer, std::size_t capa
             mPhase = Phase::CloseDirectory;
             break;
         }
-        if (count != 1 || !std::memchr(mEntry.mName, 0, sizeof(mEntry.mName)))
+        if (count != 1 || mEntry.mFileSize < 0 || !std::memchr(mEntry.mName, 0, sizeof(mEntry.mName)))
             return fail(now);
         std::size_t reserve = mScan.capacity();
         std::size_t allocation = 0;
@@ -105,36 +102,23 @@ FileMonitor::Result FileMonitor::step(double now, void* buffer, std::size_t capa
         mScan[mCount].name = mEntry.mName;
         mFilePath.reserve(pathSize);
         mFilePath.assign(mPath).append("/").append(mEntry.mName);
-        mOffset = 0;
-        mHash = Sha256();
-        mPhase = Phase::Read;
+        mScan[mCount].size = mEntry.mFileSize;
+        mPhase = Phase::Timestamp;
         break;
     }
-    case Phase::Read: {
-        // Do not retain a read handle between frames: FTP may need to overwrite the file.
-        if (nn::fs::OpenFile(&mFile, mFilePath.c_str(), nn::fs::OpenMode_Read).IsFailure())
+    case Phase::Timestamp: {
+        std::uint64_t modified = 0;
+        const auto result = mTimestampRead ? mTimestampRead(mFilePath.c_str(), modified) : TimeResult::Unavailable;
+        if (result == TimeResult::Failed) {
+            mTimestampUnavailable = true;
             return fail(now);
-        mFileOpen = true;
-        long size = 0;
-        if (nn::fs::GetFileSize(&size, mFile).IsFailure() || size < 0 ||
-            (mOffset == 0 ? size != mEntry.mFileSize : size != mSize))
-            return fail(now);
-        mSize = size;
-        const auto bytes = std::min(static_cast<std::size_t>(mSize - mOffset), capacity);
-        if (bytes && nn::fs::ReadFile(mFile, mOffset, buffer, bytes).IsFailure())
-            return fail(now);
-        if (nn::fs::GetFileSize(&size, mFile).IsFailure() || size != mSize)
-            return fail(now);
-        nn::fs::CloseFile(mFile);
-        mFileOpen = false;
-        mHash.update(buffer, bytes);
-        mOffset += bytes;
-        if (mOffset == mSize) {
-            mScan[mCount].size = mSize;
-            mScan[mCount++].hash = mHash.finish();
-            mPhase = Phase::Entry;
         }
-        return Result::Read;
+        auto& file = mScan[mCount++];
+        file.timeKnown = result == TimeResult::Known;
+        file.modified = file.timeKnown ? modified : 0;
+        mScanTimeUnavailable |= !file.timeKnown;
+        mPhase = Phase::Entry;
+        break;
     }
     case Phase::CloseDirectory:
         nn::fs::CloseDirectory(mDirectory);

@@ -18,36 +18,37 @@ def method(name):
 
 
 toggle = method('if (ImGui::Checkbox("Detect File Changes"')
+manual = method('if (ImGui::Button("Refresh Directories"')
 program = r'''
 #include <cassert>
 #include <cstddef>
 using u8=unsigned char;
 namespace sead{struct ScopedCurrentHeapSetter{ScopedCurrentHeapSetter(void*){}};}
-struct FileMonitor{enum class Result{Idle,Working,Read,BaselineReady,ContentChanged,ListChanged};int calls=0,suspends=0;Result next=Result::Working;
- Result step(double,void*,size_t capacity){assert(capacity==4096);++calls;auto r=next;next=Result::Working;return r;}void suspend(){++suspends;}};
+struct FileMonitor{enum class Result{Idle,Working,BaselineReady,MetadataChanged,ListChanged};int calls=0,suspends=0;Result next=Result::Working;
+ Result step(double){++calls;auto r=next;next=Result::Working;return r;}void suspend(){++suspends;}};
 struct STAS{int refreshes=0;bool success=true;static STAS* instance(){static STAS t;return &t;}bool updateDir(){++refreshes;return success;}};
 struct GhostManager{int refreshes=0;static GhostManager* instance(){static GhostManager g;return &g;}bool updateDir(){++refreshes;return true;}};
 struct ImVec2{float x,y;ImVec2(float x,float y):x(x),y(y){}};
 #define IM_COL32(r,g,b,a) 0
-namespace ImGui{double now=0;int notifications=0;const char* text=nullptr;bool turnOff=false;
+namespace ImGui{double now=0;int notifications=0;const char* text=nullptr;bool turnOff=false,refreshClicked=false;
 double GetTime(){return now;}ImVec2 CalcTextSize(const char*){return {200,20};}struct IO{ImVec2 DisplaySize{1280,720};};IO& GetIO(){static IO io;return io;}
 struct Draw{void AddRectFilled(ImVec2,ImVec2,int,int){}void AddText(ImVec2,int,const char* t){++notifications;text=t;}};
-Draw* GetForegroundDrawList(){static Draw d;return &d;}bool Checkbox(const char*,bool* b){if(turnOff){*b=false;return true;}return false;}}
-struct WindowTAS{void* mHeap=nullptr;FileMonitor mScriptMonitor,mReplayMonitor;u8 mReadBuffer[4096];unsigned mMonitorTurn=0;bool mDetectFileChanges=true;
+Draw* GetForegroundDrawList(){static Draw d;return &d;}bool Button(const char*){return refreshClicked;}bool Checkbox(const char*,bool* b){if(turnOff){*b=false;return true;}return false;}}
+struct WindowTAS{void* mHeap=nullptr;FileMonitor mScriptMonitor,mReplayMonitor;unsigned mMonitorTurn=0;bool mDetectFileChanges=true;
  bool mRefreshNeeded[2]={},mNotifyAfterRefresh[2]={};double mNextRefresh[2]={},mNotifyUntil=0;unsigned mNotification=0;
  void updateFilesAndDrawNotification();void toggle(){
 ''' + toggle + r'''
+ }void refresh(){auto* tas=STAS::instance();auto* ghostManager=GhostManager::instance();
+''' + manual + r'''
  }};
 ''' + method('void WindowTAS::updateFilesAndDrawNotification()') + r'''
 int main(){WindowTAS window;auto* tas=STAS::instance();auto* ghost=GhostManager::instance();
  window.mScriptMonitor.next=FileMonitor::Result::BaselineReady;window.mReplayMonitor.next=FileMonitor::Result::BaselineReady;
  window.updateFilesAndDrawNotification();assert(tas->refreshes==1 && ghost->refreshes==1 && !window.mNotification);
  assert(window.mScriptMonitor.calls+window.mReplayMonitor.calls==8);
- // A read ends this frame's shared budget, even with two monitors.
- window.mMonitorTurn=0;window.mScriptMonitor.next=FileMonitor::Result::Read;int before=window.mScriptMonitor.calls+window.mReplayMonitor.calls;
- window.updateFilesAndDrawNotification();assert(window.mScriptMonitor.calls+window.mReplayMonitor.calls-before==1);
- // Content-only changes notify without reallocating directory lists.
- window.mScriptMonitor.next=FileMonitor::Result::ContentChanged;window.updateFilesAndDrawNotification();assert(window.mNotification==1 && tas->refreshes==1);
+ int before=0;
+ // Timestamp-only changes notify without reallocating directory lists.
+ window.mScriptMonitor.next=FileMonitor::Result::MetadataChanged;window.updateFilesAndDrawNotification();assert(window.mNotification==1 && tas->refreshes==1);
  ImGui::now=3;window.updateFilesAndDrawNotification();assert(!window.mNotification);
  // Failed list refresh is retried once a second, and only then notified.
  tas->success=false;window.mScriptMonitor.next=FileMonitor::Result::ListChanged;window.updateFilesAndDrawNotification();assert(!window.mNotification && window.mRefreshNeeded[0]);
@@ -58,6 +59,8 @@ int main(){WindowTAS window;auto* tas=STAS::instance();auto* ghost=GhostManager:
  window.mRefreshNeeded[0]=true;before=window.mScriptMonitor.calls+window.mReplayMonitor.calls;attempts=tas->refreshes;
  for(int i=0;i<1000;++i){ImGui::now+=0.02;window.updateFilesAndDrawNotification();}
  assert(window.mScriptMonitor.calls+window.mReplayMonitor.calls==before && tas->refreshes==attempts && !window.mNotification);
+ // The actual manual button works with automatic detection OFF.
+ ImGui::refreshClicked=true;window.refresh();assert(tas->refreshes==attempts+1);
  window.mDetectFileChanges=true;window.updateFilesAndDrawNotification();assert(!window.mRefreshNeeded[0]);
 }
 '''
@@ -69,5 +72,6 @@ with tempfile.TemporaryDirectory(prefix='lunakit-monitor-ui-') as directory:
 main = (root / 'src/main.cpp').read_text()
 draw = main[main.index('void draw()'):main.index('HkTrampoline GameSystemInit')]
 assert draw.index('ImGui::NewFrame();') < draw.index('updateFilesAndDrawNotification();') < draw.index('updateDisplay();') < draw.index('ImGui::Render();')
-assert 'Refresh Directories' not in source
-print('PASS: shared read budget, baseline suppression, content/list notifications, retry, expiration, OFF/resume and drawing while menu is closed (ASan/UBSan).')
+assert 'Refresh Directories' in source
+assert 'mReadBuffer' not in source
+print('PASS: metadata step budget, notifications, retry, OFF/resume, manual refresh while OFF and drawing while menu is closed (ASan/UBSan).')

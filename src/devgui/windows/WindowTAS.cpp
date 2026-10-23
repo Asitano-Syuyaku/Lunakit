@@ -7,6 +7,7 @@
 #include "devgui/categories/tas/CategoryTASScripts.h"
 #include "ghost/GhostManager.h"
 #include "helpers/ImGuiHelper.h"
+#include "helpers/FileTimestamp.h"
 #include "imgui.h"
 #include "smo-tas/STAS.h"
 
@@ -16,7 +17,8 @@ static bool canAllocateMonitor(std::size_t bytes, void* heap) {
 
 WindowTAS::WindowTAS(DevGuiManager* parent, const char* winName, bool isActiveByDefault)
     : WindowBase(parent, winName, isActiveByDefault),
-      mScriptMonitor(TAS_SCRIPTPATH, canAllocateMonitor, mHeap), mReplayMonitor(REPLAY_SAVEPATH, canAllocateMonitor, mHeap) {
+      mScriptMonitor(TAS_SCRIPTPATH, FileTimestamp::read, canAllocateMonitor, mHeap),
+      mReplayMonitor(REPLAY_SAVEPATH, FileTimestamp::read, canAllocateMonitor, mHeap) {
     createCategory<CategoryTASScripts>("Scripts", "TAS Scripts");
     createCategory<CategoryTASReplay>("Replay", "Replay TASes");
 }
@@ -31,20 +33,18 @@ void WindowTAS::updateFilesAndDrawNotification() {
     if (!tas || !ghosts)
         return;
 
-    // At most eight watcher steps and one 4 KiB content read per drawn frame.
+    // At most eight metadata-only watcher steps per drawn frame.
     for (unsigned work = 0; mDetectFileChanges && work < 8; ++work) {
         const unsigned index = mMonitorTurn++ % 2;
         auto& monitor = index == 0 ? mScriptMonitor : mReplayMonitor;
-        const auto result = monitor.step(now, mReadBuffer, sizeof(mReadBuffer));
+        const auto result = monitor.step(now);
         if (result == FileMonitor::Result::BaselineReady || result == FileMonitor::Result::ListChanged) {
             mRefreshNeeded[index] = true;
             mNotifyAfterRefresh[index] |= result == FileMonitor::Result::ListChanged;
-        } else if (result == FileMonitor::Result::ContentChanged) {
+        } else if (result == FileMonitor::Result::MetadataChanged) {
             mNotification |= 1u << index;
             mNotifyUntil = now + 2.0;
         }
-        if (result == FileMonitor::Result::Read)
-            break;
     }
     for (unsigned index = 0; mDetectFileChanges && index < 2; ++index) {
         if (!mRefreshNeeded[index] || now < mNextRefresh[index])
@@ -81,12 +81,6 @@ bool WindowTAS::tryUpdateWinDisplay() {
         return false;
     auto* ghostManager = GhostManager::instance();
     ImGui::Text("Loaded Script: %s", tas->getScriptName());
-    if (ImGui::Checkbox("Detect File Changes", &mDetectFileChanges) && !mDetectFileChanges) {
-        mScriptMonitor.suspend();
-        mReplayMonitor.suspend();
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Turn off detection while uploading files by FTP.");
     ImGui::Checkbox("TAS", &isStartTAS);
     ImGui::SameLine();
     ImGui::Checkbox("Record", &isStartRecord);
@@ -116,6 +110,20 @@ bool WindowTAS::tryUpdateWinDisplay() {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Breaks some cutscenes if multiple of 5");
     ImGui::PopItemWidth();
+    if (ImGui::Button("Refresh Directories")) {
+        tas->updateDir();
+        ghostManager->updateDir();
+    }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Detect File Changes", &mDetectFileChanges) && !mDetectFileChanges) {
+        mScriptMonitor.suspend();
+        mReplayMonitor.suspend();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(mScriptMonitor.timestampsUnavailable() || mReplayMonitor.timestampsUnavailable() ?
+                              "Timestamp checks unavailable for some files. Refresh Directories is always available." :
+                              "Automatically checks modification times and sizes. Refresh Directories is always available.");
+
     if (tas->isRunning())
         ImGui::Text("TAS is running (%ld/%u)", tas->getCurFrame(), tas->getFrameCount());
     else

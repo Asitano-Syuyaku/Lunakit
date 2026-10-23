@@ -16,7 +16,6 @@ public:
 private:
     FileMonitor mScriptMonitor;
     FileMonitor mReplayMonitor;
-    u8 mReadBuffer[4096];
     unsigned mMonitorTurn = 0;
     bool mDetectFileChanges = true;
     bool mRefreshNeeded[2] = {};
