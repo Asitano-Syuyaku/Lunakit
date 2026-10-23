@@ -26,7 +26,7 @@ prefix = r'''
 #include <array>
 using s32=int32_t; using u32=uint32_t; using u64=uint64_t; using u8=uint8_t;
 namespace nn::hid {enum class NpadStyleTag {NpadStyleFullKey=0,NpadStyleJoyDual=2};}
-namespace hk {template<class T>struct ValueOrResult {T value{};bool hasValue(){return value!=nullptr;}T getInnerValue(){return value;}};}
+namespace hk {template<class T>struct ValueOrResult {T value{};bool valid=false;ValueOrResult(T v):value(v),valid(true){}ValueOrResult(std::nullptr_t){}bool hasValue(){return valid;}const T& getInnerValue(){return value;}};}
 struct Flag {u64 value=0;void makeAllZero(){value=0;}operator u64()const{return value;}};
 struct Vec { float x=0,y=0,z=0; };
 namespace sead {
@@ -53,10 +53,10 @@ namespace TasController {
 prefix += get_controller + '\n}\n'
 prefix += r'''
 struct Scene { bool two=false; }; namespace al {using Scene=::Scene;} namespace rs {bool isSeparatePlay(Scene* s){return s->two;}}
-struct Command;
+struct Command {u64 size; u8* data;};
 struct Script { static int deleted; bool two=false;u32 frames=0;Command* pending[2]={};int cursor=0;
  bool is2P(){return two;}u32 getFrames(){return frames;}
- hk::ValueOrResult<Command*> tryReadCommand(){return {cursor<2?pending[cursor++]:nullptr};}
+ hk::ValueOrResult<Command> tryReadCommand(){auto* c=cursor<2?pending[cursor++]:nullptr;if(!c)return {nullptr};Command value=*c;delete c;return {value};}
  ~Script(){++deleted;} }; int Script::deleted=0;
 struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager d;return &d;} void* getHeap(){return nullptr;}};
 struct GhostManager {bool recording=false;int ended=0;static GhostManager* instance(){static GhostManager g;return &g;}
@@ -64,7 +64,6 @@ struct GhostManager {bool recording=false;int ended=0;static GhostManager* insta
 struct Logger {static void log(const char*,...){}};
 struct {int Wait;} NrvSTAS;
 struct CmdMotion {u8 player=0,conId=2,pad[2]={}; Vec accel,gyro;};
-struct Command {u64 size; u8* data;};
 struct STAS {
  enum class MotionRelease {None,Pending,Applied};MotionRelease mMotionRelease=MotionRelease::None;bool mActiveMotion[2][2]={};
  void restoreMotion();void prepareFrame(Scene* scene);void refreshReleasedMotion(al::NpadController* controller);
@@ -72,8 +71,8 @@ struct STAS {
  Script* mScript=nullptr; Scene* mScene=nullptr;
  al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;bool mIsEndPending=false;
  int mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
- void exeUpdate();void finishFrame();void applyCommand(Command* cmd){motion(cmd);delete cmd;}
- void endScript(bool preserveMotion=false); void motion(Command* cmd){do {
+ void exeUpdate();void finishFrame();void applyCommand(const Command* cmd){motion(cmd);}
+ void endScript(bool preserveMotion=false); void motion(const Command* cmd){do {
 '''
 program = prefix + motion + r'''
  }while(false);}

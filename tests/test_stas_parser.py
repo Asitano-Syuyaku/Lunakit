@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import struct
 ROOT=Path(__file__).resolve().parents[1]
-header='\n'.join(l for l in (ROOT/'include/smo-tas/Script.h').read_text().splitlines() if not l.startswith(('#include','#pragma once'))).replace('private:', 'public:')
+header='\n'.join(l for l in (ROOT/'include/smo-tas/Script.h').read_text().splitlines() if not l.startswith(('#include','#pragma once'))).replace('private:', 'public:').replace('struct Command {', 'struct Command { static void* operator new(std::size_t n) { ++commandAllocations; return ::operator new(n); }')
 source='\n'.join(l for l in (ROOT/'src/smo-tas/Script.cpp').read_text().splitlines() if not l.startswith('#include'))
 prefix=r'''
 #include <cassert>
@@ -13,6 +13,8 @@ prefix=r'''
 #include <cstdint>
 #include <fstream>
 #include <vector>
+#include <cstddef>
+int commandAllocations=0;
 using u8=uint8_t;using s8=int8_t;using u16=uint16_t;using u32=uint32_t;using s32=int32_t;using u64=uint64_t;
 namespace hk {
 struct Result {int code=0;bool failed(){return code!=0;}};
@@ -35,15 +37,16 @@ int main(int argc,char** argv){
  // Every prefix of a real converter-generated script must fail safely or parse safely.
  std::ifstream f(argv[1],std::ios::binary);std::vector<u8> input{std::istreambuf_iterator<char>(f),{}};
  assert(!input.empty());assert(!s.load(argv[1]).failed());int commands=0;
- while(true){auto r=s.tryReadCommand();if(!r.hasValue())break;delete r.getInnerValue();++commands;}assert(commands>0);s.unload();
+ while(true){auto r=s.tryReadCommand();if(!r.hasValue())break;++commands;}assert(commands>0);s.unload();
  for(size_t n=0;n<input.size();++n){
    std::string path=std::string(argv[1])+".prefix";std::ofstream out(path,std::ios::binary);out.write((char*)input.data(),n);out.close();
-   auto result=s.load(path.c_str());if(!result.failed()){for(size_t j=0;j<=n;++j){auto r=s.tryReadCommand();if(!r.hasValue())break;delete r.getInnerValue();}}
+   auto result=s.load(path.c_str());if(!result.failed()){for(size_t j=0;j<=n;++j){auto r=s.tryReadCommand();if(!r.hasValue())break;}}
    s.unload();
  }
+ assert(commandAllocations==0); // Reading commands must not allocate their headers.
  // Exact 8-byte PAUSE header: old code read 2 bytes past the allocation.
  s.mFileSize=8;s.mData=new u8[8]{};s.mData[0]=6;s.mData[1]=0xc0;
- auto pause=s.tryReadCommand();assert(pause.hasValue());delete pause.getInnerValue();s.unload();
+ auto pause=s.tryReadCommand();assert(pause.hasValue());s.unload();
  // Oversized payload and too-small motion payload.
  for(int n:{0,1,27,255}){s.mFileSize=8;s.mData=new u8[8]{};s.mData[0]=2;s.mData[2]=n;auto r=s.tryReadCommand();assert(!r.hasValue());s.unload();}
 }

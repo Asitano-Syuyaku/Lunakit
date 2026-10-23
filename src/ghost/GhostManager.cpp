@@ -171,7 +171,7 @@ void GhostManager::exeRecord() {
     const char* capAnim = al::getActionName(mPlayer->mHackCap);
     Logger::log("    Cap Anim: %s\n", capAnim);
     mFrames[step].playerAnim = PlayerAnims::FindEnum(pAnim.cstr());
-    Logger::log("    PlayerAnims::FindEnum: %d\n", PlayerAnims::FindEnum(pAnim.cstr()));
+    Logger::log("    PlayerAnims::FindEnum: %d\n", mFrames[step].playerAnim);
     if (capAnim)
         mFrames[step].capAnim = PlayerAnims::FindEnum(capAnim);
     for (int i = 0; i < 6; i++)

@@ -36,7 +36,7 @@ public:
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);
     void finishFrame();
-    void applyCommand(Command* cmd);
+    void applyCommand(const Command* cmd);
     void exeUpdate();
     void exeWait() {};
     void updateDir();

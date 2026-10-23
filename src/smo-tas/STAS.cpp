@@ -363,13 +363,11 @@ static bool isValidCmd(CommandType type, u64 size) {
     return true;
 }
 
-void STAS::applyCommand(Command* cmd) {
+void STAS::applyCommand(const Command* cmd) {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
 
-    if (!isValidCmd(cmd->type, cmd->size)) {
-        delete cmd;
+    if (!isValidCmd(cmd->type, cmd->size))
         return;
-    }
 
     switch (cmd->type) {
     case CommandType::FRAME: {
@@ -610,7 +608,6 @@ void STAS::applyCommand(Command* cmd) {
         break;
     }
     }
-    delete cmd;
 }
 
 void STAS::exeUpdate() {
@@ -630,10 +627,10 @@ void STAS::exeUpdate() {
     }
 
     while (mCurFrame <= mScript->getFrames() && mCurFrame >= mNextFrame) {
-        hk::ValueOrResult<Command*> cmd = mScript->tryReadCommand();
+        hk::ValueOrResult<Command> cmd = mScript->tryReadCommand();
         if (!cmd.hasValue())
             break;
-        applyCommand(cmd.getInnerValue());
+        applyCommand(&cmd.getInnerValue());
     }
 
     if (mCurFrame >= mScript->getFrames()) {

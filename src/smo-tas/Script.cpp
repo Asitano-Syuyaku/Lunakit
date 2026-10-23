@@ -138,7 +138,7 @@ void Script::unload() {
     mScriptHeader = ScriptHeader();
 }
 
-hk::ValueOrResult<Command*> Script::tryReadCommand() {
+hk::ValueOrResult<Command> Script::tryReadCommand() {
     sead::ScopedCurrentHeapSetter s(DevGuiManager::instance()->getHeap());
 
     if (mCursor > mFileSize || mFileSize - mCursor < 8)
@@ -187,7 +187,7 @@ hk::ValueOrResult<Command*> Script::tryReadCommand() {
     if (size == 0 && type != CommandType::PAUSE)
         return hk::ResultOutOfRange();
 
-    Command* c = new Command{.type = type, .size = size, .data = &mData[mCursor]};
+    Command c{.type = type, .size = size, .data = &mData[mCursor]};
     mCursor += size;
 
     return hk::ValueOrResult(c);

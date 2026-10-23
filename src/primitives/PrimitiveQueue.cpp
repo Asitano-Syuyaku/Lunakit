@@ -55,16 +55,16 @@ void PrimitiveQueue::render() {
     renderer->setProjection(*proj);
     renderer->setModelMatrix(sead::Matrix34f::ident);
 
-    while (!mRenderQueue.isEmpty()) {
+    for (int i = 0; i < mRenderQueue.size(); ++i) {
         renderer->begin();
 
-        auto* entry = mRenderQueue[0];
+        auto* entry = mRenderQueue[i];
         entry->render();
         delete entry;
-        mRenderQueue.popFront();
 
         renderer->end();
     }
+    mRenderQueue.clear();
 }
 
 void PrimitiveQueue::emptyQueue() {

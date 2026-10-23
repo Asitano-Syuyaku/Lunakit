@@ -16,6 +16,8 @@
 
 #include "primitives/PrimitiveTypes.h"
 
+#include <utility>
+
 class PrimitiveQueue {
 public:
     PrimitiveQueue(sead::Heap* heap);
@@ -23,78 +25,63 @@ public:
     void render();
 
     void pushPoint(sead::Vector3f trans, float size, sead::Color4f col) {
-        auto* entry = new (mHeap) PrimitiveTypePoint(trans, size, col);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypePoint>(trans, size, col);
     }
 
     void pushLine(sead::Vector3f point1, sead::Vector3f point2, sead::Color4f col) {
-        auto* entry = new (mHeap) PrimitiveTypeLine(point1, point2, col, 0.f, 0.f);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeLine>(point1, point2, col, 0.f, 0.f);
     }
 
     void pushLine(sead::Vector3f point1, sead::Vector3f point2, sead::Color4f col, float size) {
-        auto* entry = new (mHeap) PrimitiveTypeLine(point1, point2, col, size, size);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeLine>(point1, point2, col, size, size);
     }
 
     void pushLine(sead::Vector3f point1, sead::Vector3f point2, sead::Color4f col, float size1, float size2) {
-        auto* entry = new (mHeap) PrimitiveTypeLine(point1, point2, col, size1, size2);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeLine>(point1, point2, col, size1, size2);
     }
 
     void pushAxis(sead::Vector3f trans, float size) {
-        auto* entry = new (mHeap) PrimitiveTypeAxis(trans, size);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeAxis>(trans, size);
     }
 
     void pushBox(sead::Vector3f pos, float size, sead::Color4f frame, sead::Color4f fill) {
-        auto* entry = new (mHeap) PrimitiveTypeBox(pos, {size, size, size}, frame, fill);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeBox>(pos, sead::Vector3f{size, size, size}, frame, fill);
     }
 
     void pushArea(const char* gName, sead::Color4f frame, sead::Color4f fill) {
-        auto* entry = new (mHeap) PrimitiveTypeArea(gName, frame, fill);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeArea>(gName, frame, fill);
     }
 
     void pushTriangle(al::Triangle tri, sead::Color4f color) {
-        auto* entry = new (mHeap) PrimitiveTypeTriangle(tri, color);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeTriangle>(tri, color);
     }
 
     void pushHitSensor(al::LiveActor* actor, HitSensorRenderTypes sensorTypes, float opacity) {
-        auto* entry = new (mHeap) PrimitiveTypeHitSensor(actor, sensorTypes, opacity, -1);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeHitSensor>(actor, sensorTypes, opacity, -1);
     }
 
     void pushHitSensor(al::LiveActor* actor, HitSensorRenderTypes sensorTypes, float opacity, int sensorIdx) {
-        auto* entry = new (mHeap) PrimitiveTypeHitSensor(actor, sensorTypes, opacity, sensorIdx);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeHitSensor>(actor, sensorTypes, opacity, sensorIdx);
     }
 
     void pushBezierCurve(al::BezierCurve* curve, u32 percision, sead::Color4f color) {
-        auto* entry = new (mHeap) PrimitiveTypeBezierCurve(curve, percision, color);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeBezierCurve>(curve, percision, color);
     }
 
     void pushRail(const al::Rail* rail, u32 percision, sead::Color4f color) {
-        auto* entry = new (mHeap) PrimitiveTypeRail(const_cast<al::Rail*>(rail), percision, color);
-        if (!mRenderQueue.pushBack((PrimitiveTypeBase*)entry))
-            delete entry;
+        push<PrimitiveTypeRail>(const_cast<al::Rail*>(rail), percision, color);
     }
 
 private:
+    template <class T, class... Args>
+    void push(Args&&... args) {
+        if (mRenderQueue.isFull())
+            return;
+        auto* entry = new (mHeap) T(std::forward<Args>(args)...);
+        if (!mRenderQueue.pushBack(entry))
+            delete entry;
+    }
+
     void emptyQueue();
 
     sead::Heap* mHeap = nullptr;

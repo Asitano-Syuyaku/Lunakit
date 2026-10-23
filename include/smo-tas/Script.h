@@ -166,7 +166,7 @@ public:
     hk::Result load(const char* path);
     void unload();
 
-    hk::ValueOrResult<Command*> tryReadCommand();
+    hk::ValueOrResult<Command> tryReadCommand();
 
     u32 getFrames() { return mScriptHeader.frameCount; }
 
