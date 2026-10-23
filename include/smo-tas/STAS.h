@@ -39,7 +39,7 @@ public:
     void applyCommand(const Command* cmd);
     void exeUpdate();
     void exeWait() {};
-    void updateDir();
+    bool updateDir();
     hk::Result tryStartScript();
     hk::Result tryLoadScript();
     bool isRunning();

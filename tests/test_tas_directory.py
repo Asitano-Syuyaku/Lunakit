@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[1]
-text=(root/'src/smo-tas/STAS.cpp').read_text();start=text.index('void STAS::updateDir()');end=text.index('\nhk::Result STAS::tryStartScript()',start)
+text=(root/'src/smo-tas/STAS.cpp').read_text();start=text.index('bool STAS::updateDir()');end=text.index('\nhk::Result STAS::tryStartScript()',start)
 body=text[start:end]
 program=r'''
 #include <cassert>
@@ -24,7 +24,7 @@ Result GetDirectoryEntryCount(s64* n,DirectoryHandle){*n=mock.count;return {mock
 Result ReadDirectory(s64*,DirectoryEntry* p,DirectoryHandle,s64 n){assert(n>0 && p);return {mock.readFail};}
 void CloseDirectory(DirectoryHandle){++mock.closed;}
 }
-struct STAS {nn::fs::DirectoryEntry* mEntries=nullptr;s64 mEntryCount=0;void updateDir();~STAS(){delete[] mEntries;}};
+struct STAS {nn::fs::DirectoryEntry* mEntries=nullptr;s64 mEntryCount=0;bool updateDir();~STAS(){delete[] mEntries;}};
 '''+body+r'''
 int main(){STAS s;
  for(int i=0;i<1000;++i)s.updateDir();assert(mock.opened==1000 && mock.closed==1000 && s.mEntryCount==2);

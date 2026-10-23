@@ -37,7 +37,7 @@ public:
     void recordEnd();
     void tryStartReplay();
     void endReplay();
-    void updateDir();
+    bool updateDir();
     void setNerveRecordEnd();
     bool isRecording();
 

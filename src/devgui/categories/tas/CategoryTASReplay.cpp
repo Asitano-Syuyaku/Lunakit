@@ -20,12 +20,15 @@ void CategoryTASReplay::updateCatDisplay() {
         ImGui::SetTooltip("Set the maximum amount of replays that can be played at once.\nThis will reload the stage!");
     bool* activeReplays = ghostMgr->getActiveReplays();
     s64 entryCount = ghostMgr->getEntryCount();
+    int selectedReplays = 0;
+    for (s64 i = 0; i < entryCount; ++i)
+        selectedReplays += activeReplays[i] ? 1 : 0;
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         DevGuiManager::instance()->getSaveData()->queueSaveWrite();
         tryReloadStage();
         for (int i = 0; i < entryCount; i++)
             activeReplays[i] = false;
-        mSelectedReplays = 0;
+        selectedReplays = 0;
     }
     ImGui::Text("\n");
     CategoryBase::updateCatDisplay();
@@ -35,7 +38,7 @@ void CategoryTASReplay::updateCatDisplay() {
 
     for (int i = 0; i < entryCount; i++) {
         bool isDisabled = false;
-        if (mSelectedReplays >= *ghostMgr->getMaxGhosts() && !activeReplays[i]) {
+        if (selectedReplays >= *ghostMgr->getMaxGhosts() && !activeReplays[i]) {
             ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
             ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
             isDisabled = true;
@@ -44,7 +47,7 @@ void CategoryTASReplay::updateCatDisplay() {
         ImGui::Checkbox(entries[i].mName, &isSelected);
         if (isSelected != activeReplays[i]) {
             activeReplays[i] = isSelected;
-            mSelectedReplays += isSelected ? 1 : -1;
+            selectedReplays += isSelected ? 1 : -1;
         }
         if (isDisabled) {
             ImGui::PopItemFlag();

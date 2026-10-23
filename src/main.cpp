@@ -54,6 +54,7 @@
 #include "devgui/windows/WindowFreecam.h"
 #include "devgui/windows/WindowInput.h"
 #include "devgui/windows/WindowStagePause.h"
+#include "devgui/windows/WindowTAS.h"
 #include "ghost/GhostManager.h"
 #include "helpers/ExecuteHelper.h"
 #include "helpers/GetHelper.h"
@@ -206,6 +207,8 @@ void draw() {
     agl::DrawContext* drawContext = Application::instance()->mDrawSystemInfo->drawContext;
 
     ImGui::NewFrame();
+    if (auto* tasWindow = DevGuiManager::instance()->getWindow<WindowTAS>(windowNameTas))
+        tasWindow->updateFilesAndDrawNotification();
     WindowInput* inp = DevGuiManager::instance()->getWindow<WindowInput>(windowNameInput);
     if (inp) {
         inp->drawInputDisplay();

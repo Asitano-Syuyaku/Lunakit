@@ -1,5 +1,7 @@
 #include "devgui/windows/WindowTAS.h"
 
+#include "sead/heap/seadHeapMgr.h"
+
 #include "devgui/DevGuiManager.h"
 #include "devgui/categories/tas/CategoryTASReplay.h"
 #include "devgui/categories/tas/CategoryTASScripts.h"
@@ -8,9 +10,64 @@
 #include "imgui.h"
 #include "smo-tas/STAS.h"
 
-WindowTAS::WindowTAS(DevGuiManager* parent, const char* winName, bool isActiveByDefault) : WindowBase(parent, winName, isActiveByDefault) {
+static bool canAllocateMonitor(std::size_t bytes, void* heap) {
+    return bytes <= static_cast<sead::Heap*>(heap)->getMaxAllocatableSize(alignof(void*));
+}
+
+WindowTAS::WindowTAS(DevGuiManager* parent, const char* winName, bool isActiveByDefault)
+    : WindowBase(parent, winName, isActiveByDefault),
+      mScriptMonitor(TAS_SCRIPTPATH, canAllocateMonitor, mHeap), mReplayMonitor(REPLAY_SAVEPATH, canAllocateMonitor, mHeap) {
     createCategory<CategoryTASScripts>("Scripts", "TAS Scripts");
     createCategory<CategoryTASReplay>("Replay", "Replay TASes");
+}
+
+void WindowTAS::updateFilesAndDrawNotification() {
+    sead::ScopedCurrentHeapSetter heapSetter(mHeap);
+    const double now = ImGui::GetTime();
+    if (now >= mNotifyUntil)
+        mNotification = 0;
+    auto* tas = STAS::instance();
+    auto* ghosts = GhostManager::instance();
+    if (!tas || !ghosts)
+        return;
+
+    // At most eight watcher steps and one 4 KiB content read per drawn frame.
+    for (unsigned work = 0; mDetectFileChanges && work < 8; ++work) {
+        const unsigned index = mMonitorTurn++ % 2;
+        auto& monitor = index == 0 ? mScriptMonitor : mReplayMonitor;
+        const auto result = monitor.step(now, mReadBuffer, sizeof(mReadBuffer));
+        if (result == FileMonitor::Result::BaselineReady || result == FileMonitor::Result::ListChanged) {
+            mRefreshNeeded[index] = true;
+            mNotifyAfterRefresh[index] |= result == FileMonitor::Result::ListChanged;
+        } else if (result == FileMonitor::Result::ContentChanged) {
+            mNotification |= 1u << index;
+            mNotifyUntil = now + 2.0;
+        }
+        if (result == FileMonitor::Result::Read)
+            break;
+    }
+    for (unsigned index = 0; mDetectFileChanges && index < 2; ++index) {
+        if (!mRefreshNeeded[index] || now < mNextRefresh[index])
+            continue;
+        mNextRefresh[index] = now + 1.0;
+        if (!(index == 0 ? tas->updateDir() : ghosts->updateDir()))
+            continue;
+        mRefreshNeeded[index] = false;
+        if (mNotifyAfterRefresh[index]) {
+            mNotification |= 1u << index;
+            mNotifyUntil = now + 2.0;
+            mNotifyAfterRefresh[index] = false;
+        }
+    }
+    if (mNotification) {
+        const char* text = mNotification == 3 ? "TAS scripts and replays updated" :
+                           mNotification == 1 ? "TAS scripts updated" : "TAS replays updated";
+        const auto size = ImGui::CalcTextSize(text);
+        const ImVec2 pos(ImGui::GetIO().DisplaySize.x - size.x - 32, 32);
+        auto* draw = ImGui::GetForegroundDrawList();
+        draw->AddRectFilled({pos.x - 12, pos.y - 8}, {pos.x + size.x + 12, pos.y + size.y + 8}, IM_COL32(20, 20, 20, 220), 6);
+        draw->AddText(pos, IM_COL32(255, 255, 255, 255), text);
+    }
 }
 
 bool WindowTAS::tryUpdateWinDisplay() {
@@ -24,6 +81,12 @@ bool WindowTAS::tryUpdateWinDisplay() {
         return false;
     auto* ghostManager = GhostManager::instance();
     ImGui::Text("Loaded Script: %s", tas->getScriptName());
+    if (ImGui::Checkbox("Detect File Changes", &mDetectFileChanges) && !mDetectFileChanges) {
+        mScriptMonitor.suspend();
+        mReplayMonitor.suspend();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Turn off detection while uploading files by FTP.");
     ImGui::Checkbox("TAS", &isStartTAS);
     ImGui::SameLine();
     ImGui::Checkbox("Record", &isStartRecord);
@@ -53,11 +116,6 @@ bool WindowTAS::tryUpdateWinDisplay() {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Breaks some cutscenes if multiple of 5");
     ImGui::PopItemWidth();
-    if (ImGui::Button("Refresh Directories")) {
-        tas->updateDir();
-        ghostManager->updateDir();
-    }
-
     if (tas->isRunning())
         ImGui::Text("TAS is running (%ld/%u)", tas->getCurFrame(), tas->getFrameCount());
     else

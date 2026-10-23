@@ -65,42 +65,43 @@ STAS::STAS() : al::NerveExecutor("STAS") {
     updateDir();
 }
 
-void STAS::updateDir() {
+bool STAS::updateDir() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     nn::fs::DirectoryHandle handle = {};
     if (nn::fs::OpenDirectory(&handle, TAS_SCRIPTPATH, nn::fs::OpenDirectoryMode_File).IsFailure())
-        return;
+        return false;
 
     s64 entryCount = 0;
     if (nn::fs::GetDirectoryEntryCount(&entryCount, handle).IsFailure()) {
         nn::fs::CloseDirectory(handle);
-        return;
+        return false;
     }
 
     if (entryCount < 0 || static_cast<u64>(entryCount) > std::numeric_limits<size_t>::max() / sizeof(nn::fs::DirectoryEntry)) {
         nn::fs::CloseDirectory(handle);
-        return;
+        return false;
     }
     const size_t bytes = static_cast<size_t>(entryCount) * sizeof(nn::fs::DirectoryEntry);
     if (bytes > DevGuiManager::instance()->getHeap()->getMaxAllocatableSize(alignof(void*))) {
         nn::fs::CloseDirectory(handle);
-        return;
+        return false;
     }
     auto* entryBuffer = entryCount ? new nn::fs::DirectoryEntry[entryCount] : nullptr;
     if (entryCount && !entryBuffer) {
         nn::fs::CloseDirectory(handle);
-        return;
+        return false;
     }
     if (entryCount && nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount).IsFailure()) {
         nn::fs::CloseDirectory(handle);
         delete[] entryBuffer;
-        return;
+        return false;
     }
 
     nn::fs::CloseDirectory(handle);
     delete[] mEntries;
     mEntries = entryBuffer;
     mEntryCount = entryCount;
+    return true;
 }
 
 hk::Result STAS::tryStartScript() {

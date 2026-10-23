@@ -1,5 +1,8 @@
 #include "ghost/GhostManager.h"
 
+#include <cstring>
+#include <limits>
+
 #include "nn/fs/fs_directories.h"
 #include "nn/fs/fs_files.h"
 #include "nn/fs/fs_types.h"
@@ -197,32 +200,50 @@ void GhostManager::exeRecordEnd() {
     al::setNerve(this, &NrvGhostManager.Wait);
 }
 
-void GhostManager::updateDir() {
+bool GhostManager::updateDir() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
-    nn::fs::DirectoryHandle handle = {};
-    hk::Result r = nn::fs::OpenDirectory(&handle, REPLAY_SAVEPATH, nn::fs::OpenDirectoryMode_File).GetInnerValueForDebug();
-    if (r.failed())
-        return;
+    nn::fs::DirectoryHandle handle{};
+    if (nn::fs::OpenDirectory(&handle, REPLAY_SAVEPATH, nn::fs::OpenDirectoryMode_File).IsFailure())
+        return false;
     s64 entryCount = 0;
-    r = nn::fs::GetDirectoryEntryCount(&entryCount, handle).GetInnerValueForDebug();
-    if (r.failed()) {
+    if (nn::fs::GetDirectoryEntryCount(&entryCount, handle).IsFailure() || entryCount < 0 ||
+        static_cast<u64>(entryCount) > std::numeric_limits<size_t>::max() / (sizeof(nn::fs::DirectoryEntry) + sizeof(bool)) ||
+        static_cast<u64>(entryCount) * (sizeof(nn::fs::DirectoryEntry) + sizeof(bool)) >
+            DevGuiManager::instance()->getHeap()->getMaxAllocatableSize(alignof(void*))) {
         nn::fs::CloseDirectory(handle);
-        return;
+        return false;
     }
-    auto* entryBuffer = new nn::fs::DirectoryEntry[entryCount];
-    r = nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount).GetInnerValueForDebug();
+    auto* entries = entryCount ? new nn::fs::DirectoryEntry[entryCount] : nullptr;
+    if (entryCount && !entries) {
+        nn::fs::CloseDirectory(handle);
+        return false;
+    }
+    if (entryCount && nn::fs::ReadDirectory(&entryCount, entries, handle, entryCount).IsFailure()) {
+        nn::fs::CloseDirectory(handle);
+        delete[] entries;
+        return false;
+    }
     nn::fs::CloseDirectory(handle);
-    if (r.failed()) {
-        delete[] entryBuffer;
-        return;
+    auto* active = entryCount ? new bool[entryCount]{} : nullptr;
+    if (entryCount && !active) {
+        delete[] entries;
+        return false;
+    }
+    for (s64 j = 0; j < mEntryCount; ++j) {
+        if (!mActiveReplays[j])
+            continue;
+        for (s64 i = 0; i < entryCount; ++i)
+            if (std::strcmp(entries[i].mName, mEntries[j].mName) == 0) {
+                active[i] = true;
+                break;
+            }
     }
     delete[] mEntries;
     delete[] mActiveReplays;
-    mEntries = entryBuffer;
+    mEntries = entries;
     mEntryCount = entryCount;
-    mActiveReplays = new bool[entryCount];
-    for (s64 i = 0; i < entryCount; i++)
-        mActiveReplays[i] = false;
+    mActiveReplays = active;
+    return true;
 }
 
 hk::Result GhostManager::write() {

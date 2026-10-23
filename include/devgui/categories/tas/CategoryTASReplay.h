@@ -8,6 +8,4 @@ public:
 
     void updateCatDisplay() override;
 
-private:
-    int mSelectedReplays = 0;
 };
