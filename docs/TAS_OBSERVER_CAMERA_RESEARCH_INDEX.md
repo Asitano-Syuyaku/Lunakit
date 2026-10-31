@@ -1,0 +1,62 @@
+# TAS観賞用カメラ — 逆解析資料インデックス／Codex引継ぎ
+
+最終更新: 2026-11-01。対象: LunaKit `feature/tas-observer-camera`、SMO 1.0.0 `main-100`（build ID `3ca12dfaaf9c82da064d1698df79cda1`）。**このフォルダの逆解析資料はユーザー保有ゲーム実行ファイルと公開OdysseyDecompの比較に基づく静的調査結果であり、TAS非干渉の完成証明ではない。**
+
+## 最初に読む順番
+
+| 読む資料 | 使い道 | 主要内容 |
+| --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_PLAN.md](TAS_OBSERVER_CAMERA_PLAN.md) | **最終目的と完了条件** | TAS内部カメラを変えず、観賞用は独立入力で純正のマリオ追従制約を可能な限り使用 |
+| [TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md) | **全体の実装設計判断** | 不採用候補・主要NSO関数・共有状態の危険 |
+| [TAS_OBSERVER_CAMERA_PROVENANCE.md](TAS_OBSERVER_CAMERA_PROVENANCE.md) | **出典監査** | NSO命令、OdysseyDecomp固定コミット行、LunaKit既存コードの対応表 |
+| [TAS_OBSERVER_CAMERA_REPRODUCE.md](TAS_OBSERVER_CAMERA_REPRODUCE.md) | **実証・再実行手順** | NSO SHA-256、LZ4展開、全セグメントSHA、91,231シンボル、12関数バイト署名、BL解析 |
+| [TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md](TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md) | **共有状態監査** | FollowLimitの派生オブジェクト、Directorの書き込み、更新順 |
+| [TAS_OBSERVER_CAMERA_SWITCHER_AUDIT.md](TAS_OBSERVER_CAMERA_SWITCHER_AUDIT.md) | **switcher / ticketの独立性** | viewごとに13優先度×start/endの要求領域、容量チェックとposerの共有リスク |
+| [TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md](TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md) | **起動・ABI・レール** | 実vtable・BLR呼び先、`CameraStartInfo`19フィールド、view別RailRider |
+| [TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md) | **衝突副作用の条件** | `IsInvalidSearchCollisionParts` とCollider `+0x48D`、Director`+0x08/+0x10/+0x18`の書き込みと復帰 |
+| [TAS_OBSERVER_CAMERA_PARAMETER_MAP.md](TAS_OBSERVER_CAMERA_PARAMETER_MAP.md) | **純正カメラ制限のキー** | FollowLimitの30個、CameraAngleVerticalCtrlの7個、キー文字列VAと読み取り命令 |
+| [TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md) | **2D専用処理** | `CameraVerticalAbsorber2DGalaxy`の生成→start→update→applyLimitとtarget依存 |
+
+## 1. 絶対に維持する設計境界
+
+- TASのカメラ入力・player移動方向・物理シミュレーション・game progressを変えない。描画だけの変化もTAS実行結果へ波及しないか検証する。
+- 無登録cloneの生成成功（従来のYuzu診断）は**更新成功を意味しない**。実機・エミュレーターでcloneを動かした安全性は未検証。
+- 全`CameraDirector::update()`の二度呼び禁止（target / target collision / switcher等を共有更新）。
+- `CameraPoseUpdater::exeActive()`をそのままview1に走らせると`mIsMainView`や`ViewInfo.isValid`が変わり、ゲーム全体のfrustum clippingへ影響する。
+- `FollowLimit::movement()`はvirtual`update()`を含む基底`CameraPoser::movement()`を呼ぶ。外側から`FollowLimit::update()`も呼んではいけない可能性。
+- 通常poserの`+0xD0`ColliderとFollowLimit独自の`+0x190`Colliderは別。さらに`CameraLimitRailKeeper`のRiderもビュー番号ごとに可変。
+- ColliderのBYML`IsInvalidSearchCollisionParts`はtrueならshared Directorの衝突配列検索をバイパスし、falseなら検索結果次第で`CollisionDirector`を書き換える。**「常に書く」「常に戻す」のどちらも誤り**。
+
+## 2. Codexが根拠を再検証する順序
+
+1. `main-100`のSHA-256、build ID、3セグメントSHA-256に一致することを確認。他版は**明確にunsupported**として処理。
+2. [REPRODUCE](TAS_OBSERVER_CAMERA_REPRODUCE.md)でtext / data / rodataを一時領域へ展開し、12関数の署名を照合。ゲームバイナリはGitHubへ入れない。
+3. [PROVENANCE](TAS_OBSERVER_CAMERA_PROVENANCE.md)のOdysseyDecomp固定コミット `696db2ff5ed558b053c753de420504b8682f24b0` を参照し、ソース行とNSO命令が同じ内容か自分で確認。
+4. [VTABLE_RAIL_START_AUDIT](TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md)のvtableデータ`0x1C7CF70`とアクセサ命令を検証。単に`BL`の呼び出し元が見つからないことを「メソッドは未使用」の証拠にしない。
+5. [COLLISION_STATE_MACHINE](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)で`+0x48D`のBYML文字列と3分岐を確認し、[PARAMETER_MAP](TAS_OBSERVER_CAMERA_PARAMETER_MAP.md)でパラメータの実命令からの取得を検証。
+6. **まだ実装しないでよい/安全性未解決**の項目について、静的に確定できる部分と仮説を分け、反証があればそのまま記録。
+
+## 3. 現在の解析ゲート
+
+| ゲート | 静的解析状態 | 不足する根拠 |
+| --- | --- | --- |
+| NSO 1.0.0同一性・主要関数 | 確認済み | 実行環境でのversion gate |
+| Cloneの生成 | 既存Yuzu診断成功 | 更新後の状態比較 |
+| FollowLimitのVTable dispatch | **NSOデータ＋BLRで照合済み** | オブジェクト生存期間 |
+| `CameraStartInfo`のバイナリ配置 | **19フィールド照合済み** | 純正初回起動時の各値の作成法 |
+| ステージBYMLキー | **37個の直参照を抽出済み** | 各ステージでの実際の値・分岐 |
+| 2D Galaxy処理 | **生成／起動／更新／適用を特定** | Nerve遷移と他状態の分離 |
+| レール制限 | **view別RailRider更新を特定** | view1が他機能に使われない条件 |
+| Collider共有状態 | **BYML gateと3経路を特定** | フレーム内の他使用者・同期・復元前後 |
+| 通常カメラへの影響ゼロ | **未証明** | TAS同一実行条件での状態比較 |
+| 描画・カリング分離 | **未完了** | draw hook順とviewport、被クリップアクターの欠落 |
+
+## 4. 次の静的解析の優先順位
+
+**P0**：`CameraPoserFollowLimit::start 0x0C7E80`と`CameraPoseUpdater::trySwitchCamera 0x837A88`の初期化パラメータ構築、`FollowLimit::init 0x0C7640`のsceneInfo参照キャッシュ、共有CollisionDirectorの再入性と状態遷移。
+
+**P1**：`CameraAngleVerticalCtrl::update`、`FollowLimit::trySwitchLimitObj`、`CameraVerticalAbsorber2DGalaxy::exe*`、水中・キャプチャ・デモ、描画前カリング。
+
+**P2**：追加ビルドでのシンボル不整合への対応、将来バージョンの互換性。
+
+「実装可能」と「安全性が検証済み」は区別すること。C++の実装を編集する場合、ユーザーの明示的な実装指示および実機／実行環境の検証方針に従うこと。
