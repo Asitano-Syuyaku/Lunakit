@@ -15,6 +15,7 @@
 | [TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md](TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md) | **起動・ABI・レール** | 実vtable・BLR呼び先、`CameraStartInfo`19フィールド、view別RailRider |
 | [TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md) | **レール切替・角度Nerveの詳細** | Keeper変更時のフラグとNerve7オブジェクト、AngleCtrlの4つの専用確保領域、オフライン再検証 |
 | [TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md) | **角度更新ABI・入力の出所** | UpdateInfoの0x64バイト配置、スタック上生成、感度/スナップショット/ターゲット判定の実呼出し |
+| [TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md) | **角度制御Nerveの副作用監査** | 8個のNerveオブジェクト、7 exe*の直接書込先とBLR検査、専用Nerve contextの生成・更新 |
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md) | **角度Nerve8件と副作用境界** | Nerve静的オブジェクト→vptr→thunkの実証、User/Water/Flyer/Interpの直接書き込み先、再検証手順 |
 | [TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md) | **衝突副作用の条件** | `IsInvalidSearchCollisionParts` とCollider `+0x48D`、Director`+0x08/+0x10/+0x18`の書き込みと復帰 |
 | [TAS_OBSERVER_CAMERA_PARAMETER_MAP.md](TAS_OBSERVER_CAMERA_PARAMETER_MAP.md) | **純正カメラ制限のキー** | FollowLimitの30個、CameraAngleVerticalCtrlの7個、キー文字列VAと読み取り命令 |
