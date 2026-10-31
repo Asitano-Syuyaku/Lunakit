@@ -2,6 +2,8 @@
 
 調査日: 2026-11-01。対象はSMO 1.0.0 `main-100`（全体 SHA-256 `e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a`）、LunaKit `feature/tas-observer-camera`。**実機/Yuzu実行、C++変更、フック動作確認なし。**
 
+**同時期に追加された資料との差分**: [ANGLE_NERVE_EFFECTS_AUDIT](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md)は8 Nerveの実体と主要4関数の書き込みを説明する。本資料では重複する関数同定を基準情報として扱い、**7 exe関数すべての直接BLR/BR検査・書き込み先・NerveExecutor専用contextのctorからの生成・更新**まで監査範囲を広げる。両者の共通内容に矛盾があれば、実命令と再現手順で解決する。
+
 既存の[レール切替・AngleCtrl資料](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md)では`CameraAngleVerticalCtrl::update`のNerve呼出しまでを確認。本資料は**その先で実際に走るNerve thunkと各状態関数の直接メモリ書込先**を追加監査する。
 
 [B] NSO実命令・初期データ、[D] OdysseyDecomp固定コミット、[I] 静的推論。NSOの対象版と展開手順は[REPRODUCE](TAS_OBSERVER_CAMERA_REPRODUCE.md)参照。OdysseyDecompは`696db2ff5ed558b053c753de420504b8682f24b0`。`CameraAngleVerticalCtrl`の完全cpp実装は利用できず、関数本体の根拠は[B]。
