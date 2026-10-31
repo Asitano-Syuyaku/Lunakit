@@ -187,6 +187,54 @@ llvm-objdump -d --start-address=0x8475c8 --stop-address=0x8475e8 /tmp/observer-n
 
 この関数自体には添字の範囲検査も、元の入力ポインタの保存処理もない。安全性は呼び出し側が保証する必要がある。
 
+### 4.1 関数先頭16バイトの強制照合（追加済み実測値）
+
+§main-100§の展開§.text§から**実測した先頭16バイト**。ただしバイト照合は関数同一性を補強するガードであり、オブジェクト寿命とABI・安全性を保証しない。
+
+| シンボルの略称 | text VA | 先頭16バイト（ファイル内のバイト順） |
+| --- | --- | --- |
+| Director::createCamera | `0x831860` | `ffc301d1fa6702a9f85f03a9f65704a9` |
+| Director::update | `0x831994` | `ff4302d1f92300f9f85f05a9f65706a9` |
+| Director::setViewCameraInput | `0x831f74` | `082c40f9080540f901d922f8c0035fd6` |
+| PoseUpdater::update | `0x83794c` | `f44fbea9fd7b01a9fd430091f30300aa` |
+| PoseUpdater::exeActive | `0x837f90` | `ff4302d1f53300f9f44f07a9fd7b08a9` |
+| FollowLimit::init | `0xc7640` | `f44fbea9fd7b01a9fd430091a1dd00d0` |
+| FollowLimit::start | `0xc7e80` | `ff8304d1ee5300fded330b6deb2b0c6d` |
+| FollowLimit::movement | `0xc8e08` | `ee0f16fced33016deb2b026de923036d` |
+| FollowLimit::calcCameraPose | `0xcaa60` | `f44fbea9fd7b01a9fd430091f30301aa` |
+| ArrowCollider::update | `0x972470` | `ff0302d1eb2b036de923046df65705a9` |
+| CollisionDirector::validate | `0x8475c8` | `080c40f9010500f9080c40f9080400f9` |
+| CollisionDirector::invalidate | `0x8475dc` | `080840f9080400f9c0035fd608a440a9` |
+
+以下は§2§のスクリプトで作った§text.bin§を検証する。違うbuildでの流用は一切しない。
+
+~~~python
+from pathlib import Path
+text = Path("/tmp/observer-nso-audit/text.bin").read_bytes()
+known_prefixes = {
+    0x831860: "ffc301d1fa6702a9f85f03a9f65704a9",
+    0x831994: "ff4302d1f92300f9f85f05a9f65706a9",
+    0x831f74: "082c40f9080540f901d922f8c0035fd6",
+    0x83794c: "f44fbea9fd7b01a9fd430091f30300aa",
+    0x837f90: "ff4302d1f53300f9f44f07a9fd7b08a9",
+    0xc7640: "f44fbea9fd7b01a9fd430091a1dd00d0",
+    0xc7e80: "ff8304d1ee5300fded330b6deb2b0c6d",
+    0xc8e08: "ee0f16fced33016deb2b026de923036d",
+    0xcaa60: "f44fbea9fd7b01a9fd430091f30301aa",
+    0x972470: "ff0302d1eb2b036de923046df65705a9",
+    0x8475c8: "080c40f9010500f9080c40f9080400f9",
+    0x8475dc: "080840f9080400f9c0035fd608a440a9",
+}
+for address, expected in known_prefixes.items():
+    actual = text[address:address+16]
+    assert actual == bytes.fromhex(expected), (
+        f"function prefix mismatch at {address:#x}: {actual.hex()}"
+    )
+print(f"PASS: {len(known_prefixes)} known function prefixes")
+~~~
+
+対象NSOで**12件全て一致**を確認。命令内容まで監査する際は`llvm-objdump`の逆アセンブル出力と[出典台帳のB01–B22](TAS_OBSERVER_CAMERA_PROVENANCE.md)を突き合わせる。
+
 ## 5. OdysseyDecompとのソース行照合
 
 OdysseyDecompの参照コミットを固定して以下を行う。
