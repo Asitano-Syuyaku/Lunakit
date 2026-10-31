@@ -92,6 +92,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 
 `include/camera/ObserverCameraClone.h` は、検査を通過した通常の追従カメラから、同じ設定IDで未登録・未開始の別カメラを生成するための未接続部品。1.0.0の生成関数とシーンヒープを呼び出し側で安全に用意する必要がある。生成後もシーン情報等は共有されているため、このままでは更新してはならない。`tests/test_observer_camera_clone.py` は登録フラグ、元カメラの情報、拒否条件を模擬環境で検証する。実ゲームでの生成やシーン破棄時のメモリ管理は未検証。
 
+`include/camera/ObserverCloneRequest.h` は、UIからの実験要求をシーン更新スレッドに渡すための未接続部品。シーン初期化で世代を進め、古いシーンの要求を破棄し、シーンごとの生成試行を一度に制限する。`tests/test_observer_clone_request.cpp` でシーン遷移・同じアドレスの再利用・重複要求を検証する。UIと更新処理への接続時は、それぞれ指定したスレッドで使う必要がある。
+
 ### 実装途中の部品
 
 `include/camera/ObserverCameraInput.h` は、外部から渡された物理入力のスナップショットを `ICameraInput` として保持する部品。L/Rの押下を次のカメラ更新まで保持し、その更新でのみ通知する。コントローラーの取得、TAS側への接続、観賞用カメラの生成は行わない。まだゲーム内には接続されておらず、この部品だけでは機能を利用できない。`tests/test_observer_camera_input.py` は入力保持・押下判定・解除を検証する。

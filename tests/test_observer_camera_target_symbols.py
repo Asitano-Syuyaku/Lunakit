@@ -80,4 +80,13 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "strcmp"]
     if unexpected:
         raise SystemExit("unexpected native-camera clone dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverCloneRequest.h"\nObserverCloneRequest request;\n'
+                      'void check() { request.resetForScene(); request.request(&request); '
+                      'request.consume(&request); request.markAttempted(); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected clone request dependency: " + symbols.strip())
 print("PASS: target observer helpers avoid the checked game symbol imports")
