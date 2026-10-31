@@ -79,7 +79,7 @@
 | ArrowHitInfo結果ポインタ寿命 | **Director+0x30へ再利用、一般APIはborrowed pointer、カメラwrapperは即値コピー** | 他callerのポインタ保持寿命、追加queryでの上書き時系列 |
 | GPU occlusion view mask / ring slot | **ModelOcclusionQuery ctorのmask=0xFF、全view許容。GPU drawは同一queryのcurrent slot、CPU getterはprevious slot、calcは%3更新** | 複数viewのGPU result resolve挙動と時間差 |
 | SceneCameraInfo view index境界 | **Ctor固定容量、initViewInfoが無検査store、preDrawがnull viewを無条件参照** | 各stageのmaxViewNumとGPU各配列容量の整合 |
-| 非同期ModelDrawBuffer・display list | **Scene::movementのEvent待ち/worker起動、ModelDisplayListControllerがModelGroup全件を再生成し得る** | counter/current bufferの使用時系列とobserver専用draw listの可否 |
+| 非同期ModelDrawBuffer・display list | **Scene::movementのEvent待ち/worker起動、ModelGroup再生成、ModelDrawerBaseが共有Counter+0x4のcurrentDrawBufferを直接読む** | 共有bufferのGPU/CPU寿命、observer専用draw listの可否 |
 | draw clippingによるgameplay変更 | **onDrawClippingでclip中actorをmovement executor再登録、センサー有効化；offで逆操作** | render-onlyな遠方actor表示・visual proxyの可否 |
 | GPU occlusion→CPU effect状態 | **GPU ZPassCountをMoonBasementFallObjFunctionが取得しeffect ON/OFFに使用。getterは前スロットをCPU cache invalidation後に読む** | GPU fence/何frame前か、追加描画の影響と物理/TASへの波及 |
 | render-only描画の分離 | **明示Camera/Projection引数を持つViewRenderer入口、内部で共有GPU subsystemへupdateを確認** | drawView保存/復元、index寿命・view GPU/texture、ゲーム用SceneCameraInfoからの分離 |
