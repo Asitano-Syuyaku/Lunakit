@@ -23,7 +23,8 @@ public:
         camera.mAt = observer.at;
         camera.mUp = observer.up;
         camera.updateViewMatrix();
-        projection.copyFrom(observerProjection);
+        if (&projection != &observerProjection)
+            projection.copyFrom(observerProjection);
     }
 
     ~ScopedObserverCameraDraw() {

@@ -62,6 +62,9 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraPoser` は入力・追従対象・衝突・エリア情報への参照に加え、補間や角度制御などの状態を持つ。単純なメモリコピーではポインタ先が共有されるため、独立動作の根拠にならない。参照：[CameraPoser.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoser.cpp) と `lib/OdysseyHeaders/al/Library/Camera/CameraPoser.h`。
 - 手元の OdysseyDecomp 関数一覧では `CameraDirector`、`CameraSwitcher`、`CameraPoserFollowLimit` の主要な生成・更新処理が未解析。既存ビューの数と初期化方法、チケットとステージ固有パラメータの独立生成、入力と切り替え要求の分離が次の調査対象。
 - `SimpleCameraInput` は右スティック、L/Rの押下、ZL/ZRの長押しを通常カメラに渡す。既存の `InputHelper` は物理コントローラーの状態を描画時に取得するが、TASの高速再生時には1回の描画に対してゲーム更新が複数回走る。押下イベントを複数更新で繰り返さず、更新の間に取得した押下も取りこぼさない必要がある。
+- `CameraResourceHolder::tryFindParamResource` はチケットIDと種別からステージのカメラ設定を探せる可能性がある。実際に別 poser に正しく適用する方法、および配置情報の再取得は未確認。参照：[CameraResourceHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraResourceHolder.cpp)。
+- `CameraTargetHolder::update` は対象の `update()` を呼ぶ。観賞用の更新で既存 target holder をそのまま二重更新すると副作用が起こりうる。マリオを参照することと target オブジェクトを再更新することを区別して検証する。参照：[CameraTargetHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraTargetHolder.cpp)。
+- `CameraInputHolder` のヘッダー上の格納型は `SimpleCameraInput*` だが、解析済みのカメラ関数は `ICameraInput` の仮想関数を呼ぶ。これだけでは任意の `ICameraInput` の安全な登録を保証できないため、setterの実装・所有権・他の呼び出し元を確認する。
 
 ### 実装途中の部品
 

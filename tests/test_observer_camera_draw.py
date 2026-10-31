@@ -53,6 +53,11 @@ int main() {
  }
  assert(eq(camera.mPos,{1,2,3}) && eq(camera.mAt,{4,5,6}) && eq(camera.mUp,{0,1,0}));
  assert(camera.getMatrix().marker==731 && projection.near==1 && projection.offset==3 && projection.matrix==4);
+ {
+  ScopedObserverCameraDraw sameProjection(camera,projection,Pose{{3,4,5},{6,7,8},{0,1,0}},projection);
+  assert(projection.near==1 && projection.offset==3 && projection.matrix==4);
+ }
+ assert(camera.getMatrix().marker==731 && projection.near==1 && projection.offset==3 && projection.matrix==4);
 }
 '''
 
