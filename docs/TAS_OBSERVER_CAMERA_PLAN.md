@@ -79,6 +79,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 
 `include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。
 
+TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。表示するのは現在の状態のみで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。実ゲーム上の構造体の解釈や表示内容は未検証。
+
 ## 未確定事項
 
 - 独立した通常カメラの生成・更新が既存のゲーム機能で可能か。

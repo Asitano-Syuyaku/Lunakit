@@ -4,6 +4,14 @@
 #include "hk/hook/Trampoline.h"
 
 #include "al/Library/Math/MathUtil.h"
+#include "al/Library/Camera/CameraDirector.h"
+#include "al/Library/Camera/CameraInputHolder.h"
+#include "al/Library/Camera/CameraPoseUpdater.h"
+#include "al/Library/Camera/CameraPoser.h"
+#include "al/Library/Camera/CameraPoserFlag.h"
+#include "al/Library/Camera/CameraTicket.h"
+#include "al/Library/Camera/CameraViewInfo.h"
+#include "al/Library/LiveActor/LiveActorKit.h"
 
 #include "game/Player/PlayerActorHakoniwa.h"
 
@@ -13,11 +21,53 @@
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
 #include "helpers/ImGuiHelper.h"
+#include "helpers/GetHelper.h"
 #include "imgui.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/STAS.h"
 
 WindowTASTools::WindowTASTools(DevGuiManager* parent, const char* winName, bool isActiveByDefault) : WindowBase(parent, winName, isActiveByDefault) {}
+
+// Read-only research information. Never call camera updates or keep these
+// pointers after the UI frame; the scene owns the entire camera graph.
+static void drawCameraDiagnostics(const al::CameraDirector* director) {
+    if (!director) {
+        ImGui::TextUnformatted("Camera is unavailable in the current scene.");
+        return;
+    }
+
+    const int count = director->mCountCameraPoseUpdaters;
+    ImGui::Text("View slots: %d", count);
+    const auto* inputs = director->mInputHolder;
+    ImGui::Text("Input slots: %d", inputs ? inputs->mInputsSize : 0);
+    if (!director->mPoseUpdaters || count < 1 || count > 16) {
+        ImGui::TextUnformatted("Camera view information is unavailable.");
+        return;
+    }
+
+    const auto* first = director->mPoseUpdaters[0];
+    const auto* firstPoser = first && first->mTicket ? first->mTicket->mPoser : nullptr;
+    for (int i = 0; i < count; ++i) {
+        const auto* view = director->mPoseUpdaters[i];
+        if (!view) {
+            ImGui::Text("View %d: unavailable", i);
+            continue;
+        }
+        const auto* ticket = view->mTicket;
+        const auto* poser = ticket ? ticket->mPoser : nullptr;
+        const char* name = poser && poser->mPoserName ? poser->mPoserName : "none";
+        ImGui::Text("View %d: %s", i, name);
+        ImGui::Text("  Valid: %s | Ticket priority: %d | Switcher: %s",
+                    view->mViewInfo && view->mViewInfo->isValid ? "yes" : "no", ticket ? ticket->mPriority : -1,
+                    view->mSwitcher ? "yes" : "no");
+        if (poser && poser->mPoserFlag)
+            ImGui::Text("  Collision disabled flag: %s", poser->mPoserFlag->isInvalidCollider ? "yes" : "no");
+        if (i > 0 && poser && firstPoser)
+            ImGui::Text("  Shares poser with view 0: %s", poser == firstPoser ? "yes" : "no");
+        if (inputs && inputs->mInputs && i < inputs->mInputsSize)
+            ImGui::Text("  Input: %s", inputs->mInputs[i] ? "view-specific" : inputs->mDefaultInput ? "default" : "unavailable");
+    }
+}
 
 bool WindowTASTools::tryUpdateWinDisplay() {
     if (!WindowBase::tryUpdateWinDisplay())
@@ -46,6 +96,12 @@ bool WindowTASTools::tryUpdateWinDisplay() {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Stops the speedup at the given frame");
     ImGui::PopItemWidth();
+
+    if (ImGui::CollapsingHeader("Observer camera diagnostics (read-only)")) {
+        const auto* scene = tryGetScene();
+        const auto* kit = scene ? scene->getLiveActorKit() : nullptr;
+        drawCameraDiagnostics(kit ? kit->getCameraDirector() : nullptr);
+    }
     return true;
 }
 
