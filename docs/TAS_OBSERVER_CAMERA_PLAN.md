@@ -127,6 +127,8 @@ TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュ
 
 ## 2026-11-01：静的逆解析の引き継ぎ資料
 
+**初回の入口**：[逆解析資料インデックス（Codex向け）](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md) — 出典、実装ゲート、未解決条件と各資料の読み順を一覧化。
+
 以下はSMO 1.0.0のユーザー保有`main-100`と[OdysseyDecomp固定コミット](https://github.com/MonsterDruide1/OdysseyDecomp/tree/696db2ff5ed558b053c753de420504b8682f24b0)を照合した**調査結果**。実装の成功やTAS非干渉の保証ではない。Codex等の次の担当者は、既存の推測や`master`へのリンクだけに依存せず、各証拠を再取得すること。
 
 1. [逆解析の全体整理](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md)：候補方式、主要関数、根拠区分、未解決ゲート。
@@ -134,6 +136,10 @@ TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュ
 3. [`main-100`再検証手順](TAS_OBSERVER_CAMERA_REPRODUCE.md)：NSO SHA-256／build ID／3セグメントSHA-256／動的シンボル表／直接BLの取り出し、LLVM逆アセンブルの**実行済みコマンド**。
 4. [共有状態・衝突副作用監査](TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md)：FollowLimitの派生メンバー確保、init/start/movement/calcの呼び出し順、CollisionDirectorへの書き込み、カリング・描画分離のリスク。
 5. [view切替器／request queue監査](TAS_OBSERVER_CAMERA_SWITCHER_AUDIT.md)：viewごとの13優先度×start/end要求、容量と書き込みガード、共有poserを別viewで使う危険。
+6. [VTable・起動・レール共有状態監査](TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md)：本体の仮想関数テーブル、`CameraStartInfo`の19フィールド、view別RailRiderの更新先。
+7. [衝突状態遷移の検証](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)：`IsInvalidSearchCollisionParts`による衝突検索スキップ、shared `CollisionDirector`のvalidate/invalidate分岐。
+8. [カメラ純正設定37キー](TAS_OBSERVER_CAMERA_PARAMETER_MAP.md)：FollowLimitのBYMLキー30個、角度制御器7個、読み込み命令VA・RODATA文字列VA。
+9. [2D Galaxyカメラ専用制限器](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md)：専用吸収器の生成・start・update・applyLimitとターゲット依存。
 
 **主要新情報**：`FollowLimit +0x190`の派生Colliderと`CameraPoser +0xD0`の基底Colliderは別物。`CameraArrowCollider::update`下流の`CollisionDirector::validateCollisionPartsPtrArray`はシーン管理ポインタに実際に書き込む。カメラ専用の独立cloneでも共有CollisionDirectorの副作用は未解決。`FollowLimit::movement`は基底movementへ進み、基底がvirtual`update()`を呼ぶ。安易な追加updateは二重実行の危険がある。
 
