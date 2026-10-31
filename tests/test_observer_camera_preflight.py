@@ -12,7 +12,10 @@ struct CameraSwitchRequestInfo {void** mRequests=nullptr;int mNumRequests=0;};
 struct CameraSwitchRequester {CameraSwitchRequestInfo* mStart=nullptr;CameraSwitchRequestInfo* mEnd=nullptr;};
 struct CameraSwitcher {CameraSwitchRequester mRequester;};
 struct CameraInputHolder {void** mInputs=nullptr;int mInputsSize=0;};
-struct CameraPoserSceneInfo {CameraInputHolder* inputHolder=nullptr;void* targetHolder=nullptr;};
+struct CameraTargetBase {};
+struct TargetArray {CameraTargetBase* value=nullptr;bool isEmpty()const{return !value;} CameraTargetBase* front()const{return value;}};
+struct CameraTargetHolder {int mViewTargetSize=0;CameraTargetBase** mViewTargetArray=nullptr;void* mViewTargetInfo=nullptr;TargetArray mTargetArray;};
+struct CameraPoserSceneInfo {CameraInputHolder* inputHolder=nullptr;CameraTargetHolder* targetHolder=nullptr;};
 struct CameraViewInfo {int index=0;bool isValid=false;};
 struct CameraPoserFlag {bool isInvalidCollider=false;};
 struct CameraPoser {const char* mPoserName=nullptr;CameraPoserSceneInfo* mSceneInfo=nullptr;CameraViewInfo* mViewInfo=nullptr;CameraPoserFlag* mPoserFlag=nullptr;};
@@ -21,7 +24,7 @@ struct CameraPoseUpdater {bool mIsMainView=false;CameraTicket* mTicket=nullptr;C
 struct SceneCameraInfo {int mViewNumMax=0;CameraViewInfo** mViewArray=nullptr;};
 struct CameraDirector {int mCountCameraPoseUpdaters=0;CameraPoseUpdater** mPoseUpdaters=nullptr;SceneCameraInfo* mSceneCameraInfo=nullptr;
  CameraInputHolder* mInputHolder=nullptr;void* mPoserFactory=nullptr;CameraPoserSceneInfo* mPoserSceneInfo=nullptr;
- void* mCameraResourceHolder=nullptr;void* mTargetHolder=nullptr;};
+ void* mCameraResourceHolder=nullptr;CameraTargetHolder* mTargetHolder=nullptr;};
 }
 '''
 program = r'''
@@ -34,10 +37,11 @@ int main(){
  for(int i=0;i<13;i++){pstart[i].mRequests=buffers[i];pend[i].mRequests=buffers[13+i];start[i].mRequests=buffers[26+i];end[i].mRequests=buffers[39+i];}
  CameraSwitcher ps{{pstart,pend}},os{{start,end}};
  CameraViewInfo pv{0,true},ov{1,false};CameraViewInfo* views[]{&pv,&ov};SceneCameraInfo scene{2,views};
- void* slots[2]{};CameraInputHolder inputs{slots,2};int resource=0,id=0,target=0;
- CameraPoserSceneInfo sceneInfo{&inputs,&target};CameraPoserFlag flag;CameraPoser poser{"制限付きフォロー",&sceneInfo,&pv,&flag};CameraTicket ticket{&poser,&id,1};
+ void* slots[2]{};CameraInputHolder inputs{slots,2};int resource=0,id=0;CameraTargetBase target,otherTarget;
+ CameraTargetBase* targetViews[2]{};CameraTargetHolder targetHolder{2,targetViews,&resource,{&target}};
+ CameraPoserSceneInfo sceneInfo{&inputs,&targetHolder};CameraPoserFlag flag;CameraPoser poser{"制限付きフォロー",&sceneInfo,&pv,&flag};CameraTicket ticket{&poser,&id,1};
  CameraPoseUpdater primary{true,&ticket,&pv,&ps},observer{false,nullptr,&ov,&os};CameraPoseUpdater* updaters[]{&primary,&observer};
- CameraDirector director{2,updaters,&scene,&inputs,&resource,&sceneInfo,&resource,&target};
+ CameraDirector director{2,updaters,&scene,&inputs,&resource,&sceneInfo,&resource,&targetHolder};
  auto check=[&](){return checkObserverCameraPreflight(&director,true);};
  assert(checkObserverCameraPreflight(&director,false)==Result::UnsupportedBuild);
  assert(checkObserverCameraPreflight(nullptr,true)==Result::DirectorUnavailable);
@@ -57,6 +61,9 @@ int main(){
  flag.isInvalidCollider=true;assert(check()==Result::CollisionUnavailable);flag.isInvalidCollider=false;
  ticket.mPriority=13;assert(check()==Result::InvalidPriority);ticket.mPriority=-1;assert(check()==Result::InvalidPriority);ticket.mPriority=1;
  sceneInfo.inputHolder=nullptr;assert(check()==Result::MissingResources);sceneInfo.inputHolder=&inputs;
+ targetHolder.mViewTargetSize=1;assert(check()==Result::TargetUnavailable);targetHolder.mViewTargetSize=2;
+ targetViews[1]=&otherTarget;assert(check()==Result::TargetMismatch);targetViews[1]=nullptr;
+ targetHolder.mTargetArray.value=nullptr;assert(check()==Result::TargetUnavailable);targetHolder.mTargetArray.value=&target;
  start[6].mRequests=nullptr;assert(check()==Result::RequestQueueUnavailable);start[6].mRequests=buffers[32];
  start[3].mRequests=pstart[8].mRequests;assert(check()==Result::SharedSwitcher);start[3].mRequests=buffers[29];
  end[3].mRequests=start[8].mRequests;assert(check()==Result::SharedSwitcher);end[3].mRequests=buffers[42];
@@ -72,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-camera-preflight-") as director
     camera_dir.mkdir(parents=True)
     (camera_dir / "stub.h").write_text(stub)
     names = ("CameraDirector", "CameraInputHolder", "CameraPoseUpdater", "CameraPoser", "CameraPoserFlag", "CameraPoserSceneInfo",
-             "CameraSwitchRequestInfo", "CameraSwitcher", "CameraTicket", "CameraViewInfo", "SceneCameraInfo")
+             "CameraSwitchRequestInfo", "CameraSwitcher", "CameraTargetHolder", "CameraTicket", "CameraViewInfo", "SceneCameraInfo")
     for name in names:
         (camera_dir / f"{name}.h").write_text('#include "stub.h"\n')
     cpp, executable = directory / "test.cpp", directory / "test"

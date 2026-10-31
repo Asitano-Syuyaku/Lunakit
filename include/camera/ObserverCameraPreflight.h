@@ -8,6 +8,7 @@
 #include "al/Library/Camera/CameraPoserSceneInfo.h"
 #include "al/Library/Camera/CameraSwitchRequestInfo.h"
 #include "al/Library/Camera/CameraSwitcher.h"
+#include "al/Library/Camera/CameraTargetHolder.h"
 #include "al/Library/Camera/CameraTicket.h"
 #include "al/Library/Camera/CameraViewInfo.h"
 #include "al/Library/Camera/SceneCameraInfo.h"
@@ -32,6 +33,8 @@ enum class ObserverCameraPreflight {
     CollisionUnavailable,
     InvalidPriority,
     MissingResources,
+    TargetUnavailable,
+    TargetMismatch,
     RequestQueueUnavailable,
     RequestQueueInUse,
 };
@@ -85,6 +88,17 @@ inline ObserverCameraPreflight checkObserverCameraPreflight(const al::CameraDire
         poser->mSceneInfo != director->mPoserSceneInfo || poser->mViewInfo != primary->mViewInfo ||
         director->mPoserSceneInfo->inputHolder != inputs || director->mPoserSceneInfo->targetHolder != director->mTargetHolder)
         return ObserverCameraPreflight::MissingResources;
+
+    const auto* targets = director->mTargetHolder;
+    if (targets->mViewTargetSize < 2 || !targets->mViewTargetArray || !targets->mViewTargetInfo)
+        return ObserverCameraPreflight::TargetUnavailable;
+    const auto* fallbackTarget = targets->mTargetArray.isEmpty() ? nullptr : targets->mTargetArray.front();
+    const auto* primaryTarget = targets->mViewTargetArray[0] ? targets->mViewTargetArray[0] : fallbackTarget;
+    const auto* observerTarget = targets->mViewTargetArray[1] ? targets->mViewTargetArray[1] : fallbackTarget;
+    if (!primaryTarget || !observerTarget)
+        return ObserverCameraPreflight::TargetUnavailable;
+    if (primaryTarget != observerTarget)
+        return ObserverCameraPreflight::TargetMismatch;
 
     // In 1.0.0 each priority has a four-entry request buffer, and addRequest
     // writes without a bounds check. Reject any pending start or end requests.

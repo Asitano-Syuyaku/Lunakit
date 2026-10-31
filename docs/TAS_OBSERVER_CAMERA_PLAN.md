@@ -81,7 +81,7 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - 代替案として、view 1 をゲーム全体に有効化せず、別 poser を独立したビュー情報で明示的に更新する方法も調査する。`CameraPoser::movement` は角度制御・衝突・補間などの状態を更新するため、poser本体だけでなく関連する内部オブジェクトも独立している必要がある。`CameraViewInfo`・入力ホルダー・ターゲットや共有サービスの参照方法と副作用は未確認。
 - `CameraSwitchRequestInfo` のコンストラクタ（`0x83a570`）は優先度ごとに4件の要求領域を確保するが、`addRequest`（`0x83a5cc`）は範囲を確認せず書き込む。未使用ビュー・独立したキュー・空き状況を検証せずに要求してはならない。
 
-`include/camera/ObserverCameraPreflight.h` は、1.0.0・未使用のview 1・未使用の入力・独立した空の要求キュー・衝突が有効な「制限付きフォロー」等を読み取りで検査する部品。`tests/test_observer_camera_preflight.py` は占有・異常時に拒否することを検証する。まだゲームには接続されておらず、成功してもカメラの作成や更新の安全性までは証明しない。
+`include/camera/ObserverCameraPreflight.h` は、1.0.0・未使用のview 1・未使用の入力・独立した空の要求キュー・衝突が有効な「制限付きフォロー」等を読み取りで検査する部品。view 0とview 1の追従対象が解決でき、同じ対象を指していることも確認する。`tests/test_observer_camera_preflight.py` は占有・異常時に拒否することを検証する。まだゲームには接続されておらず、成功してもカメラの作成や更新の安全性までは証明しない。
 
 ### 実装途中の部品
 
