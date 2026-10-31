@@ -97,7 +97,7 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 
 `include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。特に、同じ更新区間にゲーム本体が入力を読む場合や別スレッドが関数を呼ぶ場合は、区間だけで判別してはならない。
 
-TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。表示するのは現在の状態のみで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。実ゲーム上の構造体の解釈や表示内容は未検証。
+TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別と、観賞用カメラの事前検査結果を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。`Write camera check to log` で事前検査結果をデバッグログに出せる。表示と記録は現在の状態を読み取るだけで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。事前検査結果の実ゲーム上での正しさは未検証。
 
 2026-11-01、ユーザーのエミュレーターで通常ステージを診断した結果：ビュー2枠、入力2枠。view 0 は「制限付きフォロー」、有効、チケット優先度1、switcherあり、collision disabled flag は no、入力は default。view 1 はチケットなし・無効・switcherあり・入力は default。これは1つの観測時点の結果であり、他のステージやデモ中も同じとは限らない。view 1 の枠を使用できる可能性はあるが、既存のチケットや poser を共有せずに作成・切り替え・更新できることは未検証。
 

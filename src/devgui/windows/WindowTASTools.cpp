@@ -2,6 +2,7 @@
 
 #include "hk/hook/InstrUtil.h"
 #include "hk/hook/Trampoline.h"
+#include "hk/ro/RoUtil.h"
 
 #include "al/Library/Math/MathUtil.h"
 #include "al/Library/Camera/CameraDirector.h"
@@ -17,6 +18,7 @@
 
 #include <cstdint>
 
+#include "camera/ObserverCameraPreflight.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -27,6 +29,29 @@
 #include "smo-tas/STAS.h"
 
 WindowTASTools::WindowTASTools(DevGuiManager* parent, const char* winName, bool isActiveByDefault) : WindowBase(parent, winName, isActiveByDefault) {}
+
+static const char* observerPreflightText(ObserverCameraPreflight status) {
+    switch (status) {
+    case ObserverCameraPreflight::Ready: return "ready for further investigation";
+    case ObserverCameraPreflight::UnsupportedBuild: return "unsupported game version";
+    case ObserverCameraPreflight::DirectorUnavailable: return "camera director unavailable";
+    case ObserverCameraPreflight::ViewUnavailable: return "camera view unavailable";
+    case ObserverCameraPreflight::ViewInUse: return "second camera view in use";
+    case ObserverCameraPreflight::SharedSwitcher: return "camera switch data is shared";
+    case ObserverCameraPreflight::InputUnavailable: return "camera input unavailable";
+    case ObserverCameraPreflight::InputInUse: return "second camera input in use";
+    case ObserverCameraPreflight::CameraUnavailable: return "main camera unavailable";
+    case ObserverCameraPreflight::UnsupportedCamera: return "current camera type unsupported";
+    case ObserverCameraPreflight::CollisionUnavailable: return "camera collision unavailable";
+    case ObserverCameraPreflight::InvalidPriority: return "invalid camera priority";
+    case ObserverCameraPreflight::MissingResources: return "camera resources unavailable";
+    case ObserverCameraPreflight::TargetUnavailable: return "camera target unavailable";
+    case ObserverCameraPreflight::TargetMismatch: return "camera views have different targets";
+    case ObserverCameraPreflight::RequestQueueUnavailable: return "camera request queue unavailable";
+    case ObserverCameraPreflight::RequestQueueInUse: return "camera request queue in use";
+    }
+    return "unknown";
+}
 
 // Read-only research information. Never call camera updates or keep these
 // pointers after the UI frame; the scene owns the entire camera graph.
@@ -100,7 +125,14 @@ bool WindowTASTools::tryUpdateWinDisplay() {
     if (ImGui::CollapsingHeader("Observer camera diagnostics (read-only)")) {
         const auto* scene = tryGetScene();
         const auto* kit = scene ? scene->getLiveActorKit() : nullptr;
-        drawCameraDiagnostics(kit ? kit->getCameraDirector() : nullptr);
+        const auto* director = kit ? kit->getCameraDirector() : nullptr;
+        drawCameraDiagnostics(director);
+        const auto* mainModule = hk::ro::getMainModule();
+        const auto readiness = checkObserverCameraPreflight(director, mainModule && mainModule->isVersion("100"));
+        const char* readinessText = observerPreflightText(readiness);
+        ImGui::Text("Observer check: %s", readinessText);
+        if (ImGui::Button("Write camera check to log"))
+            Logger::log("Observer camera check: %s\n", readinessText);
     }
     return true;
 }
