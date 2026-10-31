@@ -70,9 +70,9 @@ FollowLimit側の`0xCA638–0xCA654`では`sp+0xE0`をx0に渡す。経路は`ge
 | `w2` | `0xC9A24` `isSnapShotMode(0x835E0C)` →`w23` →`0xC9B2C` | snapshot boolをコピー |
 | `s0` | `0xC9A28–0xC9A8C`でposer+`0x1E0`、Nerveに応じて15度、または`AngleCtrl::getDefaultAngleDegree`; `0xC9B0C`でv8 | mode/nerve依存角度、単一固定値ではない |
 | `x3` | `0xC9AE8`: poser+`0x200` → `0xC9B38` | clone側のVec3領域 |
-| `x4` | `0xC9B3C`: x24 | x24の起源は今回未監査 |
-| `x5` | `0xC9B08`: stack+`0x38`（前段`0xC9A34`で旧x27を保存） | 旧x27が指すVec3; 起源は未監査 |
-| `x6` | `0xC9A94`: poser+`0x238` → `0xC9B40` | clone側Vec3領域 |
+| `x4` | `0xC96E0`で`x24=poser+0x48`、`0xC9B3C`でx4に渡す | poser内部のVec3領域。`0xC96CC–0xC96D4`で各座標を書き込んでから参照 |
+| `x5` | `0xC8E5C`で`x27=poser+0x22C`、`0xC8E74`で`calcTargetTrans(out=x27,poser)`、`0xC9A34`でx27をstack+`0x38`に保持→`0xC9B08`でx5に読む | 純正`calcTargetTrans`が算出した現在のターゲット位置 |
+| `x6` | `0xC8E68–0xC8E70`でposer+`0x22C`の旧Vec3をposer+`0x238`にコピー、その後`0xC9A94`で`x25=poser+0x238` → `0xC9B40` | 旧ターゲット位置の値を保持したclone内部Vec3領域 |
 | `x7` | `0xC9A0C–0xC9A18`で`0xCA6F0`へ出力Vec2を渡す。`0xC9B34`で`x29-0xC8` | `0xCA70C`の`calcCameraRotateStick(0x837130)`に由来。`0xCA714–0xCA71C`でx成分反転 |
 | `stack[0x00]` | `0xC9A98` `getStickSensitivityLevel(0x83733C)` → `w26` | 感度レベルint |
 | `s1` | `0xC9AA4` `getStickSensitivityScale(0x83734C)` → v9 | 感度スケールfloat |
@@ -82,6 +82,27 @@ FollowLimit側の`0xCA638–0xCA654`では`sp+0xE0`をx0に渡す。経路は`ge
 | `stack[0x20]` | `0xC9AE4` `isExistCollisionUnderTarget` trueなら`getUnderTargetCollisionNormal(0x83526C)`、falseならGOT由来の定数ベクトル（`0xC9B00–0xC9B04`） | Vec3f #5、ポインタはコピー元のみ |
 
 **重要**：`calcCameraRotateStick`は[CameraPoserFunction.cpp L1134–1141](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraPoserFunction.cpp#L1134-L1141)にあるper-view入力系。`0xCA6F0`の後半はsnapshot mode時のスティック補正も含むので、独立物理入力を直結した8バイトをそのまま使用するとは限らない。[B/D]
+
+### 4.1 後続の静的追跡でVec3 #2/#3の起源も確定 [B]
+
+初回のABI資料では`x24`と旧`x27`の起源を保留していたが、`FollowLimit::movement`全体（`0xC8E08–0xC9B54`）で保存レジスタを遡った結果、以下を確定。
+
+- `0xC8E5C`: `add x27,x19,#0x22c`。`0xC8E60`でこれをout引数にし、`0xC8E74`で`alCameraPoserFunction::calcTargetTrans(0x834990)`を呼ぶ。**ターゲット位置はこの場所に更新**される。
+- `0xC8E68–0xC8E70`: 現在の`poser+0x22c`の旧値から8バイトを`poser+0x238`へコピーし、さらに`+0x234`を`+0x240`へコピーする。新たな`calcTargetTrans`より前なので、`+0x238`は1フレーム前相当の保持値となる（フレーム境界については[I]）。
+- `0xC96CC–0xC96D4`: 計算した3つのfloatを`poser+0x48/0x4c/0x50`へ書く。`0xC96E0`で`x24 = poser+0x48`とし、後に`0xC9B3C`でctorのVec3 #2へ渡す。値は関数内計算値であり外部の参照ポインタをそのまま格納したものではない。
+- `0xC9A34`: `x27`をスタック`+0x38`へ退避。`0xC9AB4`で`w27`を別のboolに再利用していても、ctorに渡す`x5`は`0xC9B08`の退避ポインタなので**targetのVec3のまま**。
+- `0xC9A94`と`0xC9B40`: `x25=poser+0x238`をVec3 #4として渡す。
+
+この追跡により5つのVec3の**直接ポインタ参照先**は次のように確定：#1`poser+0x200`、#2`poser+0x48`、#3`poser+0x22C`、#4`poser+0x238`、#5`getUnderTargetCollisionNormal`またはGOT由来の定数。ただし各値の幾何学的意味やgetterの共有副作用まですべて確定したわけではない。
+
+再検証追加コマンド：
+
+~~~bash
+llvm-objdump -d --start-address=0xc8e50 --stop-address=0xc8e84 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0xc96c0 --stop-address=0xc96f0 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0xc9a18 --stop-address=0xc9b54 /tmp/observer-nso-audit/text.o
+~~~
+
 
 ## 5. AngleCtrl::updateへの渡し方とコピー [B]
 
@@ -153,7 +174,7 @@ print("PASS: six function/callsite prefixes + three BL targets")
 
 ## 7. 次の静的解析ターゲット
 
-1. P0: `x24`と旧`x27`（`[sp+0x38]`）のVec3がどのターゲット/重力/進行方向から生成されるか追う。レジスタが同じ名前だから同じ意味であると解釈しない。
+1. **確定済**: `x24=poser+0x48`、旧`x27=poser+0x22C`（`calcTargetTrans`の出力）、`x25=poser+0x238`（旧ターゲット）を確認。ただし幾何学的意味、各値の寿命・共有への逆参照は継続監査。
 2. P0: `CameraAngleVerticalCtrl`の各exe*（user/water/flyer）を追い、値コピー後の外部への`str`とvirtual helperを列挙。**入力が分かれてもTAS非干渉とは限らない。**
 3. P0: 専用`CameraPoserSceneInfo`が`CameraInputHolder`、`CameraTargetHolder`、`CameraRequestParamHolder`、`CameraTargetCollideInfoHolder`をどこまで分離すべきか、値・寿命・キャッシュの観点で追う。
 4. P1: スナップショット/レール/水中/特殊ステージのbranchで、UpdateInfoのmodeとchaseがどう変わるか追う。
