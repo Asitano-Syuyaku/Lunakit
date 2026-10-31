@@ -133,6 +133,7 @@ TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュ
 2. [Codex用の出典・命令アドレス台帳](TAS_OBSERVER_CAMERA_PROVENANCE.md)：OdysseyDecomp/LunaKitの**コミット固定・行番号付き**出典22箇所と、NSO命令の証跡22件。
 3. [`main-100`再検証手順](TAS_OBSERVER_CAMERA_REPRODUCE.md)：NSO SHA-256／build ID／3セグメントSHA-256／動的シンボル表／直接BLの取り出し、LLVM逆アセンブルの**実行済みコマンド**。
 4. [共有状態・衝突副作用監査](TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md)：FollowLimitの派生メンバー確保、init/start/movement/calcの呼び出し順、CollisionDirectorへの書き込み、カリング・描画分離のリスク。
+5. [view切替器／request queue監査](TAS_OBSERVER_CAMERA_SWITCHER_AUDIT.md)：viewごとの13優先度×start/end要求、容量と書き込みガード、共有poserを別viewで使う危険。
 
 **主要新情報**：`FollowLimit +0x190`の派生Colliderと`CameraPoser +0xD0`の基底Colliderは別物。`CameraArrowCollider::update`下流の`CollisionDirector::validateCollisionPartsPtrArray`はシーン管理ポインタに実際に書き込む。カメラ専用の独立cloneでも共有CollisionDirectorの副作用は未解決。`FollowLimit::movement`は基底movementへ進み、基底がvirtual`update()`を呼ぶ。安易な追加updateは二重実行の危険がある。
 
