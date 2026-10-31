@@ -78,8 +78,10 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraDirector::createCamera`（`0x831860`）は引数の登録フラグが false のとき共有 `CameraTicketHolder` への登録を飛ばす一方、poserの初期化と対象IDに基づくパラメータ読み込みを行う。別 ticket の候補だが、配置初期化・所有権・リソースの生存期間は未確認。
 - `CameraDirector::setViewCameraInput`（`0x831f74`）は指定スロットへ入力ポインタを直接書く。範囲チェックも以前のポインタの保存も行わないため、呼び出し側で入力枠と寿命を保証し、終了・シーン遷移時に元に戻す必要がある。
 - `CameraDirector::update`（`0x831994`）はビューごとに姿勢更新を行う。一方、対象や衝突など共通データはビュー更新の前に処理する。view 1 を有効化したときに描画・クリッピング・ゲームロジックへ副作用がないか、実機での検証が必要。
+- [ClippingJudge.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Clipping/ClippingJudge.cpp) では、有効なすべてのビューをオブジェクトのクリッピング判定に使用し、[ClippingActorInfo.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Clipping/ClippingActorInfo.cpp) はその判定に基づきアクターのクリップ状態を切り替える。観賞用の view 1 を `isValid` のままゲーム全体へ公開すると、オブジェクトのクリップ状態を変えることがあり、TASの隔離条件を満たすとは言えない。一方で描画時だけ視点を変えると、本来のカメラでクリップされた物体は観賞用視点で欠ける可能性がある。
 - 代替案として、view 1 をゲーム全体に有効化せず、別 poser を独立したビュー情報で明示的に更新する方法も調査する。`CameraPoser::movement` は角度制御・衝突・補間などの状態を更新するため、poser本体だけでなく関連する内部オブジェクトも独立している必要がある。`CameraViewInfo`・入力ホルダー・ターゲットや共有サービスの参照方法と副作用は未確認。
 - `CameraSwitchRequestInfo` のコンストラクタ（`0x83a570`）は優先度ごとに4件の要求領域を確保するが、`addRequest`（`0x83a5cc`）は範囲を確認せず書き込む。未使用ビュー・独立したキュー・空き状況を検証せずに要求してはならない。
+- `CameraPoserFollowLimit::init`（`0x0c7640`）は独自の補間・角度制御・衝突関係のオブジェクトを確保し、`CameraArrowCollider` をシーンの `CollisionDirector` から生成する。poserを正規の初期化経路で新規生成すれば、衝突用オブジェクトを共有せず同じ地形を参照できる可能性がある。衝突クエリやその他の共有オブジェクトに副作用がないことは未検証。
 
 `include/camera/ObserverCameraPreflight.h` は、1.0.0・未使用のview 1・未使用の入力・独立した空の要求キュー・衝突が有効な「制限付きフォロー」等を読み取りで検査する部品。view 0とview 1の追従対象が解決でき、同じ対象を指していることも確認する。`tests/test_observer_camera_preflight.py` は占有・異常時に拒否することを検証する。まだゲームには接続されておらず、成功してもカメラの作成や更新の安全性までは証明しない。
 
