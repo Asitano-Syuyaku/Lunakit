@@ -80,10 +80,15 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraDirector::update`（`0x831994`）はビューごとに姿勢更新を行う。一方、対象や衝突など共通データはビュー更新の前に処理する。view 1 を有効化したときに描画・クリッピング・ゲームロジックへ副作用がないか、実機での検証が必要。
 - [ClippingJudge.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Clipping/ClippingJudge.cpp) では、有効なすべてのビューをオブジェクトのクリッピング判定に使用し、[ClippingActorInfo.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Clipping/ClippingActorInfo.cpp) はその判定に基づきアクターのクリップ状態を切り替える。観賞用の view 1 を `isValid` のままゲーム全体へ公開すると、オブジェクトのクリップ状態を変えることがあり、TASの隔離条件を満たすとは言えない。一方で描画時だけ視点を変えると、本来のカメラでクリップされた物体は観賞用視点で欠ける可能性がある。
 - 代替案として、view 1 をゲーム全体に有効化せず、別 poser を独立したビュー情報で明示的に更新する方法も調査する。`CameraPoser::movement` は角度制御・衝突・補間などの状態を更新するため、poser本体だけでなく関連する内部オブジェクトも独立している必要がある。`CameraViewInfo`・入力ホルダー・ターゲットや共有サービスの参照方法と副作用は未確認。
+- 別案として、`CameraPoseUpdater::mViewInfo` を既存情報からコピーした専用 `CameraViewInfo` に切り替え、`SceneCameraInfo` が持つ本来のview 1情報は無効のまま保つ方式を検討する。`CameraViewInfo` は姿勢・投影などを参照するため、コピーしてもその参照先は共有される。ビュー1の姿勢を他のコードが `isValid` を見ずに参照する可能性、poserがコピーを保持した状態での解放、同時処理・シーン破棄時の復元を解決するまでは使わない。
 - `CameraSwitchRequestInfo` のコンストラクタ（`0x83a570`）は優先度ごとに4件の要求領域を確保するが、`addRequest`（`0x83a5cc`）は範囲を確認せず書き込む。未使用ビュー・独立したキュー・空き状況を検証せずに要求してはならない。
 - `CameraPoserFollowLimit::init`（`0x0c7640`）は独自の補間・角度制御・衝突関係のオブジェクトを確保し、`CameraArrowCollider` をシーンの `CollisionDirector` から生成する。poserを正規の初期化経路で新規生成すれば、衝突用オブジェクトを共有せず同じ地形を参照できる可能性がある。衝突クエリやその他の共有オブジェクトに副作用がないことは未検証。
 
 `include/camera/ObserverCameraPreflight.h` は、1.0.0・未使用のview 1・未使用の入力・独立した空の要求キュー・衝突が有効な「制限付きフォロー」等を読み取りで検査する部品。view 0とview 1の追従対象が解決でき、同じ対象を指していることも確認する。`tests/test_observer_camera_preflight.py` は占有・異常時に拒否することを検証する。まだゲームには接続されておらず、成功してもカメラの作成や更新の安全性までは証明しない。
+
+ユーザーのYuzuで更新版の事前検査を実行し、`ready for further investigation` と記録された。これは上記の読み取り条件に一致したという観測であり、二重カメラの動作やTAS結果への影響を検証したものではない。
+
+`include/camera/ScopedObserverViewInfo.h` は、1回の同期的な更新中だけupdaterの参照先を別の `CameraViewInfo` に差し替え、シーンに登録されたview 1情報の `isValid` を変更しないための未接続部品。コピーした情報は姿勢・投影などを共有する。`tests/test_observer_view_info.py` は登録ビューの有効状態を変えずに更新・復元できることを模擬環境で検証し、ターゲット向けコンパイルではコピーと差し替えが新しいゲームシンボルを要求しないことを確認する。実用化には、poserがコピーを保持している間の寿命、シーン遷移時の復元、ゲームによる共有参照の副作用の検証が必要。
 
 ### 実装途中の部品
 

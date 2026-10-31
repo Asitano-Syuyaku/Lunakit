@@ -59,4 +59,15 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "strcmp"]
     if unexpected:
         raise SystemExit("unexpected preflight dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ScopedObserverViewInfo.h"\n#include <new>\n'
+                      'al::CameraViewInfo* copy(void* p,const al::CameraViewInfo& v) '
+                      '{ return new (p) al::CameraViewInfo(v); }\n'
+                      'void check(al::CameraPoseUpdater& u,const al::SceneCameraInfo& s,al::CameraViewInfo& v) '
+                      '{ ScopedObserverViewInfo x(u,s,v); asm volatile("" ::: "memory"); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected private view dependency: " + symbols.strip())
 print("PASS: target observer helpers avoid the checked game symbol imports")
