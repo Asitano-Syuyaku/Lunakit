@@ -62,6 +62,7 @@ private:
     PlayerActorHakoniwa* mPlayer = nullptr;
     sead::FixedSafeString<256> mReplayPath;
     u32 mFrameLength = 0;
+    u32 mFrameCapacity = 0;
     u8* mWorkBuf = nullptr;
     sead::RamStreamSrc* mRamStream = nullptr;
     DevGuiWriteStream* mWriteStream = nullptr;

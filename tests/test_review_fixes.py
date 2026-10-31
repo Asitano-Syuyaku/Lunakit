@@ -82,7 +82,7 @@ struct Vec {};
 namespace sead {struct ScopedCurrentHeapSetter {ScopedCurrentHeapSetter(void*){}};struct SafeString {const char* cstr(){return "idle";}};template<int N>struct FormatFixedSafeString:SafeString {FormatFixedSafeString(const char*,const char*){}};}
 struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager g;return &g;}void* getHeap(){return nullptr;}};
 struct Logger {static void log(const char*,...){}};
-struct Script {u32 getFrames(){return 3;}};
+struct Script {u32 frames=3;u32 getFrames(){return frames;}};
 struct STAS {Script script;bool running=true;u32 frame=0;static STAS* instance(){static STAS t;return &t;}bool hasScript(){return true;}bool isRunning(){return running;}const char* getScriptName(){return "test";}Script* getScript(){return &script;}u32 getCurFrame(){return frame;}u32 getFrameCount(){return script.getFrames();}};
 namespace PlayerAnims {int FindEnum(const char*){return 1;}}
 struct Animator {sead::SafeString mCurAnim;float getBlendWeight(int){return 0;}};
@@ -92,11 +92,12 @@ bool hasPlayer=true;Player* tryGetPlayerActorHakoniwa(void*){return hasPlayer?&p
 namespace rs {bool isPlayer2D(Player*){return false;}}
 struct ReplayFrame {int playerAnim=0,capAnim=0;float blendWeights[6];Vec pTrans,pRotation,cTrans,cRotation,cJoint;float cSkew;bool isCapVisible,is2D,isHack;};
 struct {int Record=1,RecordEnd=2;}NrvGhostManager;
-namespace al {void setNerve(void*,int*){}int getNerveStep(void*){return 0;}const char* getActionName(Cap*){return "idle";}template<class T>Vec getTrans(T*){return {};}template<class T>Vec getQuat(T*){return {};}}
+int* currentNerve=nullptr;
+namespace al {void setNerve(void*,int* nerve){currentNerve=nerve;}int getNerveStep(void*){return 0;}const char* getActionName(Cap*){return "idle";}template<class T>Vec getTrans(T*){return {};}template<class T>Vec getQuat(T*){return {};}}
 namespace hk {using Result=size_t;}
 namespace FsHelper {size_t writeFileToPath(void*,size_t size,const char*){return size;}}
 #define REPLAY_SAVEPATH "test"
-struct GhostManager {ReplayFrame* mFrames=nullptr;u32 mFrameLength=0;Player* mPlayer=nullptr;void* mScene=nullptr;sead::SafeString mReplayPath;
+struct GhostManager {ReplayFrame* mFrames=nullptr;u32 mFrameLength=0,mFrameCapacity=0;Player* mPlayer=nullptr;void* mScene=nullptr;sead::SafeString mReplayPath;
  bool tryStartRecord();void exeRecord();void recordEnd();hk::Result write();};
 ''' + ''.join(method(ghost, signature) for signature in ['bool GhostManager::tryStartRecord()', 'void GhostManager::exeRecord()', 'void GhostManager::recordEnd()', 'hk::Result GhostManager::write()']) + r'''
 int main(){GhostManager g;g.mFrameLength=77;assert(g.tryStartRecord());assert(g.mFrameLength==0);
@@ -104,7 +105,12 @@ int main(){GhostManager g;g.mFrameLength=77;assert(g.tryStartRecord());assert(g.
  STAS::instance()->running=false;g.exeRecord();assert(g.mFrameLength==0);STAS::instance()->running=true;
  for(int i=0;i<3;++i)g.exeRecord();assert(g.mFrameLength==3);assert(g.write()==3*sizeof(ReplayFrame));
  g.exeRecord();assert(g.mFrameLength==3);assert(g.tryStartRecord());assert(g.mFrameLength==0);
- g.exeRecord();assert(g.write()==sizeof(ReplayFrame));g.recordEnd();assert(!g.mFrames && g.mFrameLength==0);}
+ g.exeRecord();assert(g.write()==sizeof(ReplayFrame));g.recordEnd();assert(!g.mFrames && g.mFrameLength==0 && g.mFrameCapacity==0);
+ auto* tas=STAS::instance();tas->script.frames=3;assert(g.tryStartRecord());
+ for(int i=0;i<3;++i)g.exeRecord();assert(g.mFrameLength==3 && g.mFrameCapacity==3);
+ tas->script.frames=20;currentNerve=nullptr;g.exeRecord();
+ assert(currentNerve==&NrvGhostManager.RecordEnd && g.mFrameLength==3);
+ g.recordEnd();assert(!g.mFrames && g.mFrameCapacity==0);}
 ''')
 
 # Follow the compiled instructions, including SP updates and a clobbering call.

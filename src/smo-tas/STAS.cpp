@@ -136,6 +136,9 @@ hk::Result STAS::tryStartScript() {
 
 hk::Result STAS::tryLoadScript() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
+    // Finalize a recording before its script is replaced, even if loading fails.
+    if (auto* ghosts = GhostManager::instance(); ghosts && ghosts->isRecording())
+        ghosts->setNerveRecordEnd();
     endScript();
     updateDir();
     bool isEntryExist = false;
@@ -398,7 +401,7 @@ void STAS::applyCommand(const Command* cmd) {
         buttons = convertButtonsSTASToSead(buttons);
 
         controller->mPadTrig = buttons & ~mPrevButtons[c.player];
-        controller->mPadRelease = buttons & mPrevButtons[c.player];
+        controller->mPadRelease = mPrevButtons[c.player] & ~buttons;
         controller->mPadHold = buttons;
         mPrevButtons[c.player] = buttons;
 

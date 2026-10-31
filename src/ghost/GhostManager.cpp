@@ -80,7 +80,8 @@ bool GhostManager::tryStartRecord() {
     // mFrameLength = script->mFrames[script->mFrameCount - 1].mStep;
 
     delete[] mFrames;
-    mFrames = new ReplayFrame[tas->getScript()->getFrames()];
+    mFrameCapacity = tas->getScript()->getFrames();
+    mFrames = new ReplayFrame[mFrameCapacity];
     mFrameLength = 0;
     //    static const uint workBufSize = sizeof(ReplayFrame)* mFrameLength;
     //    mWorkBuf = new u8[workBufSize];
@@ -102,6 +103,7 @@ void GhostManager::recordEnd() {
     mPlayer = nullptr;
     delete[] mFrames;
     mFrames = nullptr;
+    mFrameCapacity = 0;
     //    delete[] mWorkBuf;
     //    delete mRamStream;
     //    delete mWriteStream;
@@ -164,7 +166,7 @@ void GhostManager::exeRecord() {
         return;
     Logger::log("    Player exists!\n");
     const u32 step = mFrameLength;
-    if (step >= tas->getFrameCount() || tas->getCurFrame() >= tas->getFrameCount()) {
+    if (!mFrames || step >= mFrameCapacity || step >= tas->getFrameCount() || tas->getCurFrame() >= tas->getFrameCount()) {
         al::setNerve(this, &NrvGhostManager.RecordEnd);
         return;
     }
