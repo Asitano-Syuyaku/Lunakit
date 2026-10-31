@@ -84,6 +84,41 @@ Scene::movement:
 
 したがって「既存model drawerのリストをもう一度描画する」「追加registerActorModelする」は、それだけで**主TASの描画・更新リストが不変**という保証にはならない。[I] 一方、これらは描画データの構成に関わる関数であり、すべてがgameplayのmovementを直接変更すると主張するわけではない。
 
+## 4.1 ModelDrawerBaseは共有ModelDrawBufferCounterの現在値を直接読む [B/D]
+
+さらに`ModelDrawerBase::setDrawInfo` (`0x9420C4`、size`0xC`) の引数登録を追跡：
+
+~~~asm
+9420c4: stp x2,x3,[x0,#0x20] ; x2=GraphicsSystemInfo*、x3=ModelDrawBufferCounter*
+9420c8: stp x1,x4,[x0,#0x10] ; x1=DrawContext*、x4=ModelKeeper*
+~~~
+
+`ModelDrawerBase::getDrawBufferIndex` (`0x942508`、size`0xC`):
+
+~~~asm
+942508: ldr x8,[x0,#0x28] ; drawerに保存したModelDrawBufferCounter*
+94250c: ldr w0,[x8,#0x4]  ; **counter->currentDrawBuffer**
+942510: ret
+~~~
+
+[ActorExecuteFunction.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Project/LiveActor/ActorExecuteFunction.cpp)の`incrementDrawBufferCounter`は:
+
+~~~cpp
+counter->currentDrawBuffer =
+    (counter->currentDrawBuffer + 1) % counter->maxDrawBuffer;
+~~~
+
+これで**renderer側`ModelDrawerBase`は独立のindexを持たず、共有`ModelDrawBufferCounter`の現在値を直接読む**ことが確定。[B/D] Observer用の描画でcounterを進める方式は本来の描画bufferの順序を変更し得る。[I] 逆に「counterを触らずに再描画する」場合でも、直前のdraw-buffer workerが参照先を更新中でないこと・GPUの読取り先寿命が適正であることを別途保証する必要がある。
+
+再現:
+
+~~~bash
+llvm-objdump -d --start-address=0x9420c4 --stop-address=0x9420d0 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x942508 --stop-address=0x942514 /tmp/observer-nso-audit/text.o
+~~~
+
+`0x9420C4=0xA9020C02`、`0x9420C8=0xA9011001`、`0x942508=0xF9401408`、`0x94250C=0xB9400500`も提供.textのワードと一致。[B]
+
 ## 5. TAS非干渉への設計判断 [I]
 
 - **不採用**: observerの描画のため`ModelDrawBufferUpdater::tryUpdateAsync`を余分に呼ぶ。Event、共有thread、draw table、モデルのbuffer更新タイミングが変わる。
