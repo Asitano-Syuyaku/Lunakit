@@ -17,6 +17,8 @@
 | [TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md) | **角度更新ABI・入力の出所** | UpdateInfoの0x64バイト配置、スタック上生成、感度/スナップショット/ターゲット判定の実呼出し |
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md) | **角度制御Nerveの副作用監査** | 8個のNerveオブジェクト、7 exe*の直接書込先とBLR検査、専用Nerve contextの生成・更新 |
 | [TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md](TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md) | **FollowLimit初回角度とViewInfo依存** | 8段階の初期角度優先順位、視線ベクトルの参照先、2つのisFirstCalc、初回startのfallback分岐 |
+| [TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md) | **パラメータ転送callback監査** | 名前2段照合、24Bテーブル、旧/新poser引数、登録なしと未解明の間接calleeを分離 |
+| [TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md) | **初回衝突の新しい共有書き込み** | start→getFirstPolyOnArrow→checkStrikeArrow、Director+0x20/+0x28フィルタと+0x30ヒットバッファの変化 |
 | [TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md](TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md) | **初回CameraStartInfoの生成経路** | 初回/切替の全フィールド出所、StartParamCtrl/AreaObjへの書き込み、switcher/poser/param転送の副作用、再検証コード |
 | [TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md) | **初期化時の共有参照キャッシュ** | createCameraのsceneInfo注入順、FollowLimit ColliderのCollisionDirector*キャッシュ、Snapshot sceneInfo*キャッシュの命令証拠 |
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md) | **角度Nerve8件と副作用境界** | Nerve静的オブジェクト→vptr→thunkの実証、User/Water/Flyer/Interpの直接書き込み先、再検証手順 |
@@ -59,14 +61,16 @@
 | CameraAngleVerticalCtrlのNerve | **8静的Nerveと4主要exeの直接storeを追跡** | transitive call、start/snap処理、setNerve経由の副作用 |
 | FollowLimit初回角度 | **8条件の優先度とViewInfo初期姿勢へのfallbackを静的に確認** | observer独立LookAtCamera初期値、後続衝突・水中start |
 | sceneInfo初期化時の参照キャッシュ | **Collider+0x18にCollisionDirector*、SnapshotCtrl+0x18にSnapshotSceneInfo*を直接保持** | 更新時の共有書き込みとscene破棄時の寿命 |
+| 初回衝突の共有scratch | **CollisionDirectorの+0x20/+0x28フィルタと+0x30配下ヒット管理をstart経路が書く** | virtual keeper下流、他使用者・再入性、無条件復元ではない条件 |
 | Collider共有状態 | **BYML gateと3経路を特定** | フレーム内の他使用者・同期・復元前後 |
+| CameraParamTransfer callback | **24B table、二段名前一致、旧/新poserへの間接callback引数を確定** | 他NSOからの登録テーブル/実callbackのwrite set |
 | StartParamCtrlの共有副作用 | **選択AreaObj+0x6Dへの条件付き書き込みを確認** | エリア判定の条件と書込がTASへ波及する経路 |
 | 通常カメラへの影響ゼロ | **未証明** | TAS同一実行条件での状態比較 |
 | 描画・カリング分離 | **未完了** | draw hook順とviewport、被クリップアクターの欠落 |
 
 ## 4. 次の静的解析の優先順位
 
-**P0**：`trySwitchCamera`の[StartInfo構築とStartParamCtrl副作用](TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md)、`FollowLimit::start`の[初期垂直角度・ViewInfoへのfallback](TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md)を命令で確認。続けてstartの残りの衝突/水中/レール処理、`CameraParamTransfer`の間接callback、共有CollisionDirector再入性を追う。[Collider/Snapshot参照キャッシュ](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md)との整合も必要。
+**P0**：[開始時初回衝突の共有scratch監査](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md)で、既知の`CollisionDirector+0x08`経路に加え、**`checkStrikeArrow`が`Director+0x20/+0x28`フィルタをnull化し、`+0x30`配下のヒット件数・リンクを更新する**ことを実命令で確認。`IsInvalidSearchCollisionParts`だけでは両経路を隔離できない。[CameraParamTransfer callback監査](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md)では24B登録テーブルの旧/新poserへの間接呼び出しを確認（このmain内でsetterへのdirect B/BLなし＝他NSO・間接登録の不存在証明ではない）。次はcollision keeperのvirtual下流・他利用者と、`FollowLimit::start`の残りの水中/レール初期化、専用sceneInfo/入力の分離を追う。
 
 **P1**：`trySwitchLimitObj`の切替とAngleCtrl専有ヒープは[レール詳細監査](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md)、`CameraAngleUpdateInfo`の出所・値コピーは[ABI監査](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md)、8つのAngleCtrl Nerveと主要4関数の直接書き込みは[副作用監査](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md)を参照。残るのはAngleCtrlの全callee、sceneInfo/targetの実共有経路。続けて`CameraAngleVerticalCtrl::update`、`FollowLimit::trySwitchLimitObj`、`CameraVerticalAbsorber2DGalaxy::exe*`、水中・キャプチャ・デモ、描画前カリング。
 
