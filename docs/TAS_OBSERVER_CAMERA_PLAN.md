@@ -44,6 +44,24 @@ TASの実行中、スクリプトによるカメラ操作とゲームの進行�
 - 起動直後、機能オフ、機能の切り替え、既存 Freecam との切り替えでクラッシュや表示異常がないことを確認する。カリングやエフェクトの欠落にも注意する。
 - 自動テストとビルドに加え、実機または実行環境で検証する。ビルド成功のみでカメラの制約やTASの再現性を保証しない。
 
+### 既存リプレイによる比較
+
+同じ初期状態・TASでリプレイを記録し、機能オフの結果を別名で退避してから、機能オンの結果と比較する。リプレイは `sd:/smo/tas/replay` にスクリプト名で保存され、同じ名前の記録は上書きされるため、先にコピーが必要。
+
+```sh
+python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
+```
+
+記録済みのプレイヤーと帽子の位置・姿勢、アニメーションなどをバイト単位で比較し、差のある記録フレームの先頭5件と全件数を出す。フレーム番号は記録内の0始まりの添字。終了コードは一致 `0`、差あり `1`、ファイル不正などのエラー `2`。この形式はバージョン情報を持たないため、現行の `ReplayFrame` と異なる形式には使用できない。
+
+リプレイにはカメラ、入力、すべてのゲーム内部状態は含まれない。一致してもTASの完全な再現性の証明にはならず、別途それらの比較と実機での検証が必要。レイアウトの検証用に `tests/replay_frame_layout.cpp` がある。
+
+### 調査メモ
+
+- `CameraPoseUpdater::trySwitchCamera` は選択された `CameraTicket` の `CameraPoser` にビュー情報を設定し、`appear` を呼ぶ。`exeActive` はその poser の `movement` を呼んで姿勢を計算する。updater だけを複製して同じ ticket / poser を共有すると、同じ可変状態を更新することになる。参照：[OdysseyDecomp の CameraPoseUpdater.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoseUpdater.cpp)。
+- `CameraPoser` は入力・追従対象・衝突・エリア情報への参照に加え、補間や角度制御などの状態を持つ。単純なメモリコピーではポインタ先が共有されるため、独立動作の根拠にならない。参照：[CameraPoser.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoser.cpp) と `lib/OdysseyHeaders/al/Library/Camera/CameraPoser.h`。
+- 手元の OdysseyDecomp 関数一覧では `CameraDirector`、`CameraSwitcher`、`CameraPoserFollowLimit` の主要な生成・更新処理が未解析。既存ビューの数と初期化方法、チケットとステージ固有パラメータの独立生成、入力と切り替え要求の分離が次の調査対象。
+
 ## 未確定事項
 
 - 独立した通常カメラの生成・更新が既存のゲーム機能で可能か。
