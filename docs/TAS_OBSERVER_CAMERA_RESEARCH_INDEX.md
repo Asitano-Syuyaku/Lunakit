@@ -18,6 +18,7 @@
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md) | **角度制御Nerveの副作用監査** | 8個のNerveオブジェクト、7 exe*の直接書込先とBLR検査、専用Nerve contextの生成・更新 |
 | [TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md](TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md) | **FollowLimit初回角度とViewInfo依存** | 8段階の初期角度優先順位、視線ベクトルの参照先、2つのisFirstCalc、初回startのfallback分岐 |
 | [TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md) | **パラメータ転送callback監査** | 名前2段照合、24Bテーブル、旧/新poser引数、登録なしと未解明の間接calleeを分離 |
+| [TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md](TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md) | **GPU occlusionからCPUエフェクトへのフィードバック** | ModelOcclusionCullingDirector共有queue/atomic更新、getZPassCount→MoonBasementのeffect ON/OFF、結果鮮度未証明 |
 | [TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md) | **render-only描画の共有状態境界** | ViewRendererの明示camera API、drawView→GraphicsSystemInfo::updateViewGpu、preDrawの全view参照、view0 LOD・stage switch |
 | [TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md) | **観賞用カメラの先行表示・非同期・TAS干渉** | 有効viewのunion→actor clipping解除→movement executor変更、3並列worker/event、stage/worldロードと区別 |
 | [TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md) | **KCollisionServer実書き込み** | 固定FixedRingBuffer<KCHitInfo,512>の+0x10件数・24B要素を書換、caller読戻し、再入性未証明 |
@@ -72,6 +73,7 @@
 | Collision keeper dispatch | **Octree/PtrArray/Dynamicのvtable+0x38実体を確認、+0x08の切替先を特定** | 他NSOによる外部keeper登録と再入契約 |
 | 衝突の固定KCHitInfo ring buffer | **.data 0x1DD9498のFixedRingBuffer<KCHitInfo,512>参照を確認** | 下流checkArrowによる全write set・同期/スレッド契約 |
 | ArrowHitInfo結果ポインタ寿命 | **Director+0x30へ再利用、一般APIはborrowed pointer、カメラwrapperは即値コピー** | 他callerのポインタ保持寿命、追加queryでの上書き時系列 |
+| GPU occlusion→CPU effect状態 | **GPU ZPassCountをMoonBasementFallObjFunctionが取得し、effect計算・描画のON/OFFへ使用** | query結果鮮度/再利用・追加描画の影響、物理/TASへの波及 |
 | render-only描画の分離 | **明示Camera/Projection引数を持つViewRenderer入口、内部で共有GPU subsystemへupdateを確認** | drawView保存/復元、index寿命・view GPU/texture、ゲーム用SceneCameraInfoからの分離 |
 | view0由来のLOD・stage switch | **ModelLodCtrlがview0 CameraPos/FOV、SwitchAreaTargetInfoがview0 CameraAtを読む** | 観賞用描画がview0を一瞬でも変えないこと、カリング/スイッチ/LOD不変 |
 | 観賞用有効viewによるactor更新集合変更 | **ClippingJudgeが全有効viewのfrustum union、LiveActor::endClippedがmovement executorへ再登録** | Observer専用render viewによるTAS gameplay clip集合隔離 |
@@ -87,7 +89,7 @@
 
 ## 4. 次の静的解析の優先順位
 
-**P0（render-only描画）**：[描画共有状態境界監査](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md)を追加。ViewRendererには明示camera/projectionを受ける`calcView(0x87E480)` / `drawView(0x87E504)` があるが、draw本体は`GraphicsSystemInfo::updateViewGpu(0x879C98)`からshadow/fog/occlusion/postprocessingへ共有更新し、`preDrawGraphics(0x879A04)`はSceneCameraInfoのview配列を読む。**draw APIだけでrender-onlyの完全非干渉は未証明**。さらに`ModelLodCtrl::update`はview0 pos/FOV、`SwitchAreaTargetInfo::update`はview0 cameraAtを読み、`OnCondition=2`はstage switchを切替可能。**view0をobserverに差し替えず、gameplay view valid/clip集合を不変にする**のが優先。次はdraw passのGPU状態・view-index lifespanと表示欠落の扱い。
+**P0（render-only描画）**：[描画共有状態境界監査](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md)でViewRendererの明示camera/projection APIとdraw本体のshared GraphicsSystemInfo更新を確認、`preDrawGraphics`はSceneCameraInfo各viewを読む。[GPU occlusion→CPU effectフィードバック監査](TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md)では`ModelOcclusionQuery::getZPassCount(0x94D214)`の結果を`MoonBasementFallObjFunction::updateOnOffCalcEffect(0x2BFA58)`が読み、effect計算/描画のON/OFFに使用する経路を実命令で確認。**draw APIだけでrender-onlyの完全非干渉は未証明**。さらに`ModelLodCtrl::update`はview0 pos/FOV、`SwitchAreaTargetInfo::update`はview0 cameraAtを読み、`OnCondition=2`はstage switchを切替可能。**view0をobserverに差し替えず、gameplay view valid/clip集合を不変にする**のが優先。次はGPU query結果鮮度/再利用・draw pass GPU state/view-index lifespanと表示欠落。
 
 **P0（async clipping）**：[先行表示/非同期/clip監査](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)で、追加valid view→ClippingJudge和集合→LiveActor::endClipped→movement executor再登録を確認。3 worker/event同期が存在するが、cameraPosによるstage/world先行ロードや実際の非同期raceは未確認。
 
