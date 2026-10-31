@@ -120,6 +120,18 @@ NSOヘッダー `NSO0`、build ID先頭16バイト `3CA12DFAAF9C82DA064D1698DF79
 
 **未開始cloneをそのまま`movement`することも、適当なゼロ初期値で`start`することも安全とみなせない**。正規の`CameraStartInfo`とビュー・シーン情報・ターゲットの一貫性を確認する必要がある。
 
+### 5.1 内部補正 `0x0CA7E0` の追跡結果（追加確定）
+
+`0x0CA7E0` は動的シンボル名を持たないが、AArch64命令から**FollowLimitの姿勢を補間する処理**と判明した。[NSO]
+
+- `0x0CA7F8`で第1引数オブジェクトの`+0x64`（進行ステップ相当）を読み、`+0x68`（終端ステップ相当）と比較。進行ステップが1未満なら`0x0CA89C`へ分岐し、補間計算を飛ばす。
+- `0x0CA814`で`al::normalize(int,int,int)`（`0x920A78`）、`0x0CA820`で`al::hermiteRate(float,float,float)`（`0x920DC8`）を呼び、補間率を計算する。
+- `0x0CA854`と`0x0CA868`で`al::lerpVec`（`0x921228`）を呼ぶ。
+- `0x0CA870`〜`0x0CA898`で第2引数の`sead::LookAtCamera`（姿勢出力）のベクトル領域へ書き戻す。出力メンバーの`+0x38`、`+0x44`が処理対象。
+- `FollowLimit::calcCameraPose`から`0x0CAA8C`でこの処理が呼ばれ、`movement`中の一時カメラ計算からも`0x0CA570`で呼ばれる。[NSO]
+
+**意味**：この内部補正を飛ばして基底クラスの`calcCameraPose`で代用すると、純正FollowLimit特有のスムーズな姿勢遷移を再現できない。ステップや保存ポーズの初期化条件は別途追跡が必要。[推定]
+
 ## 6. 入力分離の実際のロード経路（ポインタオフセット）
 
 `alCameraPoserFunction::calcCameraRotateStick`（`0x837130`）は次の参照を行う。[NSO/Decomp]
@@ -165,6 +177,30 @@ CameraPoser* p
 `FollowLimit::init`は専用Colliderへシーンの`CollisionDirector`ポインタを渡すため、Colliderインスタンスが独立でも、ワールド衝突サービス／参照先がすべて独立とは限らない。
 
 絶対に必要な次の解析：`0x84758C`（検索処理の下流）、`0x8475C8`（validateの下流）、`0x8475DC`（invalidateの下流）、Colliderが持つ`CollisionDirector`経由の状態変更。**描画フックからの衝突計算（スレッド／更新順が不明）は、調査段階では避ける**。
+
+### 7.1 `CollisionDirector` の**共有ポインタ書き換えを実命令で確認**（追加確定）
+
+さらに`alCollisionUtil`の先にある`al::CollisionDirector`を追跡した結果、以下は**読み取り専用ではなく、`CollisionDirector`そのものに書き込む処理**だと確認できた。[NSO]
+
+```asm
+; CollisionDirector::validateCollisionPartsPtrArray (0x8475C8)
+0x8475C8  ldr x8, [x0, #0x18]
+0x8475CC  str x1, [x8, #0x08]
+0x8475D0  ldr x8, [x0, #0x18]
+0x8475D4  str x8, [x0, #0x08]
+0x8475D8  ret
+
+; CollisionDirector::invalidateCollisionPartsPtrArray (0x8475DC)
+0x8475DC  ldr x8, [x0, #0x10]
+0x8475E0  str x8, [x0, #0x08]
+0x8475E4  ret
+```
+
+`validate`は`director+0x18`が指す領域の`+0x08`へ引数を書き、**`director+0x08`を切り替える**。`invalidate`は`director+0x08`へ`director+0x10`の値を戻す。この書き込みは仮説ではない。[NSO]
+
+さらに`CameraArrowCollider::update`は`0x972D94`で`validate`し、`0x972DA4`で**Collider側の`+0x48D`を条件判定**して、`0x972DB4`の2回目の`validate`と`0x972DBC`の`invalidate`を通るかを選ぶ。したがって「必ず無条件に元へ戻す」とも断定できない。どの分岐が発火するか、戻すべき基準状態が何かを追跡する必要がある。[NSO]
+
+**実装上の最重要リスク**：cloneのColliderを独立生成しても、共通の`CollisionDirector`を渡す限り、そのクエリはシーンの管理ポインタを書き換える。ゲーム本来の更新順・同時処理との干渉を排除する証明が必要であり、描画中／非ゲーム更新スレッドからの単独実行は現時点で採用しない。[推定]
 
 ## 8. ターゲット・ビュー・クリッピング・描画
 
