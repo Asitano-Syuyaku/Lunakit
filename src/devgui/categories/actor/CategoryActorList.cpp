@@ -105,12 +105,15 @@ void CategoryActorList::updateCatDisplay() {
             ->tryOpenKeyboard(sizeof(mSearchFilter.InputBuf), PopupKeyboardType::KEYTYPE_QWERTY, &mSearchText, &mIsPopupKeyboardOpen);
     }
 
-    if (mIsPopupKeyboardOpen && mSearchText != nullptr) {
+    if ((mIsPopupKeyboardOpen || mRestorePopupSearch) && mSearchText != nullptr) {
         strncpy(mSearchFilter.InputBuf, mSearchText, sizeof(mSearchFilter.InputBuf));
+        mSearchFilter.InputBuf[sizeof(mSearchFilter.InputBuf) - 1] = '\0';
         mSearchFilter.Build();
 
         regenerateFilerActorGroup(group);
     }
+    if (!mIsPopupKeyboardOpen)
+        mRestorePopupSearch = false;
 
     auto primQueue = SEAD_INSTANCE(DevGuiManager)->getPrimitiveQueue();
 
@@ -209,6 +212,11 @@ void CategoryActorList::updateCatDisplay() {
 void CategoryActorList::resetScene() {
     mSelectedActor = nullptr;
     mPinnedActors.clear();
+    mFilterActorGroup->removeActorAll();
+    mSearchFilter.Clear();
+    mRestorePopupSearch |= mIsPopupKeyboardOpen;
+    if (!mRestorePopupSearch)
+        mSearchText = nullptr;
 
     mIsPickingActor = false;
 }

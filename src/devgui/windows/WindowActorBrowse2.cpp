@@ -17,25 +17,19 @@ WindowActorBrowse2::WindowActorBrowse2(DevGuiManager* parent, const char* winNam
 }
 
 void WindowActorBrowse2::updateWin() {
-    WindowBase::updateWin();
-
     al::Scene* scene = tryGetScene();
-    if (!scene) {
+    al::LiveActorKit* kit = scene ? scene->mLiveActorKit : nullptr;
+    al::LiveActorGroup* group = kit ? kit->mLiveActorGroupAllActors : nullptr;
+    if (!group || scene != mScene || group != mActorGroup) {
         resetScene();
-        return;
+        mScene = scene;
+        mActorGroup = group;
     }
 
-    al::LiveActorKit* kit = scene->mLiveActorKit;
-    if (!kit) {
-        resetScene();
+    // Clear scene-owned pointers before categories get their update callback.
+    WindowBase::updateWin();
+    if (!group)
         return;
-    }
-
-    al::LiveActorGroup* group = kit->mLiveActorGroupAllActors;
-    if (!group) {
-        resetScene();
-        return;
-    }
 
     mGeneration++;
 }
@@ -48,6 +42,8 @@ void WindowActorBrowse2::resetScene() {
     mProviderStorage.clear();
 
     mGeneration = 0;
+    mScene = nullptr;
+    mActorGroup = nullptr;
 }
 
 bool WindowActorBrowse2::addProvider(const void* key, InfoProviderBase* provider) {

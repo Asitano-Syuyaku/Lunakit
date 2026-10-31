@@ -51,6 +51,7 @@
 #include "Imgui.hpp"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
+#include "devgui/windows/WindowActorBrowse2.h"
 #include "devgui/windows/WindowFreecam.h"
 #include "devgui/windows/WindowInput.h"
 #include "devgui/windows/WindowStagePause.h"
@@ -109,6 +110,10 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
+    if (auto* manager = DevGuiManager::instance()) {
+        if (auto* browser = manager->getWindow<WindowActorBrowse2>(windowNameActorBrowse2))
+            browser->resetScene();
+    }
     GhostManager::instance()->init(info);
     orig(scene, info);
 };

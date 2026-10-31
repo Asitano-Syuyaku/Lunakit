@@ -40,6 +40,7 @@ private:
 
     bool mIsLayoutHorizontal = false;
     bool mIsPopupKeyboardOpen = false;
+    bool mRestorePopupSearch = false;
     bool mIsPickingActor = false;
     bool mShouldScrollToSelectedActor = false;
     bool mDidChangePickIdx = false;

@@ -30,6 +30,7 @@ void CategoryActorInspectors::updateCatDisplay() {
 
 void CategoryActorInspectors::resetScene() {
     mProviders.clear();
+    mPendingDelete = nullptr;
 }
 
 void CategoryActorInspectors::addProvider(const void* key, InfoProviderBase* provider) {

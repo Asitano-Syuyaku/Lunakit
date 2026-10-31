@@ -50,7 +50,7 @@ static void displaySensorComparison(const char* label, al::HitSensor* sensorA, a
     sead::Vector3f posDelta = sensorB->getPos() - sensorA->getPos();
 
     f32 dist = posDelta.length() - sensorA->getRadius() - sensorB->getRadius();
-    f32 angle = al::wrapAngle(-sead::Mathf::atan2(posDelta.z, posDelta.x));
+    f32 angle = al::wrapAngle(-sead::Mathf::rad2deg(sead::Mathf::atan2(posDelta.z, posDelta.x)));
 
     ImGui::Text("%s: %.2f (%.2f°)", label, dist, angle);
 }
