@@ -11,9 +11,6 @@ namespace sead {
 struct Vector2f {float x=0, y=0;};
 struct Vector3f {float x=0, y=0, z=0; void set(const Vector3f& v){*this=v;}
  static const Vector3f ex, ey, ez;};
-inline const Vector3f Vector3f::ex{1,0,0};
-inline const Vector3f Vector3f::ey{0,1,0};
-inline const Vector3f Vector3f::ez{0,0,1};
 }
 '''
 program = r'''
@@ -57,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-route-") as directory:
     (directory / "math" / "seadVector.h").write_text(vector_stub)
     test, executable = directory / "test.cpp", directory / "test"
     test.write_text(program)
-    subprocess.run(["clang++", "-std=c++20", "-g", "-fsanitize=address,undefined",
+    subprocess.run(["clang++", "-std=c++20", "-O2", "-g", "-fsanitize=address,undefined", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                     "-I", str(directory), "-I", str(root / "include"),
                     "-I", str(root / "lib" / "OdysseyHeaders"), str(test), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

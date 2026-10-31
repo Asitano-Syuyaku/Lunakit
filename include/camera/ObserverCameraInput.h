@@ -42,6 +42,16 @@ public:
     bool isHoldZoom() const override { return mSample.zoomIn || mSample.zoomOut; }
     bool isHoldSnapShotZoomIn() const override { return mSample.zoomIn; }
     bool isHoldSnapShotZoomOut() const override { return mSample.zoomOut; }
+    void calcGyroPose(sead::Vector3f* dir1, sead::Vector3f* dir2, sead::Vector3f* dir3) const override {
+        // Match ICameraInput's neutral default without adding imports for its
+        // static axis constants. Physical gyro support is not implemented.
+        if (dir1)
+            *dir1 = {1.0f, 0.0f, 0.0f};
+        if (dir2)
+            *dir2 = {0.0f, 1.0f, 0.0f};
+        if (dir3)
+            *dir3 = {0.0f, 0.0f, 1.0f};
+    }
 
 private:
     Sample mSample{};

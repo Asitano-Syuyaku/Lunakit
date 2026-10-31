@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Compile the observer input with target flags and inspect its dependencies."""
+import argparse
+import json
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("compile_commands", nargs="?", type=Path,
+                    default=root / "build-hakkun" / "compile_commands.json")
+args = parser.parse_args()
+commands = json.loads(args.compile_commands.read_text())
+entry = next(item for item in commands if item["file"].endswith("/src/ghost/GhostManager.cpp"))
+command = entry.get("arguments") or shlex.split(entry["command"])
+output_index = command.index("-o")
+with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as directory:
+    source, obj = Path(directory) / "test.cpp", Path(directory) / "test.o"
+    source.write_text('#include "camera/ObserverCameraInput.h"\n'
+                      'ObserverCameraInput test;\n'
+                      'al::ICameraInput* get() { return &test; }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    # The neutral gyro override should not import the game's static axis symbols.
+    for axis in ("ex", "ey", "ez"):
+        if f"_ZN4sead7Vector3IfE2{axis}E" in symbols:
+            raise SystemExit(f"unexpected axis-symbol dependency: {axis}")
+print("PASS: target observer input object does not import static Vector3 axis symbols")

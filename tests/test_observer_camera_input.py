@@ -12,9 +12,6 @@ namespace sead {
 struct Vector2f {float x=0, y=0;};
 struct Vector3f {float x=0, y=0, z=0; void set(const Vector3f& v){*this=v;}
  static const Vector3f ex, ey, ez;};
-inline const Vector3f Vector3f::ex{1,0,0};
-inline const Vector3f Vector3f::ey{0,1,0};
-inline const Vector3f Vector3f::ez{0,0,1};
 }
 '''
 
@@ -39,6 +36,12 @@ int main() {
     sead::Vector2f stick;
     gameInterface.calcInputStick(&stick);
     assert(stick.x == .25f && stick.y == -.5f);
+    sead::Vector3f gx,gy,gz;
+    gameInterface.calcGyroPose(&gx,&gy,&gz);
+    assert(gx.x==1 && gx.y==0 && gx.z==0);
+    assert(gy.x==0 && gy.y==1 && gy.z==0);
+    assert(gz.x==0 && gz.y==0 && gz.z==1);
+    gameInterface.calcGyroPose(nullptr,&gy,nullptr);
     observer.beginStep();
     assert(!gameInterface.isTriggerReset()); // no repeated edge in a later step
     sample.resetLeft = true;
@@ -77,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-input-") as directory:
     test = directory / "test.cpp"
     executable = directory / "test"
     test.write_text(program)
-    subprocess.run(["clang++", "-std=c++20", "-g", "-fsanitize=address,undefined",
+    subprocess.run(["clang++", "-std=c++20", "-O2", "-g", "-fsanitize=address,undefined", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                     "-I", str(directory), "-I", str(root / "include"),
                     "-I", str(root / "lib" / "OdysseyHeaders"), str(test), "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
