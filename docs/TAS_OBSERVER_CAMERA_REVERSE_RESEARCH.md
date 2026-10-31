@@ -1,5 +1,7 @@
 # TAS観賞用カメラ：SMO 1.0.0 静的逆アセンブル調査・実装判断資料
 
+> **最新の資料構成**：[Codex用インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md) → [出典台帳](TAS_OBSERVER_CAMERA_PROVENANCE.md) → [NSO再現手順](TAS_OBSERVER_CAMERA_REPRODUCE.md)。新規の[仮想関数・レール・開始条件](TAS_OBSERVER_CAMERA_VTABLE_RAIL_START_AUDIT.md)、[衝突フラグと状態遷移](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)、[純正設定37キー](TAS_OBSERVER_CAMERA_PARAMETER_MAP.md)、[2D Galaxy専用処理](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md)も参照。
+
 更新日：2026-11-01  
 対象：LunaKit `feature/tas-observer-camera`（調査時HEAD `7825d1058d1ad553e22fc3a36f8a01deb3e7e050`）  
 入力：ユーザー提供の `main-100`（Nintendo Switch NSO、Super Mario Odyssey 1.0.0）  
