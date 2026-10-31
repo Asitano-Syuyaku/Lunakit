@@ -79,15 +79,19 @@
 
 `alCollisionUtil`の`0x84DB44/0x84DB70`は、それぞれ`IUseCollision::getCollisionDirector`を仮想呼び出しした後、`CollisionDirector`本体へtail branchする。`CollisionDirector::validateCollisionPartsPtrArray`は`0x8475CC/0x8475D4`で書き込みを行う。[NSO直接確認]
 
-### 3.2 分岐の詳細（重要）
+### 3.2 分岐の詳細（重要：BYMLキーまで確定）
 
-`0x972D94`で最初のvalidate後、`0x972D9C`でCollider自身のNerveを更新し、その後に：
+**訂正・精密化**：`0x972D94`の最初のvalidateが必ず呼ばれるわけではない。派生Colliderの`+0x48D`は、`FollowLimit::loadParam`の`0x0C7A04`で読み込む`IsInvalidSearchCollisionParts`によりtrueになる（`0x0C7A1C strb w9,[x8,#0x48D]`）。設定文字列のNSO VAは`0x01824330`で、提供NSOのRODATAから確認した。コンストラクタは`0x97222C strh wzr,[x19,#0x48C]`でこのフラグをゼロ初期化する。
 
-- `0x972DA4: cbnz w8,0x972DC0`：`collider+0x48D != 0`なら、**2度目のvalidateにもinvalidateにも行かず関数終端**。
-- `0x972DAC: cbz x21,0x972DBC`：フラグがゼロで、取得済みの`CollisionPartsPtrArray`がnullならinvalidate。
-- `0x972DB4: bl 0x84DB44`：配列が非nullなら再validate。
+- フラグ1：`0x972B40`の検査から`0x972B4C b 0x972D98`へ進むため、**search/get/最初のvalidateを丸ごとスキップ**する。`updateNerve`後も`0x972DA4`から終了。この分岐ではDirectorのvalidate/invalidateを行わない。
+- フラグ0、取得済み配列が非null：`0x972D94`でvalidateし、`0x972DB4`で再validateして終わる。
+- フラグ0、取得済み配列がnull：最初にvalidateした後、`0x972DBC`でinvalidate（baseline contextへ復帰）する。
 
-よって「Collider更新が終了すれば必ず無条件に衝突Directorのポインタが呼び出し前の状態に戻る」は**誤り**。ただし、保持された選択ポインタが実際にゲーム進行へ影響するかは、更新順と他の利用箇所を追跡・実測しなければ確定できない。
+`CollisionDirector::getCollisionPartsPtrArray`（`0x8475E8`）は`director+0x08`が`director+0x10`と一致する場合nullを返し、それ以外は`director+0x18`が指す領域の`+0x08`を返す。`invalidate`は`director+0x08`を切り替えるが、プール内`+0x08`自体はクリアしない。
+
+従って「Collider更新は毎回必ず共有Directorを書き換える」も「終われば必ず元の状態へ戻る」も、**両方とも誤り**。共有状態への具体的な書き込みが起きるのは呼び出し経路・フラグ・取得配列による。初期段階で姿勢が無効な場合の早期returnも存在する。
+
+詳細な実命令、3分岐表、`+0x48D`のキー文字列検証は[衝突状態遷移とBYMLフラグの監査](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)参照。ゲーム実行時の非干渉は未検証。
 
 ### 3.3 他システムからの同じ汎用APIの呼び出し
 
