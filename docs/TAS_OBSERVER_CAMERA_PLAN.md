@@ -65,6 +65,7 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraResourceHolder::tryFindParamResource` はチケットIDと種別からステージのカメラ設定を探せる可能性がある。実際に別 poser に正しく適用する方法、および配置情報の再取得は未確認。参照：[CameraResourceHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraResourceHolder.cpp)。
 - `CameraTargetHolder::update` は対象の `update()` を呼ぶ。観賞用の更新で既存 target holder をそのまま二重更新すると副作用が起こりうる。マリオを参照することと target オブジェクトを再更新することを区別して検証する。参照：[CameraTargetHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraTargetHolder.cpp)。
 - `CameraInputHolder` のヘッダー上の格納型は `SimpleCameraInput*` だが、解析済みのカメラ関数は `ICameraInput` の仮想関数を呼ぶ。これだけでは任意の `ICameraInput` の安全な登録を保証できないため、setterの実装・所有権・他の呼び出し元を確認する。
+- `ICameraInput` 以外の入力経路もある可能性がある。[OdysseyLocalCoop の実装](https://github.com/Gudui/OdysseyLocalCoop/blob/main/patch_src/exlaunch/source/program/main.cpp) は `PlayerCameraFunction::calcCameraMoveInput` をカメラ操作の入力経路としてフックしている。観賞用の独立更新でこちらが呼ばれる場合は、観賞用の更新中だけ入力を分岐し、TAS側の更新では本来の結果を維持する必要がある。現時点では呼び出し元と適用範囲を未確認。
 
 ### 実装途中の部品
 
@@ -73,6 +74,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 実際の接続前に、入力取得失敗・切断を検出して `clear()` を呼ぶこと、入力のサンプル時刻とカメラ更新時刻、高速再生中の操作速度、入力オブジェクトの所有権とゲーム側ABIを確認する。ジャイロやスナップショットモードの操作は未対応であり、通常カメラとして使う条件の確認が必要。
 
 `include/camera/ScopedObserverCameraDraw.h` は、描画用の姿勢と投影を一時的に差し替え、スコープ終了時に元の位置・注視点・上方向・ビュー行列・投影を戻す部品。ネストした利用と早期終了時の復元を `tests/test_observer_camera_draw.py` で確認している。これも未接続で、描画の中でゲーム状態を参照する処理やカリングを隔離できることまでは保証しない。使用前に描画順序とオブジェクト寿命、通常カメラの更新中に呼ばれないことを実機で検証する。
+
+`include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。
 
 ## 未確定事項
 
