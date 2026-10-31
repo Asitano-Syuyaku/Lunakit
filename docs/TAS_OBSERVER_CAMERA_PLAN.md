@@ -61,6 +61,13 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraPoseUpdater::trySwitchCamera` は選択された `CameraTicket` の `CameraPoser` にビュー情報を設定し、`appear` を呼ぶ。`exeActive` はその poser の `movement` を呼んで姿勢を計算する。updater だけを複製して同じ ticket / poser を共有すると、同じ可変状態を更新することになる。参照：[OdysseyDecomp の CameraPoseUpdater.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoseUpdater.cpp)。
 - `CameraPoser` は入力・追従対象・衝突・エリア情報への参照に加え、補間や角度制御などの状態を持つ。単純なメモリコピーではポインタ先が共有されるため、独立動作の根拠にならない。参照：[CameraPoser.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoser.cpp) と `lib/OdysseyHeaders/al/Library/Camera/CameraPoser.h`。
 - 手元の OdysseyDecomp 関数一覧では `CameraDirector`、`CameraSwitcher`、`CameraPoserFollowLimit` の主要な生成・更新処理が未解析。既存ビューの数と初期化方法、チケットとステージ固有パラメータの独立生成、入力と切り替え要求の分離が次の調査対象。
+- `SimpleCameraInput` は右スティック、L/Rの押下、ZL/ZRの長押しを通常カメラに渡す。既存の `InputHelper` は物理コントローラーの状態を描画時に取得するが、TASの高速再生時には1回の描画に対してゲーム更新が複数回走る。押下イベントを複数更新で繰り返さず、更新の間に取得した押下も取りこぼさない必要がある。
+
+### 実装途中の部品
+
+`include/camera/ObserverCameraInput.h` は、外部から渡された物理入力のスナップショットを `ICameraInput` として保持する部品。L/Rの押下を次のカメラ更新まで保持し、その更新でのみ通知する。コントローラーの取得、TAS側への接続、観賞用カメラの生成は行わない。まだゲーム内には接続されておらず、この部品だけでは機能を利用できない。`tests/test_observer_camera_input.py` は入力保持・押下判定・解除を検証する。
+
+実際の接続前に、入力取得失敗・切断を検出して `clear()` を呼ぶこと、入力のサンプル時刻とカメラ更新時刻、高速再生中の操作速度、入力オブジェクトの所有権とゲーム側ABIを確認する。ジャイロやスナップショットモードの操作は未対応であり、通常カメラとして使う条件の確認が必要。
 
 ## 未確定事項
 
