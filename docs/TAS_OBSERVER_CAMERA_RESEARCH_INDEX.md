@@ -18,6 +18,8 @@
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md) | **角度制御Nerveの副作用監査** | 8個のNerveオブジェクト、7 exe*の直接書込先とBLR検査、専用Nerve contextの生成・更新 |
 | [TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md](TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md) | **FollowLimit初回角度とViewInfo依存** | 8段階の初期角度優先順位、視線ベクトルの参照先、2つのisFirstCalc、初回startのfallback分岐 |
 | [TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md) | **パラメータ転送callback監査** | 名前2段照合、24Bテーブル、旧/新poser引数、登録なしと未解明の間接calleeを分離 |
+| [TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md) | **Collision keeper vtableと共通固定scratch** | Octree/PtrArray/Dynamicの実関数先、選択時のactiveKeeper、KCHitInfo 512件リングバッファへの共通参照、77直接BL |
+| [TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md) | **ArrowHitInfoの参照寿命** | Director+0x30結果配列の再利用、getFirstPolyOnArrowの生ポインタ返却、カメラwrapperでの値コピー |
 | [TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md) | **初回衝突の新しい共有書き込み** | start→getFirstPolyOnArrow→checkStrikeArrow、Director+0x20/+0x28フィルタと+0x30ヒットバッファの変化 |
 | [TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md](TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md) | **初回CameraStartInfoの生成経路** | 初回/切替の全フィールド出所、StartParamCtrl/AreaObjへの書き込み、switcher/poser/param転送の副作用、再検証コード |
 | [TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md) | **初期化時の共有参照キャッシュ** | createCameraのsceneInfo注入順、FollowLimit ColliderのCollisionDirector*キャッシュ、Snapshot sceneInfo*キャッシュの命令証拠 |
@@ -61,6 +63,9 @@
 | CameraAngleVerticalCtrlのNerve | **8静的Nerveと4主要exeの直接storeを追跡** | transitive call、start/snap処理、setNerve経由の副作用 |
 | FollowLimit初回角度 | **8条件の優先度とViewInfo初期姿勢へのfallbackを静的に確認** | observer独立LookAtCamera初期値、後続衝突・水中start |
 | sceneInfo初期化時の参照キャッシュ | **Collider+0x18にCollisionDirector*、SnapshotCtrl+0x18にSnapshotSceneInfo*を直接保持** | 更新時の共有書き込みとscene破棄時の寿命 |
+| Collision keeper dispatch | **Octree/PtrArray/Dynamicのvtable+0x38実体を確認、+0x08の切替先を特定** | 他NSOによる外部keeper登録と再入契約 |
+| 衝突の固定KCHitInfo ring buffer | **.data 0x1DD9498のFixedRingBuffer<KCHitInfo,512>参照を確認** | 下流checkArrowによる全write set・同期/スレッド契約 |
+| ArrowHitInfo結果ポインタ寿命 | **Director+0x30へ再利用、一般APIはborrowed pointer、カメラwrapperは即値コピー** | 他callerのポインタ保持寿命、追加queryでの上書き時系列 |
 | 初回衝突の共有scratch | **CollisionDirectorの+0x20/+0x28フィルタと+0x30配下ヒット管理をstart経路が書く** | virtual keeper下流、他使用者・再入性、無条件復元ではない条件 |
 | Collider共有状態 | **BYML gateと3経路を特定** | フレーム内の他使用者・同期・復元前後 |
 | CameraParamTransfer callback | **24B table、二段名前一致、旧/新poserへの間接callback引数を確定** | 他NSOからの登録テーブル/実callbackのwrite set |
@@ -70,7 +75,7 @@
 
 ## 4. 次の静的解析の優先順位
 
-**P0**：[開始時初回衝突の共有scratch監査](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md)で、既知の`CollisionDirector+0x08`経路に加え、**`checkStrikeArrow`が`Director+0x20/+0x28`フィルタをnull化し、`+0x30`配下のヒット件数・リンクを更新する**ことを実命令で確認。`IsInvalidSearchCollisionParts`だけでは両経路を隔離できない。[CameraParamTransfer callback監査](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md)では24B登録テーブルの旧/新poserへの間接呼び出しを確認（このmain内でsetterへのdirect B/BLなし＝他NSO・間接登録の不存在証明ではない）。次はcollision keeperのvirtual下流・他利用者と、`FollowLimit::start`の残りの水中/レール初期化、専用sceneInfo/入力の分離を追う。
+**P0**：[keeper dispatch/固定scratch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)で`CollisionDirector::checkStrikeArrow`の`0x8473AC`仮想呼出しを、Octree/PtrArray/Dynamicの実vtableで解決。Octree・PtrArrayはどちらも`CollisionParts::checkStrikeArrow`に達し、**`.data 0x1DD9498`の固定`FixedRingBuffer<KCHitInfo,512>`**を共通利用。さらに[ArrowHitInfo結果寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)で`Director+0x30`のヒットバッファを一般APIが生ポインタとして返し、カメラwrapperだけは即値コピーすることを確認。次は`KCollisionServer::checkArrow(0x85357C)`による固定ringの完全な書き込みと他callerの寿命・同期契約、`setPartsKeeper`の登録元、`FollowLimit::start`の残りの水中/レール処理を追う。**共有Directorの再入安全性とTAS非干渉は未証明**。
 
 **P1**：`trySwitchLimitObj`の切替とAngleCtrl専有ヒープは[レール詳細監査](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md)、`CameraAngleUpdateInfo`の出所・値コピーは[ABI監査](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md)、8つのAngleCtrl Nerveと主要4関数の直接書き込みは[副作用監査](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md)を参照。残るのはAngleCtrlの全callee、sceneInfo/targetの実共有経路。続けて`CameraAngleVerticalCtrl::update`、`FollowLimit::trySwitchLimitObj`、`CameraVerticalAbsorber2DGalaxy::exe*`、水中・キャプチャ・デモ、描画前カリング。
 
