@@ -6,6 +6,8 @@
 比較対象：[MonsterDruide1/OdysseyDecomp](https://github.com/MonsterDruide1/OdysseyDecomp)  
 **状態：調査専用。実装・ゲーム側フック・実機／Yuzuでの追加実行検証なし。**
 
+> **検証の入口**：この資料の各結論が「どこから来たか」は[出典・アドレス・行番号台帳](TAS_OBSERVER_CAMERA_PROVENANCE.md)を、同じ`main-100`からの再現コマンドは[NSOオフライン再検証](TAS_OBSERVER_CAMERA_REPRODUCE.md)を、追加の`FollowLimit`可変オブジェクトと衝突共有状態は[副作用監査](TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md)を参照。OdysseyDecompの参照コミットは`696db2ff5ed558b053c753de420504b8682f24b0`。`main-100`のSHA-256は`e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a`。**NSO由来の解析とゲーム上の安全性は分けて扱う。**
+
 この資料は [TAS_OBSERVER_CAMERA_PLAN.md](TAS_OBSERVER_CAMERA_PLAN.md) の実装前調査を具体化するもの。TASの本来のカメラ／ゲーム進行を完全に維持し、観賞用だけが独立入力で動き、壁・角度・距離・レール・水中・ステージ固有制限をゲーム純正の仕組みでなるべく再現することが目標。**「カメラ複製が成功した」と「安全に更新できる」は別の命題である。**
 
 ## 0. 根拠の区分と再現条件
@@ -241,16 +243,26 @@ CameraPoser* p
 4. 次に同一TASを「機能オフ」「オン無操作」「オン操作」で比較する。プレイヤー位置・姿勢だけでなく、主ビュー、入力、ステージ状態も検証する。
 5. カリング／衝突／カメラ切替の制約が検証できない場面は**未対応として明記**し、完成済みとしない。
 
+
+## 10.5 追加解析で確定した参照先と監査優先度
+
+- `FollowLimit::init` (`0x0C7640`) で派生領域`+0x150`、`+0x178`、`+0x180`、`+0x188`、`+0x190`、`+0x198`、`+0x1A0`、`+0x1A8`、`+0x1B0`、`+0x1C8`、`+0x1D8`等に新規確保オブジェクトを格納。`+0x158`は`CameraDistanceCurve::getDefaultCurve`の返り値で、独立ヒープ確保とは限らない。サイズ・生成命令・既知型の一覧は[副作用監査の第1節](TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md)。
+- `CameraPoser::movement`内`0x833754 blr x8`により仮想`update()`を呼ぶ。`FollowLimit::movement`は`0x0C9A08`でこれを呼ぶため、`update()`の手動追加呼び出しは二重更新のリスク。
+- 衝突問い合わせの`0x972D94`→`0x84DB44`→`0x8475C8`で共有`CollisionDirector`へ`str`。`collider+0x48D`の分岐次第で`0x972DB4`の再validate／`0x972DBC`のinvalidateを通らず終わる経路がある。**クエリの終了時に無条件復旧するとの仮定は不可**。
+- 同じ`alCollisionUtil::validateCollisionPartsPtrArray`にはカメラ以外に`TRex`、`Shibaken`、`PlayerCollisionCheckSphereMove`からも直接BLがある。**APIが共通**という観測であり、必ず同一directorインスタンスとは断定できない。
+- `CameraDirector::createCamera`内`0x8318E4`は、仮想`init`の`0x831914`より前に`poser+0xA0`へ元の`CameraPoserSceneInfo`を注入。生成後にposerのsceneInfoを差し替えるだけでは下位オブジェクトの参照キャッシュを分離できると証明できない。
+- `FollowLimit::calcCameraPose`は基底の単純な再利用ではなく、`0x0CA7E0`の姿勢補間と`+0x190`派生Colliderで最後の姿勢を補正。命令列の再取得は[オフライン検証手順](TAS_OBSERVER_CAMERA_REPRODUCE.md)。
+
 ## 11. 参考ソース
 
 - [LunaKit TAS_OBSERVER_CAMERA_PLAN.md](TAS_OBSERVER_CAMERA_PLAN.md)
-- [OdysseyDecomp CameraPoser.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoser.cpp)
-- [OdysseyDecomp CameraPoseUpdater.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoseUpdater.cpp)
-- [OdysseyDecomp CameraPoserFunction.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraPoserFunction.cpp)
-- [OdysseyDecomp CameraTargetHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraTargetHolder.cpp)
-- [OdysseyDecomp CameraInputHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraInputHolder.cpp)
-- [OdysseyDecomp CameraResourceHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraResourceHolder.cpp)
-- [OdysseyDecomp ClippingJudge.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Clipping/ClippingJudge.cpp)
-- [OdysseyDecomp CameraPoserFollowLimit.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/src/Camera/CameraPoserFollowLimit.h)
+- [OdysseyDecomp CameraPoser.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraPoser.cpp)
+- [OdysseyDecomp CameraPoseUpdater.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraPoseUpdater.cpp)
+- [OdysseyDecomp CameraPoserFunction.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraPoserFunction.cpp)
+- [OdysseyDecomp CameraTargetHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraTargetHolder.cpp)
+- [OdysseyDecomp CameraInputHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraInputHolder.cpp)
+- [OdysseyDecomp CameraResourceHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraResourceHolder.cpp)
+- [OdysseyDecomp ClippingJudge.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Clipping/ClippingJudge.cpp)
+- [OdysseyDecomp CameraPoserFollowLimit.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/src/Camera/CameraPoserFollowLimit.h)
 
 付記：このファイルはゲームコードやNSOの再配布を含まない静的解析メモ。アドレスや構造体オフセットの使用は、必ず対象buildの検証後に行う。
