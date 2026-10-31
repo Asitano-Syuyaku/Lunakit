@@ -33,6 +33,34 @@ public:
         return true;
     }
 
+    bool tryIsTriggerReset(bool* out) const {
+        if (!mInput || !out)
+            return false;
+        *out = mInput->isTriggerReset();
+        return true;
+    }
+
+    bool tryIsHoldZoom(bool* out) const {
+        if (!mInput || !out)
+            return false;
+        *out = mInput->isHoldZoom();
+        return true;
+    }
+
+    bool tryIsHoldSnapShotZoomIn(bool* out) const {
+        if (!mInput || !out)
+            return false;
+        *out = mInput->isHoldSnapShotZoomIn();
+        return true;
+    }
+
+    bool tryIsHoldSnapShotZoomOut(bool* out) const {
+        if (!mInput || !out)
+            return false;
+        *out = mInput->isHoldSnapShotZoomOut();
+        return true;
+    }
+
 private:
     const al::ICameraInput* mInput = nullptr;
 };

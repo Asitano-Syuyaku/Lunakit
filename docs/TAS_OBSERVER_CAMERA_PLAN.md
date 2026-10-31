@@ -65,7 +65,7 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraResourceHolder::tryFindParamResource` はチケットIDと種別からステージのカメラ設定を探せる可能性がある。実際に別 poser に正しく適用する方法、および配置情報の再取得は未確認。参照：[CameraResourceHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraResourceHolder.cpp)。
 - `CameraTargetHolder::update` は対象の `update()` を呼ぶ。観賞用の更新で既存 target holder をそのまま二重更新すると副作用が起こりうる。マリオを参照することと target オブジェクトを再更新することを区別して検証する。参照：[CameraTargetHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraTargetHolder.cpp)。
 - `CameraInputHolder` のヘッダー上の格納型は `SimpleCameraInput*` だが、解析済みのカメラ関数は `ICameraInput` の仮想関数を呼ぶ。これだけでは任意の `ICameraInput` の安全な登録を保証できないため、setterの実装・所有権・他の呼び出し元を確認する。
-- `ICameraInput` 以外の入力経路もある可能性がある。[OdysseyLocalCoop の実装](https://github.com/Gudui/OdysseyLocalCoop/blob/main/patch_src/exlaunch/source/program/main.cpp) は `PlayerCameraFunction::calcCameraMoveInput` をカメラ操作の入力経路としてフックしている。観賞用の独立更新でこちらが呼ばれる場合は、観賞用の更新中だけ入力を分岐し、TAS側の更新では本来の結果を維持する必要がある。現時点では呼び出し元と適用範囲を未確認。
+- `ICameraInput` 以外の入力経路もある可能性がある。[OdysseyLocalCoop の実装](https://github.com/Gudui/OdysseyLocalCoop/blob/main/patch_src/exlaunch/source/program/main.cpp) は `PlayerCameraFunction::calcCameraMoveInput` をカメラ操作の入力経路としてフックしている。ヘッダーにはリセット・ズームなど別の入力関数も宣言されている。観賞用の独立更新でこれらが呼ばれる場合は、観賞用の更新中だけ入力を分岐し、TAS側の更新では本来の結果を維持する必要がある。現時点では各関数の呼び出し元と適用範囲を未確認。
 
 ### 実装途中の部品
 

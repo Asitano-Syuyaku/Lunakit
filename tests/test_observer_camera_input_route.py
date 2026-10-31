@@ -27,20 +27,33 @@ int main() {
  ObserverCameraInputRoute route;
  ObserverCameraInput observer, second;
  ObserverCameraInput::Sample sample;
- sample.rightStick={.25f,-.5f}; observer.setSample(sample);
- sample.rightStick={-.75f,.9f}; second.setSample(sample);
+ sample.rightStick={.25f,-.5f}; sample.resetLeft=true; sample.zoomIn=true; observer.setSample(sample);
+ observer.beginStep();
+ sample.rightStick={-.75f,.9f}; sample.resetLeft=false; sample.zoomIn=false; sample.zoomOut=true; second.setSample(sample);
  sead::Vector2f gameInput{7,8};
  assert(!route.tryCalcMoveInput(&gameInput));
  assert(gameInput.x==7 && gameInput.y==8); // native TAS input untouched
+ bool button=true;
+ assert(!route.tryIsTriggerReset(&button) && button);
+ assert(!route.tryIsHoldZoom(&button) && button);
+ assert(!route.tryIsHoldSnapShotZoomIn(&button) && button);
+ assert(!route.tryIsHoldSnapShotZoomOut(&button) && button);
  earlyReturn(route,observer);
  assert(!route.tryCalcMoveInput(&gameInput));
  {
   ObserverCameraInputRoute::Scope outer(route,observer);
   assert(!route.tryCalcMoveInput(nullptr));
   assert(route.tryCalcMoveInput(&gameInput) && gameInput.x==.25f);
+  assert(!route.tryIsTriggerReset(nullptr));
+  assert(route.tryIsTriggerReset(&button) && button);
+  assert(route.tryIsHoldZoom(&button) && button);
+  assert(route.tryIsHoldSnapShotZoomIn(&button) && button);
+  assert(route.tryIsHoldSnapShotZoomOut(&button) && !button);
   {
    ObserverCameraInputRoute::Scope inner(route,second);
    assert(route.tryCalcMoveInput(&gameInput) && gameInput.x==-.75f && gameInput.y==.9f);
+   assert(route.tryIsHoldSnapShotZoomIn(&button) && !button);
+   assert(route.tryIsHoldSnapShotZoomOut(&button) && button);
   }
   assert(route.tryCalcMoveInput(&gameInput) && gameInput.x==.25f && gameInput.y==-.5f);
  }
