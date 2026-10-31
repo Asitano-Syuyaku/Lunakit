@@ -66,6 +66,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `CameraTargetHolder::update` は対象の `update()` を呼ぶ。観賞用の更新で既存 target holder をそのまま二重更新すると副作用が起こりうる。マリオを参照することと target オブジェクトを再更新することを区別して検証する。参照：[CameraTargetHolder.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Camera/CameraTargetHolder.cpp)。
 - `CameraInputHolder` のヘッダー上の格納型は `SimpleCameraInput*` だが、解析済みのカメラ関数は `ICameraInput` の仮想関数を呼ぶ。これだけでは任意の `ICameraInput` の安全な登録を保証できないため、setterの実装・所有権・他の呼び出し元を確認する。
 - `ICameraInput` 以外の入力経路もある可能性がある。[OdysseyLocalCoop の実装](https://github.com/Gudui/OdysseyLocalCoop/blob/main/patch_src/exlaunch/source/program/main.cpp) は `PlayerCameraFunction::calcCameraMoveInput` をカメラ操作の入力経路としてフックしている。ヘッダーにはリセット・ズームなど別の入力関数も宣言されている。観賞用の独立更新でこれらが呼ばれる場合は、観賞用の更新中だけ入力を分岐し、TAS側の更新では本来の結果を維持する必要がある。現時点では各関数の呼び出し元と適用範囲を未確認。
+- `Scene::initLiveActorKit` はカメラ数を `LiveActorKit` の初期化とグラフィックス設定の両方に使い、`initLiveActorKitWithGraphics` は別に渡されたグラフィックス設定を使う。カメラ数を増やすだけではビュー・描画バッファの整合性が保証されない。参照：[Scene.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Scene/Scene.cpp)。
+- `GameSystem::drawMain` には `src/main.cpp` の `DrawMainHook` と既存 Freecam のフックが入る。高速TAS中には `DrawMainHook.orig` を直接使う経路もある。観賞用の差し替え位置を決める際はフック順・直接呼び出し・Freecam併用時を実測し、すべての描画が同じ経路を通ると仮定しない。
 
 ### 実装途中の部品
 
@@ -82,6 +84,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 `include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。特に、同じ更新区間にゲーム本体が入力を読む場合や別スレッドが関数を呼ぶ場合は、区間だけで判別してはならない。
 
 TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。表示するのは現在の状態のみで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。実ゲーム上の構造体の解釈や表示内容は未検証。
+
+ユーザーへ提示した `build-hakkun/LunaKit-observer-camera-diagnostics.zip` は診断追加時点の `ed2dc77` 相当の試験ビルド。既存インストール向けに `subsdk4` と必要な衝突描画シェーダーを含むが、実機・エミュレーター起動は未検証。後続の入力部品は未接続で、このZIPには含まれない。
 
 ## 未確定事項
 
