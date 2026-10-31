@@ -129,6 +129,37 @@ print("PASS: FollowLimit actual runtime vtable slots")
 
 `alCameraPoserFunction::tryFindNearestLimitRailKeeper` (`0x836FF0`) は、`0x837010–0x837034`で`poser->sceneInfo`経由のレールホルダー配列（sceneInfo `+0x50`、個数`+0x58`）を列挙し、各レールの候補の距離を計算する。**sceneInfoを新しくする場合、同じstageのレールホルダーをどのように参照させるか**を保つ必要がある。ここで元のレールKeeperを共有するなら、前述のRider書き込み先を監査する。[B/I]
 
+
+## 3.1 `CameraStartInfo`バイナリ互換レイアウト（直接アクセサで追加検証）
+
+[OdysseyDecomp@696db2ff CameraStartInfo.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraStartInfo.h)には`sizeof(CameraStartInfo)==0x40`がある。この固定コミットの宣言と`main-100`の`alCameraPoserFunction`アクセサの実命令（`ldrb`／`ldr s0`）を照合した。
+
+| `CameraStartInfo + offset` | 宣言上のメンバー | 型 | 検証に使ったNSO関数VA | 用途 |
+| --- | --- | --- | --- | --- |
+| `0x00` | `prePriorityType` | s32 | `0x8342CC / 0x8342E0 / 0x8342FC` | Demo / Entrance / Player等の判定 |
+| `0x08` | `preCameraName` | const char* | `0x83430C` | 前カメラ名の比較で使用 |
+| `0x10` | `preCameraSwingAngleH` | float | `0x834388` | 前スイング角H |
+| `0x14` | `preCameraSwingAngleV` | float | `0x834390` | 前スイング角V |
+| `0x18` | `preCameraMaxSwingAngleH` | float | `0x834398` | 前最大スイング角H |
+| `0x1C` | `preCameraMaxSwingAngleV` | float | `0x8343A0` | 前最大スイング角V |
+| `0x20` | `isInvalidCollidePreCamera` | bool | `0x834360` | 前カメラ衝突無効 |
+| `0x21` | `isInvalidKeepPreCameraDistance` | bool | `0x834368` | 前距離引継ぎ無効 |
+| `0x22` | `isInvalidKeepPreCameraDistanceIfNoCollide` | bool | `0x834370` | 前距離引継ぎの追加条件 |
+| `0x23` | `isValidResetPreCameraPose` | bool | `0x834378` | 前姿勢リセット |
+| `0x24` | `isValidKeepPreSelfCameraPose` | bool | `0x834380` | 自身の前姿勢の継続 |
+| `0x25` | `_25` | bool | srcの構造体で確認、直接アクセサ未同定 | 縦吸収器が参照 |
+| `0x26` | `isExistAreaAngleH` | bool | `0x8343A8` | エリア角度Hの有無 |
+| `0x28` | `areaAngleH` | float | `0x8343B8` | エリア角度H |
+| `0x2C` | `isExistAreaAngleV` | bool | `0x8343B0` | エリア角度Vの有無 |
+| `0x30` | `areaAngleV` | float | `0x8343C0` | エリア角度V |
+| `0x34` | `isExistNextPoseByPreCamera` | bool | `0x8343C8` | 前カメラ依存の次姿勢フラグ |
+| `0x38` | `nextAngleHByPreCamera` | float | `0x8343D0` | 次姿勢角度H |
+| `0x3C` | `nextAngleVByPreCamera` | float | `0x8343D8` | 次姿勢角度V |
+
+**注意**：構造体の場所が一致することと、「どういう開始時条件で値を設定すべきか」は別。例えば`CameraPoseUpdater::trySwitchCamera`は**前ticketがあるかないか**により`CameraStartInfo`を構成する経路が異なる。[OdysseyDecomp CameraPoseUpdater.cpp L115–207](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Camera/CameraPoseUpdater.cpp#L115-L207)。cloneへの`CameraStartInfo`は単にバイト列をコピーして使えば良い、とは判断していない。
+
+**必須ゲート**：observer用`CameraViewInfo`を適切な寿命で設定し、`startInfo`の前カメラ・エリア・デモ・距離・衝突フラグの出所を確定してから、純正`CameraPoser::appear`を考える。前情報がない新規カメラへの初期化方法はまだ未検証。
+
 ## 4. Codexに求める次の証拠
 
 | 重要度 | 要調査事項 | 成功条件 |
