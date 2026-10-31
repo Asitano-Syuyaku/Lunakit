@@ -9,9 +9,7 @@ int main() {
     assert(!request.consume(&sceneA));
     assert(request.request(&sceneA));
     assert(!request.consume(&sceneB));
-    assert(!request.consume(&sceneA));  // wrong-scene consumption drops the request
-    assert(request.request(&sceneA));
-    assert(request.consume(&sceneA));
+    assert(request.consume(&sceneA));    // another scene must not steal the request
     assert(!request.consume(&sceneA));
     assert(request.request(&sceneA));   // a rejected attempt can be retried
     assert(request.consume(&sceneA));

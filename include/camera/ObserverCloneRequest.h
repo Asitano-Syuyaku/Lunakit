@@ -26,9 +26,20 @@ public:
 
     // Only the scene update thread may consume requests and mark attempts.
     bool consume(const void* scene) {
-        const auto pending = mPending.exchange(0, std::memory_order_acq_rel);
-        return scene && pending != 0 && pending == mGeneration.load(std::memory_order_acquire) &&
-               mAttempted.load(std::memory_order_acquire) != pending && mScene.load(std::memory_order_relaxed) == scene;
+        if (!scene)
+            return false;
+        auto pending = mPending.load(std::memory_order_acquire);
+        if (!pending)
+            return false;
+        if (pending != mGeneration.load(std::memory_order_acquire) || mAttempted.load(std::memory_order_acquire) == pending) {
+            mPending.compare_exchange_strong(pending, 0, std::memory_order_acq_rel);
+            return false;
+        }
+        if (mScene.load(std::memory_order_relaxed) != scene)
+            return false;
+        if (!mPending.compare_exchange_strong(pending, 0, std::memory_order_acq_rel))
+            return false;
+        return pending == mGeneration.load(std::memory_order_acquire);
     }
 
     void markAttempted() {

@@ -49,6 +49,7 @@
 #include <cxxabi.h>
 
 #include "Imgui.hpp"
+#include "camera/ObserverCameraResearch.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowActorBrowse2.h"
@@ -104,12 +105,14 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
         runTas(scene);
 
     free(sceneNerveName);
+    ObserverCameraResearch::runCloneTest(scene);
     orig(scene);
     if (auto* tas = STAS::instance())
         tas->finishFrame();
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
+    ObserverCameraResearch::resetForScene();
     if (auto* manager = DevGuiManager::instance()) {
         if (auto* browser = manager->getWindow<WindowActorBrowse2>(windowNameActorBrowse2))
             browser->resetScene();

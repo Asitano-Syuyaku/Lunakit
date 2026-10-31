@@ -24,7 +24,7 @@ struct CameraPoseUpdater {bool mIsMainView=false;CameraTicket* mTicket=nullptr;C
 struct SceneCameraInfo {int mViewNumMax=0;CameraViewInfo** mViewArray=nullptr;};
 struct CameraDirector {int mCountCameraPoseUpdaters=0;CameraPoseUpdater** mPoseUpdaters=nullptr;SceneCameraInfo* mSceneCameraInfo=nullptr;
  CameraInputHolder* mInputHolder=nullptr;void* mPoserFactory=nullptr;CameraPoserSceneInfo* mPoserSceneInfo=nullptr;
- void* mCameraResourceHolder=nullptr;CameraTargetHolder* mTargetHolder=nullptr;};
+ void* mCameraResourceHolder=nullptr;CameraTargetHolder* mTargetHolder=nullptr;void* mTicketHolder=nullptr;};
 }
 '''
 program = r'''
@@ -41,7 +41,7 @@ int main(){
  CameraTargetBase* targetViews[2]{};CameraTargetHolder targetHolder{2,targetViews,&resource,{&target}};
  CameraPoserSceneInfo sceneInfo{&inputs,&targetHolder};CameraPoserFlag flag;CameraPoser poser{"制限付きフォロー",&sceneInfo,&pv,&flag};CameraTicket ticket{&poser,&id,1};
  CameraPoseUpdater primary{true,&ticket,&pv,&ps},observer{false,nullptr,&ov,&os};CameraPoseUpdater* updaters[]{&primary,&observer};
- CameraDirector director{2,updaters,&scene,&inputs,&resource,&sceneInfo,&resource,&targetHolder};
+ CameraDirector director{2,updaters,&scene,&inputs,&resource,&sceneInfo,&resource,&targetHolder,&resource};
  auto check=[&](){return checkObserverCameraPreflight(&director,true);};
  assert(checkObserverCameraPreflight(&director,false)==Result::UnsupportedBuild);
  assert(checkObserverCameraPreflight(nullptr,true)==Result::DirectorUnavailable);
@@ -61,6 +61,7 @@ int main(){
  flag.isInvalidCollider=true;assert(check()==Result::CollisionUnavailable);flag.isInvalidCollider=false;
  ticket.mPriority=13;assert(check()==Result::InvalidPriority);ticket.mPriority=-1;assert(check()==Result::InvalidPriority);ticket.mPriority=1;
  sceneInfo.inputHolder=nullptr;assert(check()==Result::MissingResources);sceneInfo.inputHolder=&inputs;
+ director.mTicketHolder=nullptr;assert(check()==Result::MissingResources);director.mTicketHolder=&resource;
  targetHolder.mViewTargetSize=1;assert(check()==Result::TargetUnavailable);targetHolder.mViewTargetSize=2;
  targetViews[1]=&otherTarget;assert(check()==Result::TargetMismatch);targetViews[1]=nullptr;
  targetHolder.mTargetArray.value=nullptr;assert(check()==Result::TargetUnavailable);targetHolder.mTargetArray.value=&target;
