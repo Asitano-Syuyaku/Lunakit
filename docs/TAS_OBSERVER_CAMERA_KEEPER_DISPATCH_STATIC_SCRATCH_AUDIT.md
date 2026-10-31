@@ -111,12 +111,14 @@ vptr+0x38 -> CollisionPartsKeeperPtrArray::checkStrikeArrow  0x84B798
 848dc0: ldr x9,[x22]        ; scratchの配列ベース
 ~~~
 
+静的.data内容も直接確認。さらに `0x848D20` のcalleeは**NSO動的シンボル**で `al::KCollisionServer::checkArrow(Vector3f const&, Vector3f const&, sead::FixedRingBuffer<al::KCHitInfo, 512>*, unsigned int*, unsigned int)` と明示される。`x3` に渡すのは `0x1DD9498` の固定領域であり、**512件容量の `KCHitInfo` 用 `FixedRingBuffer` が実際の引数型**であることまで名前と命令で照合できる。[B]
+
 静的.data内容も直接確認:
 
 | VA | 初期データ (LE u64) | 説明 |
 | --- | --- | --- |
 | `0x1DD9498` | `0x1DD94B0` | .data内のバッファ参照 |
-| `0x1DD94A0` | `0x0000000000000200` | 初期値0x200を含む管理ワード、意味は完全未同定 |
+| `0x1DD94A0` | `0x0000000000000200` | `FixedRingBuffer<KCHitInfo,512>` の容量512と整合する管理ワード。個々の32-bit member名までは未同定 |
 | `0x1DD94B0` | `0x0000000000000000` | バッファ領域の先頭 |
 
 `0x1DD9498`は**関数stackやCollisionPartsインスタンス内ではなく、NSOの.dataにある固定アドレス**。`CollisionParts::checkStrikeArrow`はOctree経由でもPtrArray経由でも同じこの関数へ到達するので、少なくともこのscratchの**静的共有**は直接確認できる。[B] 外部calleesがこのバッファをどのように埋めるか、その全てのwrite setは未追跡。
