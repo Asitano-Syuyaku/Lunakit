@@ -73,6 +73,43 @@ ViewRenderer::drawView(ViewInfo const&,...) 0x87E5D8
 
 `getZPassCount`の間接呼び出しや他NSOからの呼び出しはこの2件に含まない。メソッド名だけでなく`0xBC8E84`の実動的シンボルで`agl::cull::OcclusionQuery::getZPassCount`を確認。[B]
 
+## 4.1 下流getZPassCountは「前スロット」をCPUキャッシュ無効化後に読む [B]
+
+`agl::cull::OcclusionQuery::getZPassCount(u64*)` VA`0xBC8E84`、size`0xBC`の実命令をさらに追跡:
+
+~~~asm
+bc8ea0: ldrb w8,[x20,#0x8]   ; current query slot index
+bc8ea8: cmp w8,#0
+bc8eac: sub x9,x8,#0x1
+bc8eb0: mov w8,#0x2
+bc8eb4: csel x8,x8,x9,eq     ; slot = current==0 ? 2 : current-1
+bc8eb8: lsl x21,x8,#5       ; slot * 0x20
+bc8ebc: add x22,x20,#0x40  ; GPUMemBlockBase
+...
+bc8ec8: bl 0x773464       ; agl::GPUMemAddrBase ctor (block,slotOffset)
+bc8ed4: bl 0x773630       ; agl::GPUMemAddrBase::invalidateCPUCache(0x10)
+...
+bc8ee8: blr x8             ; indirect function: pointer/address resolution（詳細未同定）
+bc8ef4: bl 0x773b88       ; GPUMemBlockBase::getByteOffset()
+bc8f04: ldr x8,[x8,x21]   ; computed slotのu64
+bc8f0c: str x8,[x19]      ; caller-supplied u64*へ返す
+bc8f1c: bl 0x773630       ; invalidateCPUCache(0x10) 再呼出し
+bc8f2c: cmp x8,#0        ; nonzeroならbool=true
+~~~
+
+`0xBC8E84`は**現queryスロット番号と別の「1つ前」のスロットを選ぶ**。これはバッファ三重化に整合する実証であり、`currentIndex`が0..2の範囲で回るという外部契約はなお未確認。[B/I]
+
+**GPU待機についての区別**: この関数の直接BLからは`GPUMemAddrBase::invalidateCPUCache`を確認できるが、**GPUのfence/waitを直接呼ぶ命令は確認されない**。しかし`0xBC8EE8`に間接呼び出しがあり、さらに上位のレンダリング同期契約が未監査であるため、**「絶対に待たない」「前フレームの確定結果を必ず返す」までは言えない**。キャッシュ無効化はそれ自体GPU完了の保証と同義ではない。[B/I]
+
+引数にslotを明示する別overload `getZPassCount(u64*,int)` VA`0xBC8F40`は`0xBC8F58`で渡されたindexをそのまま`index*0x20`に変換し、同様に`invalidateCPUCache`→u64 readを実施。[B]
+
+再検証:
+
+~~~bash
+llvm-objdump -d --start-address=0xbc8e84 --stop-address=0xbc8f40 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0xbc8f40 --stop-address=0xbc8fe8 /tmp/observer-nso-audit/text.o
+~~~
+
 ## 5. 実際の「GPU結果→アクターのeffect状態変更」 [B]
 
 `MoonBasementFallObjFunction::updateOnOffCalcEffect(bool*, al::LiveActor*)`: VA`0x2BFA58`、size`0x178`。
@@ -128,7 +165,7 @@ print('PASS: occlusion query and effect feedback instructions')
 
 ## 8. 未解決P0
 
-1. `agl::cull::OcclusionQuery::getZPassCount(0xBC8E84)`が読取を同期するか、以前のframeのGPU結果を返すか。**結果鮮度とスケジューラ条件**をさらに追跡。
+1. `agl::cull::OcclusionQuery::getZPassCount(0xBC8E84)`が**current==0ならslot2、そうでなければcurrent-1**の32-byte間隔のslotを読み、`invalidateCPUCache(0x10)`を行うことは確認済み。ただし間接call・上流fenceによるGPU待機や何フレーム前の結果か、結果鮮度の保証は未解決。
 2. `MoonBasementFallObjFunction`等の`on/offCalcAndDrawEffect`以外の直接/間接callerと、effect状態変更がgameplayやTAS結果へ波及するか。
 3. observer描画におけるGPU queryの再利用・view index資源制約・結果の独立化可能性。
 4. 既存のasync clipping更新と衝突fixed scratchの非干渉は別P0。GPUの安全化だけで全体の非干渉は成立しない。
