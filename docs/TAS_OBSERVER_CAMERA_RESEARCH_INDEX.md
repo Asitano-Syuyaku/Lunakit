@@ -73,7 +73,7 @@
 | Collision keeper dispatch | **Octree/PtrArray/Dynamicのvtable+0x38実体を確認、+0x08の切替先を特定** | 他NSOによる外部keeper登録と再入契約 |
 | 衝突の固定KCHitInfo ring buffer | **.data 0x1DD9498のFixedRingBuffer<KCHitInfo,512>参照を確認** | 下流checkArrowによる全write set・同期/スレッド契約 |
 | ArrowHitInfo結果ポインタ寿命 | **Director+0x30へ再利用、一般APIはborrowed pointer、カメラwrapperは即値コピー** | 他callerのポインタ保持寿命、追加queryでの上書き時系列 |
-| GPU occlusion→CPU effect状態 | **GPU ZPassCountをMoonBasementFallObjFunctionが取得し、effect計算・描画のON/OFFへ使用** | query結果鮮度/再利用・追加描画の影響、物理/TASへの波及 |
+| GPU occlusion→CPU effect状態 | **GPU ZPassCountをMoonBasementFallObjFunctionが取得しeffect ON/OFFに使用。getterは前スロットをCPU cache invalidation後に読む** | GPU fence/何frame前か、追加描画の影響と物理/TASへの波及 |
 | render-only描画の分離 | **明示Camera/Projection引数を持つViewRenderer入口、内部で共有GPU subsystemへupdateを確認** | drawView保存/復元、index寿命・view GPU/texture、ゲーム用SceneCameraInfoからの分離 |
 | view0由来のLOD・stage switch | **ModelLodCtrlがview0 CameraPos/FOV、SwitchAreaTargetInfoがview0 CameraAtを読む** | 観賞用描画がview0を一瞬でも変えないこと、カリング/スイッチ/LOD不変 |
 | 観賞用有効viewによるactor更新集合変更 | **ClippingJudgeが全有効viewのfrustum union、LiveActor::endClippedがmovement executorへ再登録** | Observer専用render viewによるTAS gameplay clip集合隔離 |
