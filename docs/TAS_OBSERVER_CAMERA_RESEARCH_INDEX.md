@@ -16,6 +16,7 @@
 | [TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md) | **レール切替・角度Nerveの詳細** | Keeper変更時のフラグとNerve7オブジェクト、AngleCtrlの4つの専用確保領域、オフライン再検証 |
 | [TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md) | **角度更新ABI・入力の出所** | UpdateInfoの0x64バイト配置、スタック上生成、感度/スナップショット/ターゲット判定の実呼出し |
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md) | **角度制御Nerveの副作用監査** | 8個のNerveオブジェクト、7 exe*の直接書込先とBLR検査、専用Nerve contextの生成・更新 |
+| [TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md](TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md) | **初回CameraStartInfoの生成経路** | 初回/切替の全フィールド出所、StartParamCtrl/AreaObjへの書き込み、switcher/poser/param転送の副作用、再検証コード |
 | [TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md) | **初期化時の共有参照キャッシュ** | createCameraのsceneInfo注入順、FollowLimit ColliderのCollisionDirector*キャッシュ、Snapshot sceneInfo*キャッシュの命令証拠 |
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md) | **角度Nerve8件と副作用境界** | Nerve静的オブジェクト→vptr→thunkの実証、User/Water/Flyer/Interpの直接書き込み先、再検証手順 |
 | [TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md) | **衝突副作用の条件** | `IsInvalidSearchCollisionParts` とCollider `+0x48D`、Director`+0x08/+0x10/+0x18`の書き込みと復帰 |
@@ -48,7 +49,7 @@
 | NSO 1.0.0同一性・主要関数 | 確認済み | 実行環境でのversion gate |
 | Cloneの生成 | 既存Yuzu診断成功 | 更新後の状態比較 |
 | FollowLimitのVTable dispatch | **NSOデータ＋BLRで照合済み** | オブジェクト生存期間 |
-| `CameraStartInfo`のバイナリ配置 | **19フィールド照合済み** | 純正初回起動時の各値の作成法 |
+| `CameraStartInfo`のバイナリ配置と生成元 | **19フィールド照合、初回/切替の構築分岐と値の出所を確認** | FollowLimit::startの下流処理、独立起動時の入力整合性 |
 | ステージBYMLキー | **37個の直参照を抽出済み** | 各ステージでの実際の値・分岐 |
 | 2D Galaxy処理 | **生成／起動／更新／適用を特定** | Nerve遷移と他状態の分離 |
 | レール制限 | **view別RailRider更新を特定** | view1が他機能に使われない条件 |
@@ -57,12 +58,13 @@
 | CameraAngleVerticalCtrlのNerve | **8静的Nerveと4主要exeの直接storeを追跡** | transitive call、start/snap処理、setNerve経由の副作用 |
 | sceneInfo初期化時の参照キャッシュ | **Collider+0x18にCollisionDirector*、SnapshotCtrl+0x18にSnapshotSceneInfo*を直接保持** | 更新時の共有書き込みとscene破棄時の寿命 |
 | Collider共有状態 | **BYML gateと3経路を特定** | フレーム内の他使用者・同期・復元前後 |
+| StartParamCtrlの共有副作用 | **選択AreaObj+0x6Dへの条件付き書き込みを確認** | エリア判定の条件と書込がTASへ波及する経路 |
 | 通常カメラへの影響ゼロ | **未証明** | TAS同一実行条件での状態比較 |
 | 描画・カリング分離 | **未完了** | draw hook順とviewport、被クリップアクターの欠落 |
 
 ## 4. 次の静的解析の優先順位
 
-**P0**：`CameraPoserFollowLimit::start 0x0C7E80`と`CameraPoseUpdater::trySwitchCamera 0x837A88`の初期化パラメータ構築、共有CollisionDirectorの再入性と状態遷移。`FollowLimit::init`で[Collider/SnapshotのsceneInfo参照キャッシュを実命令で確定](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md)。残りのsubobjectキャッシュ・共有状態への書き込みを追跡。
+**P0**：`trySwitchCamera 0x837A88`の[CameraStartInfo初回/切替構築とStartParamCtrlのAreaObj副作用](TAS_OBSERVER_CAMERA_STARTINFO_PROVENANCE_AUDIT.md)は命令で確定。続けて`FollowLimit::start 0x0C7E80`がdefault StartInfoを処理する詳細、`CameraParamTransfer`のcallback、共有CollisionDirectorの再入性を追う。`FollowLimit::init`の[Collider/Snapshot参照キャッシュ](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md)を考慮し残存キャッシュも確認。
 
 **P1**：`trySwitchLimitObj`の切替とAngleCtrl専有ヒープは[レール詳細監査](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md)、`CameraAngleUpdateInfo`の出所・値コピーは[ABI監査](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md)、8つのAngleCtrl Nerveと主要4関数の直接書き込みは[副作用監査](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md)を参照。残るのはAngleCtrlの全callee、sceneInfo/targetの実共有経路。続けて`CameraAngleVerticalCtrl::update`、`FollowLimit::trySwitchLimitObj`、`CameraVerticalAbsorber2DGalaxy::exe*`、水中・キャプチャ・デモ、描画前カリング。
 
