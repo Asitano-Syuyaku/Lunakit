@@ -69,6 +69,20 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 - `Scene::initLiveActorKit` はカメラ数を `LiveActorKit` の初期化とグラフィックス設定の両方に使い、`initLiveActorKitWithGraphics` は別に渡されたグラフィックス設定を使う。カメラ数を増やすだけではビュー・描画バッファの整合性が保証されない。参照：[Scene.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/master/lib/al/Library/Scene/Scene.cpp)。
 - `GameSystem::drawMain` には `src/main.cpp` の `DrawMainHook` と既存 Freecam のフックが入る。高速TAS中には `DrawMainHook.orig` を直接使う経路もある。観賞用の差し替え位置を決める際はフック順・直接呼び出し・Freecam併用時を実測し、すべての描画が同じ経路を通ると仮定しない。
 
+### 1.0.0実行ファイルからの追加調査
+
+ユーザーのNSPから実行部分のみを抽出し、ビルドID `3CA12DFAAF9C82DA064D1698DF79CDA1` を確認。以下はこの1.0.0実行ファイルでの解析で、他バージョンへアドレスを流用しない。
+
+- `CameraDirector::init`（`0x83108c`）は各ビューのループ内で、それぞれ別の開始・終了リクエスト配列と `CameraSwitcher` を生成している。診断で空だった view 1 には、独立した切り替え経路を持たせられる可能性がある。
+- `al::startCameraSub`（`0x83c430`）は `startCamera` と異なり、2番目のビュー用リクエスタを選ぶ。いずれも対象の ticket の状態を書き換えるため、既存の ticket を再利用せず別に生成する必要がある。
+- `CameraDirector::createCamera`（`0x831860`）は引数の登録フラグが false のとき共有 `CameraTicketHolder` への登録を飛ばす一方、poserの初期化と対象IDに基づくパラメータ読み込みを行う。別 ticket の候補だが、配置初期化・所有権・リソースの生存期間は未確認。
+- `CameraDirector::setViewCameraInput`（`0x831f74`）は指定スロットへ入力ポインタを直接書く。範囲チェックも以前のポインタの保存も行わないため、呼び出し側で入力枠と寿命を保証し、終了・シーン遷移時に元に戻す必要がある。
+- `CameraDirector::update`（`0x831994`）はビューごとに姿勢更新を行う。一方、対象や衝突など共通データはビュー更新の前に処理する。view 1 を有効化したときに描画・クリッピング・ゲームロジックへ副作用がないか、実機での検証が必要。
+- 代替案として、view 1 をゲーム全体に有効化せず、別 poser を独立したビュー情報で明示的に更新する方法も調査する。`CameraPoser::movement` は角度制御・衝突・補間などの状態を更新するため、poser本体だけでなく関連する内部オブジェクトも独立している必要がある。`CameraViewInfo`・入力ホルダー・ターゲットや共有サービスの参照方法と副作用は未確認。
+- `CameraSwitchRequestInfo` のコンストラクタ（`0x83a570`）は優先度ごとに4件の要求領域を確保するが、`addRequest`（`0x83a5cc`）は範囲を確認せず書き込む。未使用ビュー・独立したキュー・空き状況を検証せずに要求してはならない。
+
+`include/camera/ObserverCameraPreflight.h` は、1.0.0・未使用のview 1・未使用の入力・独立した空の要求キュー・衝突が有効な「制限付きフォロー」等を読み取りで検査する部品。`tests/test_observer_camera_preflight.py` は占有・異常時に拒否することを検証する。まだゲームには接続されておらず、成功してもカメラの作成や更新の安全性までは証明しない。
+
 ### 実装途中の部品
 
 `include/camera/ObserverCameraInput.h` は、外部から渡された物理入力のスナップショットを `ICameraInput` として保持する部品。L/Rの押下を次のカメラ更新まで保持し、その更新でのみ通知する。コントローラーの取得、TAS側への接続、観賞用カメラの生成は行わない。まだゲーム内には接続されておらず、この部品だけでは機能を利用できない。`tests/test_observer_camera_input.py` は入力保持・押下判定・解除を検証する。

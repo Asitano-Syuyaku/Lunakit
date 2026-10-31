@@ -49,4 +49,14 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and not line.split()[-1].startswith("_ZN11InputHelper")]
     if unexpected:
         raise SystemExit("unexpected physical input dependency: " + ", ".join(unexpected))
-print("PASS: target observer helpers avoid the checked axis, projection and physical-input imports")
+    source.write_text('#include "camera/ObserverCameraPreflight.h"\n'
+                      'ObserverCameraPreflight check(const al::CameraDirector* p) '
+                      '{ return checkObserverCameraPreflight(p,true); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "strcmp"]
+    if unexpected:
+        raise SystemExit("unexpected preflight dependency: " + ", ".join(unexpected))
+print("PASS: target observer helpers avoid the checked game symbol imports")
