@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the observer input with target flags and inspect its dependencies."""
+"""Compile observer camera helpers with target flags and inspect dependencies."""
 import argparse
 import json
 from pathlib import Path
@@ -29,4 +29,15 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     for axis in ("ex", "ey", "ez"):
         if f"_ZN4sead7Vector3IfE2{axis}E" in symbols:
             raise SystemExit(f"unexpected axis-symbol dependency: {axis}")
-print("PASS: target observer input object does not import static Vector3 axis symbols")
+    source.write_text('#include "camera/ScopedObserverCameraDraw.h"\n'
+                      'void check(sead::LookAtCamera& c, al::Projection& p, al::Projection& b, '
+                      'const al::Projection& q) { ScopedObserverCameraDraw::Pose v{}; '
+                      'ScopedObserverCameraDraw::Backup backup(b); '
+                      'ScopedObserverCameraDraw s(c,p,backup,v,q); asm volatile("" ::: "memory"); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if "_ZN4sead21PerspectiveProjectionD1Ev" in symbols:
+        raise SystemExit("unexpected PerspectiveProjection destructor dependency")
+print("PASS: target observer helpers avoid the checked axis and projection destructor imports")
