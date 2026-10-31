@@ -90,6 +90,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 
 `include/camera/ScopedObserverViewInfo.h` は、1回の同期的な更新中だけupdaterの参照先を別の `CameraViewInfo` に差し替え、シーンに登録されたview 1情報の `isValid` を変更しないための未接続部品。コピーした情報は姿勢・投影などを共有する。`tests/test_observer_view_info.py` は登録ビューの有効状態を変えずに更新・復元できることを模擬環境で検証し、ターゲット向けコンパイルではコピーと差し替えが新しいゲームシンボルを要求しないことを確認する。実用化には、poserがコピーを保持している間の寿命、シーン遷移時の復元、ゲームによる共有参照の副作用の検証が必要。
 
+`include/camera/ObserverCameraClone.h` は、検査を通過した通常の追従カメラから、同じ設定IDで未登録・未開始の別カメラを生成するための未接続部品。1.0.0の生成関数とシーンヒープを呼び出し側で安全に用意する必要がある。生成後もシーン情報等は共有されているため、このままでは更新してはならない。`tests/test_observer_camera_clone.py` は登録フラグ、元カメラの情報、拒否条件を模擬環境で検証する。実ゲームでの生成やシーン破棄時のメモリ管理は未検証。
+
 ### 実装途中の部品
 
 `include/camera/ObserverCameraInput.h` は、外部から渡された物理入力のスナップショットを `ICameraInput` として保持する部品。L/Rの押下を次のカメラ更新まで保持し、その更新でのみ通知する。コントローラーの取得、TAS側への接続、観賞用カメラの生成は行わない。まだゲーム内には接続されておらず、この部品だけでは機能を利用できない。`tests/test_observer_camera_input.py` は入力保持・押下判定・解除を検証する。

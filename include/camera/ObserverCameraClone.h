@@ -1,0 +1,79 @@
+#pragma once
+
+#include "al/Library/Camera/CameraPoserFactory.h"
+#include "al/Library/Camera/CameraTicketId.h"
+#include "camera/ObserverCameraPreflight.h"
+
+// This prepares an unregistered, unstarted native camera only. The caller must
+// select and verify the game's 1.0.0 function, use a scene-owned heap with
+// sufficient space, run on the game thread, and limit attempts per scene. No
+// object returned here may outlive the scene. Creation is not side-effect free.
+using ObserverNativeCameraCreate = al::CameraTicket* (*)(al::CameraDirector*, al::CameraPoser*,
+                                                         const al::PlacementId*, const char*, s32,
+                                                         const sead::Matrix34f&, bool);
+
+enum class ObserverCameraCloneStatus {
+    Created,
+    PreflightFailed,
+    MissingCreateFunction,
+    FactoryUnavailable,
+    FactoryEntryUnavailable,
+    DuplicateFactoryEntry,
+    PoserCreationFailed,
+    CameraCreationFailed,
+    UnexpectedCameraState,
+};
+
+struct ObserverCameraCloneResult {
+    ObserverCameraCloneStatus status;
+    ObserverCameraPreflight preflight;
+    al::CameraTicket* ticket;
+};
+
+inline ObserverCameraCloneResult createObserverCameraClone(al::CameraDirector* director, bool isVersion100,
+                                                           ObserverNativeCameraCreate create) {
+    const auto preflight = checkObserverCameraPreflight(director, isVersion100);
+    if (preflight != ObserverCameraPreflight::Ready)
+        return {ObserverCameraCloneStatus::PreflightFailed, preflight, nullptr};
+    if (!create)
+        return {ObserverCameraCloneStatus::MissingCreateFunction, preflight, nullptr};
+
+    auto* factory = director->mPoserFactory;
+    if (!factory->mFactoryEntries || factory->mNumFactoryEntries <= 0 || factory->mNumFactoryEntries > 512)
+        return {ObserverCameraCloneStatus::FactoryUnavailable, preflight, nullptr};
+
+    const auto* originalTicket = director->mPoseUpdaters[0]->mTicket;
+    const auto* originalPoser = originalTicket->mPoser;
+    al::CameraPoserCreatorFunction creator = nullptr;
+    bool found = false;
+    for (s32 i = 0; i < factory->mNumFactoryEntries; ++i) {
+        const auto& entry = factory->mFactoryEntries[i];
+        if (!entry.name || std::strcmp(entry.name, originalPoser->mPoserName) != 0)
+            continue;
+        if (found)
+            return {ObserverCameraCloneStatus::DuplicateFactoryEntry, preflight, nullptr};
+        found = true;
+        creator = entry.creationFunction;
+    }
+    if (!creator)
+        return {ObserverCameraCloneStatus::FactoryEntryUnavailable, preflight, nullptr};
+
+    auto* poser = creator(originalPoser->mPoserName);
+    if (!poser || poser == originalPoser)
+        return {ObserverCameraCloneStatus::PoserCreationFailed, preflight, nullptr};
+
+    const auto* id = originalTicket->mTicketId;
+    auto* ticket = create(director, poser, id->getPlacementId(), id->getSuffix(), originalTicket->mPriority,
+                          originalPoser->mViewMtx, false);
+    if (!ticket)
+        return {ObserverCameraCloneStatus::CameraCreationFailed, preflight, nullptr};
+
+    // A valid unregistered clone has separate mutable flags and has not been
+    // attached to a view. Shared scene services are expected and still need
+    // isolation before the poser is ever updated.
+    if (ticket == originalTicket || ticket->mPoser != poser || ticket->mPriority != originalTicket->mPriority ||
+        ticket->mIsActiveCamera || poser->mViewInfo || !poser->mPoserFlag || poser->mPoserFlag == originalPoser->mPoserFlag ||
+        poser->mSceneInfo != originalPoser->mSceneInfo)
+        return {ObserverCameraCloneStatus::UnexpectedCameraState, preflight, nullptr};
+    return {ObserverCameraCloneStatus::Created, preflight, ticket};
+}

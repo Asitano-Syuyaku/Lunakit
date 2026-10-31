@@ -70,4 +70,14 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if symbols.strip():
         raise SystemExit("unexpected private view dependency: " + symbols.strip())
+    source.write_text('#include "camera/ObserverCameraClone.h"\n'
+                      'ObserverCameraCloneResult check(al::CameraDirector* d, ObserverNativeCameraCreate f) '
+                      '{ return createObserverCameraClone(d,true,f); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "strcmp"]
+    if unexpected:
+        raise SystemExit("unexpected native-camera clone dependency: " + ", ".join(unexpected))
 print("PASS: target observer helpers avoid the checked game symbol imports")
