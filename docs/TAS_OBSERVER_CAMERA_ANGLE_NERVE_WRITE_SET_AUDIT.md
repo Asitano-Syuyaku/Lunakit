@@ -72,6 +72,30 @@
 2. `exeUserCtrl`の`startTargetInterpoleByStep(0xC5C78)`など直接calleeについては`controller+0xC0/+0xC4/+0xB0/+0xC8`への書込みを確認したが、すべての数学系calleeの全再入性・スレッド安全性までは完了していない。
 3. 独立AngleCtrlでも、**入力情報を作る`FollowLimit::movement`は別**。ターゲットの読み方、衝突配列、レールRider、主カメラのカリングへ波及する可能性は残る。特に共有Directorの書込リスクは[衝突状態機械](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)で別途確定済み。
 
+## 3.1 NerveExecutorの所有関係まで静的に追跡 [B]
+
+上表の「clone専用AngleCtrlへの書込み」の前提をさらに検査した。`CameraAngleVerticalCtrl::ctor(0xC56CC)`の`0xC56EC`は`al::NerveExecutor::NerveExecutor(0x959518)`を呼ぶ。基底ctorの`0x959524`は、`x0=AngleCtrl*`の先頭にvptrと`+0x08` nullを保存する。
+
+AngleCtrlのctor末尾`0xC5818–0xC5830`は、初期Nerve（.data`0x1C7CF30`のいずれか）と`w2=0`を渡して`al::NerveExecutor::initNerve(0x959588)`へtail branchする。
+
+- `0x95959C`で`0x30`バイトを`operator new(0x72CBD8)`に要求。
+- `0x9595B8`で新しいメモリへ`0x9595E4`（Nerve用コンテキストの初期化）を呼ぶ。`0x9595FC`で`context+0x10`に静的Nerve*、`0x959600`で`context+0x00`に**AngleCtrl owner pointer**、`0x959604`で`context+0x18`にstep=0、`0x959608–0x959610`で補助領域を初期化。
+- `0x9595C0`でこの新規割当`context*`を`AngleCtrl+0x08`に保存。**別AngleCtrlなら別contextを確保する**ことを実命令で確認。
+- `NerveExecutor::updateNerve(0x9595D4)`は`AngleCtrl+0x08`をロードし、非nullなら`0x959640`へ進む。`0x959650–0x9596A0`がcontextにあるNerve*とownerを使って`BLR`で上表のNerve thunkを呼び、`0x9596A4–0x9596AC`が`context+0x18`のstepを進める。
+- `al::setNerve(0x959AF4)`はvirtual getterからcontextを得て`0x959734`の設定処理へ進む。`0x95976C`で`context+0x10`に次の静的Nerve*を保存、`0x959770`で`context+0x18`を-1にする。ただし`0x959754–0x959764`には既存Nerveの仮想コールバックがあり、その副作用は別途監査が必要。
+
+これは**cloneごとにNerve contextが確保される**ことの直接証拠。ただしstaticなNerve object/vtableは共通の読み取り参照を使う。共有静的データが完全に不変であるか、hookや外部スレッドが書かないかまでの実行時証明ではない。
+
+再検証:
+
+~~~bash
+llvm-objdump -d --start-address=0xc56cc --stop-address=0xc5834 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x959518 --stop-address=0x9596e8 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x959af4 --stop-address=0x959b20 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x959734 --stop-address=0x959780 /tmp/observer-nso-audit/text.o
+~~~
+
+
 ## 4. オフライン再現コード [B]
 
 [REPRODUCE](TAS_OBSERVER_CAMERA_REPRODUCE.md)で展開した`text.bin`/`data.bin`を読む。これはゲームを起動せず、対象バイナリを読み取るのみ。
@@ -134,7 +158,7 @@ llvm-objdump -d --start-address=0xc73f4 --stop-address=0xc74d0 /tmp/observer-nso
 
 ## 5. 今後の重点ゲート
 
-- **P0**: AngleCtrlの専用NerveKeeper/サブオブジェクトをctor→NerveExecutor→破棄まで監査。`updateNerve/setNerve`の書込みが専用インスタンスか、sharedなdispatch資源があるか。
+- **進捗**: AngleCtrlのctor→NerveExecutor::initNerveで0x30バイトの専用contextを確保し、ownerポインタとstepの初期化を確認。**残るP0**は既存Nerveのvirtual exit callback、破棄側の寿命、共有の静的Nerve/vtableの不変性の検査。
 - **P0**: `FollowLimit::movement`でのPose/Target/Collision/Rail更新を呼ぶ順序と、observer専用入力に接続した際の共有副作用。値コピーだけでは安全を証明しない。
 - **P1**: `exeSnap(0xC71DC)`と`0xC741C`の関係をもう一段追跡し、スナップショット遷移の状態名/意味を区別。
 - **P1**: すべての直接calleeを対象にした静的な関数間write-set監査と、extern参照/静的global書込みの有無。
