@@ -18,6 +18,7 @@
 | [TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md](TAS_OBSERVER_CAMERA_ANGLE_NERVE_WRITE_SET_AUDIT.md) | **角度制御Nerveの副作用監査** | 8個のNerveオブジェクト、7 exe*の直接書込先とBLR検査、専用Nerve contextの生成・更新 |
 | [TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md](TAS_OBSERVER_CAMERA_FOLLOWLIMIT_INITIAL_ANGLE_AUDIT.md) | **FollowLimit初回角度とViewInfo依存** | 8段階の初期角度優先順位、視線ベクトルの参照先、2つのisFirstCalc、初回startのfallback分岐 |
 | [TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md) | **パラメータ転送callback監査** | 名前2段照合、24Bテーブル、旧/新poser引数、登録なしと未解明の間接calleeを分離 |
+| [TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md) | **render-only描画の共有状態境界** | ViewRendererの明示camera API、drawView→GraphicsSystemInfo::updateViewGpu、preDrawの全view参照、view0 LOD・stage switch |
 | [TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md) | **観賞用カメラの先行表示・非同期・TAS干渉** | 有効viewのunion→actor clipping解除→movement executor変更、3並列worker/event、stage/worldロードと区別 |
 | [TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md) | **KCollisionServer実書き込み** | 固定FixedRingBuffer<KCHitInfo,512>の+0x10件数・24B要素を書換、caller読戻し、再入性未証明 |
 | [TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md) | **Collision keeper vtableと共通固定scratch** | Octree/PtrArray/Dynamicの実関数先、選択時のactiveKeeper、KCHitInfo 512件リングバッファへの共通参照、77直接BL |
@@ -71,6 +72,8 @@
 | Collision keeper dispatch | **Octree/PtrArray/Dynamicのvtable+0x38実体を確認、+0x08の切替先を特定** | 他NSOによる外部keeper登録と再入契約 |
 | 衝突の固定KCHitInfo ring buffer | **.data 0x1DD9498のFixedRingBuffer<KCHitInfo,512>参照を確認** | 下流checkArrowによる全write set・同期/スレッド契約 |
 | ArrowHitInfo結果ポインタ寿命 | **Director+0x30へ再利用、一般APIはborrowed pointer、カメラwrapperは即値コピー** | 他callerのポインタ保持寿命、追加queryでの上書き時系列 |
+| render-only描画の分離 | **明示Camera/Projection引数を持つViewRenderer入口、内部で共有GPU subsystemへupdateを確認** | drawView保存/復元、index寿命・view GPU/texture、ゲーム用SceneCameraInfoからの分離 |
+| view0由来のLOD・stage switch | **ModelLodCtrlがview0 CameraPos/FOV、SwitchAreaTargetInfoがview0 CameraAtを読む** | 観賞用描画がview0を一瞬でも変えないこと、カリング/スイッチ/LOD不変 |
 | 観賞用有効viewによるactor更新集合変更 | **ClippingJudgeが全有効viewのfrustum union、LiveActor::endClippedがmovement executorへ再登録** | Observer専用render viewによるTAS gameplay clip集合隔離 |
 | ClippingActorHolderの並列更新 | **3 worker、Event待機、ClippingRequestKeeper反映を確認** | observer書換時のdata race・スレッド更新順・frame-synchronized phase |
 | Camera依存のstage/world先行ロード | **通常stageName/scenarioNo・worldIdによる資源要求を確認。cameraPos直接トリガは未発見** | actor個別resource要求/LOD/描画遅延初期化のcaller検証 |
@@ -84,9 +87,11 @@
 
 ## 4. 次の静的解析の優先順位
 
-**P0（新規最重要）**：[観賞用カメラの先行表示/非同期/clip監査](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)で、**`SceneCameraInfo.isValid`にobserverを追加すると、純正`ClippingJudge`の有効view unionから`LiveActor::endClipped`→movement executor再登録が起こり得る**ことを、固定ソースとNSO命令で確認。3 workerの`ClippingActorHolder::updateAsync`もイベント同期付きで存在し、「非同期の実在」と「競合/読み込み順ズレの発生未確認」を区別。stage/worldロードのcameraPosトリガは調査した経路では未発見。**Observerをゲーム用viewに追加する方式は現時点P0不採用**。次はrender-only viewの分離と、actor resource/LODの副作用を調査。
+**P0（render-only描画）**：[描画共有状態境界監査](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md)を追加。ViewRendererには明示camera/projectionを受ける`calcView(0x87E480)` / `drawView(0x87E504)` があるが、draw本体は`GraphicsSystemInfo::updateViewGpu(0x879C98)`からshadow/fog/occlusion/postprocessingへ共有更新し、`preDrawGraphics(0x879A04)`はSceneCameraInfoのview配列を読む。**draw APIだけでrender-onlyの完全非干渉は未証明**。さらに`ModelLodCtrl::update`はview0 pos/FOV、`SwitchAreaTargetInfo::update`はview0 cameraAtを読み、`OnCondition=2`はstage switchを切替可能。**view0をobserverに差し替えず、gameplay view valid/clip集合を不変にする**のが優先。次はdraw passのGPU状態・view-index lifespanと表示欠落の扱い。
 
-**P0（衝突）**：[keeper dispatch/固定scratch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)から[下流ring書込監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)まで追い、`CollisionParts::checkStrikeArrow→KCollisionServer::checkArrow`が`.data 0x1DD9498`の`FixedRingBuffer<KCHitInfo,512>`内の**+0x10件数と24-byte要素を変更**することを確認。[ArrowHitInfo寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)と合わせ、static ring/Director scratchの再入とゲーム側の結果利用順序を追う。
+**P0（async clipping）**：[先行表示/非同期/clip監査](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)で、追加valid view→ClippingJudge和集合→LiveActor::endClipped→movement executor再登録を確認。3 worker/event同期が存在するが、cameraPosによるstage/world先行ロードや実際の非同期raceは未確認。
+
+**P0（衝突）**：[keeper dispatch/固定scratch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)と[下流ring書込監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)で、`CollisionParts::checkStrikeArrow→KCollisionServer::checkArrow`の固定`FixedRingBuffer<KCHitInfo,512>`件数・24-byte要素更新を確認。[ArrowHitInfo寿命](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)を含め、再入/同期は未証明。
 
 **P1**：`trySwitchLimitObj`の切替とAngleCtrl専有ヒープは[レール詳細監査](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md)、`CameraAngleUpdateInfo`の出所・値コピーは[ABI監査](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md)、8つのAngleCtrl Nerveと主要4関数の直接書き込みは[副作用監査](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md)を参照。残るのはAngleCtrlの全callee、sceneInfo/targetの実共有経路。続けて`CameraAngleVerticalCtrl::update`、`FollowLimit::trySwitchLimitObj`、`CameraVerticalAbsorber2DGalaxy::exe*`、水中・キャプチャ・デモ、描画前カリング。
 
