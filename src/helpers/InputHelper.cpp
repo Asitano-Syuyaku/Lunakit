@@ -30,6 +30,7 @@ nn::hid::MouseState InputHelper::prevMouseState{};
 
 ulong InputHelper::selectedPort = -1;
 bool InputHelper::isReadInput = true;
+bool InputHelper::hasControllerState = false;
 bool InputHelper::toggleInput = false;
 bool InputHelper::enableScroll = true;
 
@@ -42,7 +43,7 @@ void InputHelper::updatePadState() {
     setIsHandheldMode();
 
     prevControllerState = curControllerState;
-    tryGetContState(&curControllerState, selectedPort);
+    hasControllerState = tryGetContState(&curControllerState, selectedPort);
 
     prevKeyboardState = curKeyboardState;
     nn::hid::GetKeyboardState(&curKeyboardState);

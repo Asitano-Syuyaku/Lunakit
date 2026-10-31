@@ -7,6 +7,10 @@ class InputHelper {
 public:
     static void updatePadState();
 
+    // Whether the most recent physical-controller read used a supported style.
+    // Callers that need fresh input must not use the last state after failure.
+    static bool hasCurrentControllerState() { return hasControllerState; }
+
     static void setPort(u64 port) { selectedPort = port; }
 
     static void initKBM();
@@ -172,6 +176,7 @@ private:
     static ulong selectedPort;
 
     static bool isReadInput;
+    static bool hasControllerState;
     static bool toggleInput;
     static bool enableScroll;
 };

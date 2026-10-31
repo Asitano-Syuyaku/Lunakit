@@ -40,4 +40,13 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if "_ZN4sead21PerspectiveProjectionD1Ev" in symbols:
         raise SystemExit("unexpected PerspectiveProjection destructor dependency")
-print("PASS: target observer helpers avoid the checked axis and projection destructor imports")
+    source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
+                      'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and not line.split()[-1].startswith("_ZN11InputHelper")]
+    if unexpected:
+        raise SystemExit("unexpected physical input dependency: " + ", ".join(unexpected))
+print("PASS: target observer helpers avoid the checked axis, projection and physical-input imports")
