@@ -114,6 +114,42 @@ c8588: bl 0x836168
 
 `getStrikeArrowInfoNum`で公開される管理バッファの件数も新しい問い合わせでリセット・上書きされ得るため、同一フレームに以前の結果を参照する既存システムがいれば意味が変わり得る。[I] **同時更新の発生や破損を実ゲームで観測したという主張ではない**。
 
+## 4.2 さらに重要：以前の`director+0x08`切替は今回のstrike先にも影響する [B/I]
+
+`CollisionDirector::checkStrikeArrow`の最終dispatchを追跡すると：
+
+~~~asm
+847398: ldr x0,[x19,#0x8]    ; **director->active collision keeper**
+84739c: ldr x8,[x0]         ; keeper vptr
+8473a0: ldr x8,[x8,#0x38] ; virtual strike implementation
+8473a4: ldr x1,[x19,#0x30] ; shared ArrowHitInfo array
+8473a8: add x2,sp,#0x8    ; hit query record with filters
+8473ac: blr x8             ; dispatch to current active keeper
+~~~
+
+[既存collision状態監査](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)の`validate/invalidateCollisionPartsPtrArray`は、**まさにこの`director+0x08`**を切り替える：
+
+~~~asm
+8475c8: ldr x8,[x0,#0x18] ; validate: pool keeper
+8475cc: str x1,[x8,#0x8]  ; pool's selected CollisionParts*
+8475d0: ldr x8,[x0,#0x18]
+8475d4: str x8,[x0,#0x8]  ; active keeper := pool
+
+8475dc: ldr x8,[x0,#0x10] ; invalidate: base keeper
+8475e0: str x8,[x0,#0x8]  ; active keeper := base
+~~~
+
+従って**2系統は独立した安全領域ではない**。
+
+- `CameraArrowCollider::update`のvalidateパスが`director+0x08`をpoolに切り替える。
+- `FollowLimit::start`の初回衝突が同じDirectorの`checkStrikeArrow`に到達すると、**その時点の`+0x08`をvtableの対象**にして衝突計算をする。[B]
+- 前のvalidateがベースへ復元されない状態なら、cloneの初回query（またはゲーム本来の別query）が異なるkeeperへdispatchされ得る。[B/I]
+- 一方、`getFirstPolyOnArrow`の`+0x20/+0x28`フィルタ・`+0x30`ヒットバッファは、このactive keeper選択とは**別に共有可変**である。
+
+**安全性への含意**：`IsInvalidSearchCollisionParts`の個別フラグだけで対処する案や、衝突問い合わせを任意の描画フック時点で追加する案は、`active keeper`とフィルタ・ヒットバッファの双方の順序を保証できない。再入し得るか、どの時点で基底keeperへ戻すべきかはゲーム実行を伴わない段階では未証明。[I]
+
+実命令の再検証には`llvm-objdump -d --start-address=0x84738c --stop-address=0x8473b4`と`--start-address=0x8475c8 --stop-address=0x8475e8`を使用する。`0x847398`は`f9400660`、`0x8473A0`は`f9401d08`、`0x8473AC`は`d63f0100`、`0x8475D4`は`f9000408`、`0x8475E0`も`f9000408`。[B]
+
 ## 5. FollowLimit固有Collider::startは別経路 [B]
 
 `FollowLimit::start`の`0xC88C8 ldr x0,[poser,#0x190]` → `0xC88CC bl 0x972448`は**派生`CameraArrowCollider::start`**。
