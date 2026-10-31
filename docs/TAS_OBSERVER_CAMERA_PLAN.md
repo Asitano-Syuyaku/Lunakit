@@ -85,6 +85,8 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 
 TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。表示するのは現在の状態のみで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。実ゲーム上の構造体の解釈や表示内容は未検証。
 
+2026-11-01、ユーザーのエミュレーターで通常ステージを診断した結果：ビュー2枠、入力2枠。view 0 は「制限付きフォロー」、有効、チケット優先度1、switcherあり、collision disabled flag は no、入力は default。view 1 はチケットなし・無効・switcherあり・入力は default。これは1つの観測時点の結果であり、他のステージやデモ中も同じとは限らない。view 1 の枠を使用できる可能性はあるが、既存のチケットや poser を共有せずに作成・切り替え・更新できることは未検証。
+
 ユーザーへ提示した `build-hakkun/LunaKit-observer-camera-diagnostics.zip` は診断追加時点の `ed2dc77` 相当の試験ビルド。既存インストール向けに `subsdk4` と必要な衝突描画シェーダーを含むが、実機・エミュレーター起動は未検証。後続の入力部品は未接続で、このZIPには含まれない。
 
 ## 未確定事項
