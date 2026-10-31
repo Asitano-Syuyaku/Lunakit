@@ -84,7 +84,7 @@ inline ObserverCameraPreflight checkObserverCameraPreflight(const al::CameraDire
         return ObserverCameraPreflight::CollisionUnavailable;
     if (ticket->mPriority < 0 || ticket->mPriority >= 13)
         return ObserverCameraPreflight::InvalidPriority;
-    if (!director->mPoserFactory || !director->mPoserSceneInfo || !director->mCameraResourceHolder || !director->mTargetHolder ||
+    if (!director->mPoserFactory || !director->mPoserSceneInfo || !director->mCameraResourceHolder || !director->mTargetHolder || !director->mTicketHolder ||
         poser->mSceneInfo != director->mPoserSceneInfo || poser->mViewInfo != primary->mViewInfo ||
         director->mPoserSceneInfo->inputHolder != inputs || director->mPoserSceneInfo->targetHolder != director->mTargetHolder)
         return ObserverCameraPreflight::MissingResources;

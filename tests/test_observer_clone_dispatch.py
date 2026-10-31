@@ -6,13 +6,20 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = (root / "src/devgui/windows/WindowTASTools.cpp").read_text()
-start = source.index("void ObserverCameraResearch::runCloneTest(")
-brace = source.index("{", start)
-end, depth = brace + 1, 1
-while depth:
-    depth += (source[end] == "{") - (source[end] == "}")
-    end += 1
-function = source[start:end]
+def extract_function(signature):
+    start = source.index(signature)
+    brace = source.index("{", start)
+    end, depth = brace + 1, 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[start:end]
+
+functions = "\n".join(extract_function(signature) for signature in (
+    "void ObserverCameraResearch::resetForScene(",
+    "al::CameraTicket* ObserverCameraResearch::getPreparedClone(",
+    "void ObserverCameraResearch::runCloneTest(",
+))
 program = r'''
 #include "camera/ObserverCloneRequest.h"
 #include <cassert>
@@ -21,11 +28,12 @@ program = r'''
 #include <cstdarg>
 #include <cstring>
 #include <vector>
+namespace al {struct CameraTicket {};}
 struct Vector {int x=0,y=0,z=0;};
 struct Matrix {int value=0;};
 struct Camera {Vector mPos,mAt,mUp;Matrix matrix;const Matrix& getMatrix()const{return matrix;}};
-struct Updater {int* mTicket=nullptr;Camera mLookAtCamera;};
-struct TicketHolder {int mNumTickets=0;int* mDefaultTicket=nullptr;};
+struct Updater {al::CameraTicket* mTicket=nullptr;Camera mLookAtCamera;};
+struct TicketHolder {int mNumTickets=0;al::CameraTicket* mDefaultTicket=nullptr;};
 struct Director {Updater** mPoseUpdaters=nullptr;TicketHolder* mTicketHolder=nullptr;};
 namespace al {
 struct Kit {Director* director=nullptr;Director* getCameraDirector(){return director;}};
@@ -54,19 +62,21 @@ enum class ObserverCameraPreflight {Ready,Failed};
 ObserverCameraPreflight readiness=ObserverCameraPreflight::Ready;
 ObserverCameraPreflight checkObserverCameraPreflight(Director* d,bool){return d?readiness:ObserverCameraPreflight::Failed;}
 using ObserverNativeCameraCreate=void(*)();
-struct CloneResult {int status=0;};int cloneCalls=0;
-CloneResult createObserverCameraClone(Director*,bool,ObserverNativeCameraCreate create){assert(create && sead::activeHeap==&al::heap);++cloneCalls;return {};}
+enum class ObserverCameraCloneStatus {Created};
+struct CloneResult {ObserverCameraCloneStatus status=ObserverCameraCloneStatus::Created;al::CameraTicket* ticket=nullptr;};int cloneCalls=0;al::CameraTicket fakeClone;bool modifyRegistry=false;
+CloneResult createObserverCameraClone(Director* director,bool,ObserverNativeCameraCreate create){assert(create && sead::activeHeap==&al::heap);++cloneCalls;if(modifyRegistry)++director->mTicketHolder->mNumTickets;return {ObserverCameraCloneStatus::Created,&fakeClone};}
 ObserverCloneRequest sObserverCloneRequest;
-namespace ObserverCameraResearch {void runCloneTest(al::Scene*);}
+const al::Scene* sObserverCloneScene=nullptr;al::CameraTicket* sObserverCloneTicket=nullptr;
+namespace ObserverCameraResearch {void resetForScene();al::CameraTicket* getPreparedClone(al::Scene*);void runCloneTest(al::Scene*);}
 '''
-program += function + "\n"
+program += functions + "\n"
 program += r'''
 int main(){
  constexpr std::size_t offset=0x831860;
  const unsigned char expected[]={0xff,0xc3,0x01,0xd1,0xfa,0x67,0x02,0xa9,0xf8,0x5f,0x03,0xa9,0xf6,0x57,0x04,0xa9};
  std::vector<unsigned char> text(offset+sizeof(expected));
  std::memcpy(text.data()+offset,expected,sizeof(expected));hk::ro::module.range={reinterpret_cast<std::uintptr_t>(text.data()),text.size()};
- int ticket=0;Updater updater;updater.mTicket=&ticket;Updater* updaters[]{&updater};TicketHolder holder{3,&ticket};
+ al::CameraTicket ticket;Updater updater;updater.mTicket=&ticket;Updater* updaters[]{&updater};TicketHolder holder{3,&ticket};
  Director director{updaters,&holder};al::Kit kit{&director};al::Scene scene{true,&kit};currentScene=&scene;
  STAS::instance()->running=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);
  STAS::instance()->running=false;hk::ro::module.supported=false;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);hk::ro::module.supported=true;
@@ -76,9 +86,17 @@ int main(){
  al::heap.free=1;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);al::heap.free=3*1024*1024;
  al::heap.max=1;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);al::heap.max=200*1024;
  readiness=ObserverCameraPreflight::Failed;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);readiness=ObserverCameraPreflight::Ready;
+ modifyRegistry=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);
+ assert(cloneCalls==1 && sObserverCloneTicket==nullptr);modifyRegistry=false;holder.mNumTickets=3;sObserverCloneRequest.resetForScene();
  assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);
- assert(cloneCalls==1 && sead::activeHeap==nullptr && !sObserverCloneRequest.request(&scene));
- sObserverCloneRequest.resetForScene();assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==2);
+ assert(cloneCalls==2 && sead::activeHeap==nullptr && !sObserverCloneRequest.request(&scene));
+ assert(sObserverCloneScene==&scene && sObserverCloneTicket==&fakeClone);
+ assert(ObserverCameraResearch::getPreparedClone(&scene)==&fakeClone);
+ scene.mIsAlive=false;assert(!ObserverCameraResearch::getPreparedClone(&scene));scene.mIsAlive=true;
+ currentScene=nullptr;assert(!ObserverCameraResearch::getPreparedClone(&scene));currentScene=&scene;
+ inStage=false;assert(!ObserverCameraResearch::getPreparedClone(&scene));inStage=true;
+ ObserverCameraResearch::resetForScene();assert(!ObserverCameraResearch::getPreparedClone(&scene));
+ assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==3);
 }
 '''
 with tempfile.TemporaryDirectory(prefix="lunakit-clone-dispatch-") as directory:

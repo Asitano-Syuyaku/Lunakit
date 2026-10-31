@@ -41,6 +41,9 @@ WindowTASTools::WindowTASTools(DevGuiManager* parent, const char* winName, bool 
 
 namespace {
 ObserverCloneRequest sObserverCloneRequest;
+// Only accessed on the scene update thread; memory belongs to the scene heap.
+const al::Scene* sObserverCloneScene = nullptr;
+al::CameraTicket* sObserverCloneTicket = nullptr;
 }
 
 bool ObserverCameraResearch::requestCloneTest(const al::Scene* scene) {
@@ -49,6 +52,13 @@ bool ObserverCameraResearch::requestCloneTest(const al::Scene* scene) {
 
 void ObserverCameraResearch::resetForScene() {
     sObserverCloneRequest.resetForScene();
+    sObserverCloneScene = nullptr;
+    sObserverCloneTicket = nullptr;
+}
+
+al::CameraTicket* ObserverCameraResearch::getPreparedClone(al::Scene* scene) {
+    return scene && scene == sObserverCloneScene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
+               ? sObserverCloneTicket : nullptr;
 }
 
 void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
@@ -99,7 +109,7 @@ void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
     }
 
     // The unregistered object remains owned by the scene heap until reload.
-    // No references are retained here and it is never started or updated.
+    // It is never started or updated by this test.
     const auto* originalTicket = director->mPoseUpdaters[0]->mTicket;
     const auto originalPos = director->mPoseUpdaters[0]->mLookAtCamera.mPos;
     const auto originalAt = director->mPoseUpdaters[0]->mLookAtCamera.mAt;
@@ -120,8 +130,14 @@ void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
                                   std::memcmp(&camera.getMatrix(), &originalMatrix, sizeof(originalMatrix)) == 0 &&
                                   director->mTicketHolder->mNumTickets == originalCount &&
                                   director->mTicketHolder->mDefaultTicket == originalDefault;
-    Logger::log("Observer clone test: creation=%d; subsequent preflight=%d; primary pose/registry unchanged=%d; camera not started\n",
-                static_cast<int>(result.status), static_cast<int>(after), primaryUnchanged ? 1 : 0);
+    const bool prepared = result.status == ObserverCameraCloneStatus::Created && result.ticket &&
+                          after == ObserverCameraPreflight::Ready && primaryUnchanged;
+    if (prepared) {
+        sObserverCloneScene = scene;
+        sObserverCloneTicket = result.ticket;
+    }
+    Logger::log("Observer clone test: creation=%d; subsequent preflight=%d; primary pose/registry unchanged=%d; prepared=%d; camera not started\n",
+                static_cast<int>(result.status), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
 static const char* observerPreflightText(ObserverCameraPreflight status) {
@@ -229,10 +245,14 @@ bool WindowTASTools::tryUpdateWinDisplay() {
             Logger::log("Observer camera check: %s\n", readinessText);
         ImGui::TextWrapped("Experimental: creates one inactive camera per stage, released on stage reload.");
         if (ImGui::Button("Test inactive camera creation")) {
-            if (!tas->isRunning() && readiness == ObserverCameraPreflight::Ready && ObserverCameraResearch::requestCloneTest(scene))
-                Logger::log("Observer clone test: queued\n");
+            if (tas->isRunning())
+                Logger::log("Observer clone test: not queued (TAS running)\n");
+            else if (readiness != ObserverCameraPreflight::Ready)
+                Logger::log("Observer clone test: not queued (preflight: %s)\n", readinessText);
+            else if (!ObserverCameraResearch::requestCloneTest(scene))
+                Logger::log("Observer clone test: not queued (scene unavailable or already attempted)\n");
             else
-                Logger::log("Observer clone test: not queued (TAS running, preflight, or already attempted)\n");
+                Logger::log("Observer clone test: queued\n");
         }
     }
     return true;

@@ -112,7 +112,8 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
-    ObserverCameraResearch::resetForScene();
+    if (scene && al::isEqualString(scene->mName.cstr(), "StageScene"))
+        ObserverCameraResearch::resetForScene();
     if (auto* manager = DevGuiManager::instance()) {
         if (auto* browser = manager->getWindow<WindowActorBrowse2>(windowNameActorBrowse2))
             browser->resetScene();
