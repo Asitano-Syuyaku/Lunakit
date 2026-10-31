@@ -124,3 +124,16 @@ TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュ
 - 手動操作の入力デバイスと操作方法。
 - 固定カメラやデモ中など、通常カメラ側が操作を制限する場面の正確な扱い。
 - 実装規模と対応可能な制限の範囲。最初の調査結果に応じて見積もりを更新する。
+
+## 2026-11-01：静的逆解析の引き継ぎ資料
+
+以下はSMO 1.0.0のユーザー保有`main-100`と[OdysseyDecomp固定コミット](https://github.com/MonsterDruide1/OdysseyDecomp/tree/696db2ff5ed558b053c753de420504b8682f24b0)を照合した**調査結果**。実装の成功やTAS非干渉の保証ではない。Codex等の次の担当者は、既存の推測や`master`へのリンクだけに依存せず、各証拠を再取得すること。
+
+1. [逆解析の全体整理](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md)：候補方式、主要関数、根拠区分、未解決ゲート。
+2. [Codex用の出典・命令アドレス台帳](TAS_OBSERVER_CAMERA_PROVENANCE.md)：OdysseyDecomp/LunaKitの**コミット固定・行番号付き**出典22箇所と、NSO命令の証跡22件。
+3. [`main-100`再検証手順](TAS_OBSERVER_CAMERA_REPRODUCE.md)：NSO SHA-256／build ID／3セグメントSHA-256／動的シンボル表／直接BLの取り出し、LLVM逆アセンブルの**実行済みコマンド**。
+4. [共有状態・衝突副作用監査](TAS_OBSERVER_CAMERA_SIDE_EFFECT_AUDIT.md)：FollowLimitの派生メンバー確保、init/start/movement/calcの呼び出し順、CollisionDirectorへの書き込み、カリング・描画分離のリスク。
+
+**主要新情報**：`FollowLimit +0x190`の派生Colliderと`CameraPoser +0xD0`の基底Colliderは別物。`CameraArrowCollider::update`下流の`CollisionDirector::validateCollisionPartsPtrArray`はシーン管理ポインタに実際に書き込む。カメラ専用の独立cloneでも共有CollisionDirectorの副作用は未解決。`FollowLimit::movement`は基底movementへ進み、基底がvirtual`update()`を呼ぶ。安易な追加updateは二重実行の危険がある。
+
+この段階の調査ではゲーム側の新しい更新実験やコードの実装を行っていない。`main-100`のバイナリそのものはリポジトリへ登録していない。
