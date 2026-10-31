@@ -24,6 +24,8 @@ public:
 
     void render();
 
+    bool isFull() const { return mRenderQueue.isFull(); }
+
     void pushPoint(sead::Vector3f trans, float size, sead::Color4f col) {
         push<PrimitiveTypePoint>(trans, size, col);
     }
@@ -56,12 +58,16 @@ public:
         push<PrimitiveTypeTriangle>(tri, color);
     }
 
-    void pushHitSensor(al::LiveActor* actor, HitSensorRenderTypes sensorTypes, float opacity) {
-        push<PrimitiveTypeHitSensor>(actor, sensorTypes, opacity, -1);
+    void pushHitSensor(al::HitSensor* sensor, float opacity) {
+        push<PrimitiveTypeHitSensor>(sensor, opacity);
     }
 
-    void pushHitSensor(al::LiveActor* actor, HitSensorRenderTypes sensorTypes, float opacity, int sensorIdx) {
-        push<PrimitiveTypeHitSensor>(actor, sensorTypes, opacity, sensorIdx);
+    void pushHitSensorKeeper(al::HitSensorKeeper* sensorKeep, HitSensorRenderTypes sensorTypes, float opacity) {
+        push<PrimitiveTypeHitSensorKeeper>(sensorKeep, sensorTypes, opacity, -1);
+    }
+
+    void pushHitSensorKeeper(al::HitSensorKeeper* sensorKeep, HitSensorRenderTypes sensorTypes, float opacity, int sensorIdx) {
+        push<PrimitiveTypeHitSensorKeeper>(sensorKeep, sensorTypes, opacity, sensorIdx);
     }
 
     void pushBezierCurve(al::BezierCurve* curve, u32 percision, sead::Color4f color) {
