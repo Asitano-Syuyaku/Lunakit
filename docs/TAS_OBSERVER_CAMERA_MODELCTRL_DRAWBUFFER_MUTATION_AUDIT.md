@@ -28,6 +28,28 @@ ModelDrawBufferUpdater::executeUpdateAsync    0x941D64
 
 `ModelCtrl::updateModelDrawBuffer(0x93FE7C)`を直接BLするのは、本.textの全BLスキャンでは`0x9425E8`の1件。virtual等を含めると全呼出し元の数ではない。
 
+### 2.1 共有DrawBufferCounterは三重化、初期値0 [D/B]
+
+[LiveActorKit.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/LiveActor/LiveActorKit.h)の型宣言:
+
+~~~cpp
+struct ModelDrawBufferCounter {
+    s32 maxDrawBuffer = 3;
+    s32 currentDrawBuffer = 0;
+};
+~~~
+
+[ActorExecuteFunction.cpp](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Project/LiveActor/ActorExecuteFunction.cpp)は:
+
+~~~cpp
+counter->currentDrawBuffer =
+    (counter->currentDrawBuffer + 1) % counter->maxDrawBuffer;
+~~~
+
+[ModelDrawerBase.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Model/ModelDrawerBase.h)は`const ModelDrawBufferCounter* mModelDrawBufferCounter`をメンバーとして保持。実NSO`getDrawBufferIndex(0x942508)`は`[drawer+0x28]→[counter+0x04]`を読む（固定ヘッダの`void getDrawBufferIndex()`宣言とは戻り値型が一致しないため**実ABIはNSOを採用**）。[B/D]
+
+**3バッファであることと、各GPUモデルが常に3本の同一形式のバッファを持つことは別**。各モデル内の`ModelCtrl+0x158`の意味/初期値や、GPU側のbuffer ownershipは引き続き監査が必要。観賞用描画のため共有counterを進めない。[I]
+
 ## 3. ModelCtrl::updateModelDrawBufferはread-onlyではない [B]
 
 `al::ModelCtrl::updateModelDrawBuffer(int)` VA`0x93FE7C`、size`0x150`。関数内:
