@@ -20,6 +20,7 @@
 | [TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md](TAS_OBSERVER_CAMERA_PARAM_TRANSFER_CALLBACK_AUDIT.md) | **パラメータ転送callback監査** | 名前2段照合、24Bテーブル、旧/新poser引数、登録なしと未解明の間接calleeを分離 |
 | [TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md](TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md) | **GPU occlusion triple slotと全viewマスク** | 新規Query mask=0xFF、calcでslot mod3更新、draw_はviewMaskで選びcurrent slotを使用、CPUはprevious slotを読む |
 | [TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md](TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md) | **view配列境界・preDraw null参照** | CameraDirectorの固定maxViewNum、SceneCameraInfo::initViewInfo無境界store、preDrawはisValid=falseでもCameraViewInfoを無条件参照、view0専用drawSystem |
+| [TAS_OBSERVER_CAMERA_SUB_RENDERER_VIEW1_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_SUB_RENDERER_VIEW1_GATE_AUDIT.md) | **純正SubCameraRendererのview1依存** | tryCaptureがSceneCameraInfo.viewArray[1]とisValidを直接確認、無効viewではcaptureをskip、同機構直接流用は非干渉を満たさない |
 | [TAS_OBSERVER_CAMERA_MODELCTRL_DRAWBUFFER_MUTATION_AUDIT.md](TAS_OBSERVER_CAMERA_MODELCTRL_DRAWBUFFER_MUTATION_AUDIT.md) | **描画バッファ更新の実書き込み** | ModelDrawerBufferUpdate→ModelCtrl/G3D/UBO、+0x15Cの生産消費と3バッファ共有、追加実行不採用 |
 | [TAS_OBSERVER_CAMERA_MODELCTRL_CALCVIEW_STATE_FEEDBACK_AUDIT.md](TAS_OBSERVER_CAMERA_MODELCTRL_CALCVIEW_STATE_FEEDBACK_AUDIT.md) | **calcViewはread-onlyでない** | GPU Zpass結果からModelCtrlの表示flag・DisplayList失効、+0x15C描画バッファ再要求へ波及 |
 | [TAS_OBSERVER_CAMERA_DRAWBUFFER_ASYNC_DISPLAYLIST_AUDIT.md](TAS_OBSERVER_CAMERA_DRAWBUFFER_ASYNC_DISPLAYLIST_AUDIT.md) | **モデル描画bufferの非同期時系列** | ModelDrawBufferUpdaterのdraw table worker・Event、display list再生成、共有ExecuteDirector、二度呼びの危険 |
@@ -80,6 +81,7 @@
 | 衝突の固定KCHitInfo ring buffer | **.data 0x1DD9498のFixedRingBuffer<KCHitInfo,512>参照を確認** | 下流checkArrowによる全write set・同期/スレッド契約 |
 | ArrowHitInfo結果ポインタ寿命 | **Director+0x30へ再利用、一般APIはborrowed pointer、カメラwrapperは即値コピー** | 他callerのポインタ保持寿命、追加queryでの上書き時系列 |
 | GPU occlusion view mask / ring slot | **ModelOcclusionQuery ctorのmask=0xFF、全view許容。GPU drawは同一queryのcurrent slot、CPU getterはprevious slot、calcは%3更新** | 複数viewのGPU result resolve挙動と時間差 |
+| 純正SubCameraRendererの直接流用 | **tryCaptureはviewArray[1]のnonnull/CameraViewInfo.isValidを確認しinvalidなら早期終了** | 独立camera/texture compositingへの転用範囲、gameplay viewを有効化しない方法 |
 | SceneCameraInfo view index境界 | **Ctor固定容量、initViewInfoが無検査store、preDrawがnull viewを無条件参照** | 各stageのmaxViewNumとGPU各配列容量の整合 |
 | ModelCtrl描画bufferの生産・消費 | **ModelKeeper::calc/ModelCtrl::calcViewが+0x15Cへ+0x158をコピーし、ModelDrawerBufferUpdateがCalculate*して+0x15Cを減算** | 3バッファ時系列、GPU/UBOへの描画完了・読取り同期 |
 | calcViewのGPU→CPU→DisplayListフィードバック | **ModelCtrl::calcViewがgetZPassCountを読み、表示flag・DisplayList無効化・描画buffer更新counterを再設定** | occlusionの追加passによる結果差分・別frameへの影響 |
@@ -101,7 +103,7 @@
 
 ## 4. 次の静的解析の優先順位
 
-**P0（表示用viewの独立性）**：[view配列容量/null参照監査](TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md)で、SceneCameraInfo固定view数・initViewInfoの無境界store・GraphicsSystemInfo::preDrawGraphicsからのnull非検査参照・drawViewのview0専用処理を確定。追加view番号の任意確保や、isValid=falseなら全処理がskipするとみなす方式は危険。[描画共有状態境界監査](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md)の明示camera/projection APIも共有GPU状態更新を行う。**view0のCameraPos/At/FOV、SceneCameraInfo有効view集合は不変**を最優先する。
+**P0（表示用viewの独立性）**：[view配列容量/null参照監査](TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md)で、SceneCameraInfo固定view数・initViewInfoの無境界store・GraphicsSystemInfo::preDrawGraphicsからのnull非検査参照・drawViewのview0専用処理を確定。追加view番号の任意確保や、isValid=falseなら全処理がskipするとみなす方式は危険。[純正SubCameraRenderer監査](TAS_OBSERVER_CAMERA_SUB_RENDERER_VIEW1_GATE_AUDIT.md)でも、`tryCapture(0x87CA30)`が`SceneCameraInfo.viewArray[1]`の実ポインタと`isValid`を検査し、invalidならcaptureを行わないことを確認。**純正SubCameraRendererの直接流用だけではvalid viewのgameplay clipping混入を回避できない**。[描画共有状態境界監査](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md)の明示camera/projection APIも共有GPU状態更新を行う。**view0のCameraPos/At/FOV、SceneCameraInfo有効view集合は不変**を最優先する。
 
 **P0（GPU occlusionの追加描画副作用）**：[3-slot/query mask監査](TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md)で、ModelOcclusionQueryのデフォルトview mask=0xFF、OcclusionQueryDrawer::calcでquery slotを(slot+1)%3、draw_でviewMaskを確認してcurrent slotを使用、getZPassCountでprevious slotを読むことを命令で連結。**追加view1も通常maskでGPU queryに参加し、同一queryの同一slotを使い得る**。GPU queryを2回発行したときのGPU側結果resolve/上書き/加算は未解析。[CPU effectフィードバック監査](TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md)のModelCtrl/MoonBasementの結果利用も考慮。
 
