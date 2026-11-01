@@ -27,6 +27,7 @@
 #include "camera/ObserverCameraClone.h"
 #include "camera/ObserverCameraResearch.h"
 #include "camera/ObserverCloneRequest.h"
+#include "camera/ObserverDrawSite.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -163,6 +164,32 @@ static const char* observerPreflightText(ObserverCameraPreflight status) {
     return "unknown";
 }
 
+// Read-only signature check. The hypothetical target is the callsite itself;
+// an actual future hook must separately check its own branch reachability.
+static ObserverDrawSiteStatus checkNativeDrawCode(const hk::ro::RoModule* module) {
+    if (!module)
+        return ObserverDrawSiteStatus::MissingData;
+    const auto text = module->text();
+    if (text.start() > UINTPTR_MAX - ObserverDrawSite::callOffset)
+        return ObserverDrawSiteStatus::BranchOutOfRange;
+    return ObserverDrawSite::check(module->getBuildId(), 16,
+                                   reinterpret_cast<const std::uint8_t*>(text.start()), text.size(),
+                                   text.start() + ObserverDrawSite::callOffset);
+}
+
+static const char* nativeDrawCodeText(ObserverDrawSiteStatus status) {
+    switch (status) {
+    case ObserverDrawSiteStatus::Ready: return "matched";
+    case ObserverDrawSiteStatus::MissingData: return "module or build ID unavailable";
+    case ObserverDrawSiteStatus::BuildMismatch: return "unsupported game build";
+    case ObserverDrawSiteStatus::TextTooSmall: return "game code unavailable";
+    case ObserverDrawSiteStatus::DrawCodeMismatch: return "stage draw code differs";
+    case ObserverDrawSiteStatus::NativeFunctionMismatch: return "native camera helper code differs";
+    case ObserverDrawSiteStatus::BranchOutOfRange: return "invalid game code address";
+    }
+    return "unknown";
+}
+
 // Read-only research information. Never call camera updates or keep these
 // pointers after the UI frame; the scene owns the entire camera graph.
 static void drawCameraDiagnostics(const al::CameraDirector* director) {
@@ -243,6 +270,9 @@ bool WindowTASTools::tryUpdateWinDisplay() {
         ImGui::Text("Observer check: %s", readinessText);
         if (ImGui::Button("Write camera check to log"))
             Logger::log("Observer camera check: %s\n", readinessText);
+        if (ImGui::Button("Check native draw code"))
+            Logger::log("Observer native draw code: %s (read-only; future hook reachability not checked)\n",
+                        nativeDrawCodeText(checkNativeDrawCode(mainModule)));
         ImGui::TextWrapped("Experimental: creates one inactive camera per stage, released on stage reload.");
         if (ImGui::Button("Test inactive camera creation")) {
             if (tas->isRunning())

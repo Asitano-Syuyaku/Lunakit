@@ -116,6 +116,8 @@ TAS Tools の実験ボタン `Test inactive camera creation` は、TASとFreecam
 
 `include/camera/ObserverDrawSite.h` は将来の描画フック候補について、1.0.0のbuild ID、`StageScene::drawMain` 全体の照合値、投影コピーコンストラクタとLookAt行列更新の先頭、AArch64のbranch到達範囲を検査する部品。FNV照合値はコード変更の検出用であり暗号学的な認証ではない。`tests/test_observer_draw_site.cpp` が版違い・コード変更・範囲外などの拒否を模擬し、実NSOの照合値は `scripts/verify_observer_research.py` で確認できる。この部品もフックを導入せず、コード一致は実行時の安全性を証明しない。
 
+TAS Tools の `Check native draw code` ボタンはこの照合を実行し、結果をデバッグログへ出す。読み取り専用で、仮のbranch先を使っているため実際にフック先へ到達可能かどうかは検査しない。ゲームへの描画フックはまだ追加していない。
+
 なお、1.0.0の `StageScene::drawMain` 先頭のフレーム確保命令とローカル配置を照合すると、投影のコピー先 `sp+0x40` とLookAtカメラ `x29-0xe0` は当該呼び出し時点で `0x1f0` バイト離れる。これは解析上の候補であり、未検証のポインタ演算をゲームに接続する根拠にはしない。特に両コピーの寿命、追加modによる書換、特殊描画、GPU結果の処理を先に確認する。
 
 `include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。特に、同じ更新区間にゲーム本体が入力を読む場合や別スレッドが関数を呼ぶ場合は、区間だけで判別してはならない。
