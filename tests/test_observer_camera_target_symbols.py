@@ -40,6 +40,15 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if "_ZN4sead21PerspectiveProjectionD1Ev" in symbols:
         raise SystemExit("unexpected PerspectiveProjection destructor dependency")
+    source.write_text('#include "camera/ObserverDrawCopy.h"\n'
+                      'bool check(const al::SceneCameraInfo& s, sead::LookAtCamera& c, '
+                      'const ObserverDrawPose& p) { return applyObserverDrawCopy(s,c,p); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected private draw-pose dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
