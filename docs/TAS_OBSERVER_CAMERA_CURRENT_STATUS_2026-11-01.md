@@ -1,0 +1,154 @@
+# TAS観賞用カメラ — 現状の要約・設計判断・次の作業
+
+更新日: **2026-11-01**  
+対象: LunaKit `feature/tas-observer-camera`、Super Mario Odyssey **1.0.0** (`main-100`)  
+調査段階: **静的逆解析は進行中／観賞用カメラの独立動作・TAS非干渉は未証明**
+
+> **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
+
+## 1. 目的を一文で
+
+**TASが使うカメラ・入力・プレイヤーの移動方向・物理・ゲーム進行はそのままに、物理コントローラーで操作できるマリオ追従の観賞用視点を画面に表示する。** 壁への衝突、角度・距離制限、ステージごとのレール／水中／2D／演出制限は、可能な限りSMOの純正カメラ処理を使いたい。
+
+ゲーム内部で参照される「TAS用カメラ」と、プレイヤーが見る「観賞用カメラ」は**役割を分離**する。TASに影響を与えないことが最優先。全アクターの完全表示や純正制限の完全再現が両立しない場合は、未対応・制限として明記する。
+
+## 2. 現在地（最初にこれだけ見ればよい）
+
+| 項目 | 現在の判断 |
+| --- | --- |
+| SMO 1.0.0の主要カメラ関数・内部ABI | **多数のNSO命令・vtable・分岐先・BYMLパラメータを静的照合済み**。別バージョンへの流用不可 |
+| 独立カメラcloneの生成 | 既存の**未登録・未開始clone生成**に限る診断実績はある。移動・描画・純正制限を含む独立動作は未確認 |
+| 純正FollowLimit／角度・レール・水中・2D | 初期化、入力・角度Nerve、開始条件、パラメータ等を相当程度解析。**共有衝突状態や各ステージ特殊処理をまだ安全化できていない** |
+| 観賞用view1を`SceneCameraInfo`で有効化 | **避ける**。純正`ClippingJudge`が全有効viewの視野を使い、アクターの移動更新集合が変わり得る |
+| 本体モデルのカリングを解除して表示 | **避ける**。`endClipped`／`onDrawClipping`はmovement executor、hit sensor、effect等に触る |
+| 描画passやGPU/モデル更新をもう1回実行 | **避ける**。occlusion結果、GPU共有状態、描画バッファ・DisplayList・カウンタを変更し得る |
+| **現在の描画方式の第一候補** | **既存の主描画1回のCamera／Projectionだけ観賞用に差し替える。ゲーム用`SceneCameraInfo`は不変** |
+| この第一候補の安全性 | **未証明**。GPU occlusion→CPUフィードバック、カメラ行列・特殊描画との整合、遠方アクターの欠落が残る |
+| TASが実際にずれるか | **未検証**。静的には干渉経路を特定できたが、実動作での発生条件は測っていない |
+| 現在の作業範囲 | **ドキュメント・静的解析のみ**。今回の整理でもC++編集、ゲーム/Yuzu/実機実行はしない |
+
+## 3. 最も有力な構成
+
+~~~text
+                       通常のゲームフレーム
+     ┌───────────────────────────────────────────────────┐
+     │ TAS入力 → 純正CameraDirector / SceneCameraInfo    │
+     │                ↓                                  │
+     │ ゲーム用view0でプレイヤー入力・stage switch・LOD  │
+     │ ゲーム用view0でactor clipping・物理・TAS状態更新  │
+     │                │                                  │
+     │                └── **絶対に変更しない**             │
+     └───────────────────────────────────────────────────┘
+                            ↓ 描画フェーズ
+       観賞用カメラ状態（物理入力をTAS入力から分離）
+                            ↓
+       独立したLookAtCamera / Projection の整合する行列
+                            ↓
+       StageScene::drawMain の**既存1回の** drawView(0,...)
+           に渡す描画用引数だけ変更する（研究候補）
+                            ↓
+                       観賞用視点を表示
+~~~
+
+この方式が有力なのは、**追加view登録によるゲームのカリング変更**と、**追加描画／追加モデル更新による二重実行**の両方を設計上避けられるから。ただし、「render-only」という名称だけでGPU／CPU共有状態から隔離されたことにはならない。
+
+実描画の境界:
+
+- `StageScene::drawMain`: `0x4CCAF8`。view0のカメラと投影を**スタックにコピー**。
+- `0x4CCEEC`: `ViewRenderer::drawView(0,...)` 呼び出し。
+- `0x4CD018`: 条件付き`ChromakeyDrawer::drawChromakey`も**同じスタックCamera/Projection**を使用する。`drawView`のレジスタ引数だけ差し替えると特殊描画と視点がずれる可能性。
+- `sead::LookAtCamera`: 行列`+0x08`、eye`+0x38`、at`+0x44`、up`+0x50`。**位置・注視点だけ変更しても行列は自動更新されない**。ProjectionもFOVだけでなく内部行列を整合させる必要がある。
+
+参照：[単一pass設計候補](TAS_OBSERVER_CAMERA_SINGLE_PASS_RENDER_OVERRIDE_GATE.md)／[StageScene呼び出し](TAS_OBSERVER_CAMERA_STAGESCENE_DRAWMAIN_CALLSITE_AUDIT.md)／[スタックCameraの利用者](TAS_OBSERVER_CAMERA_SINGLE_PASS_STACK_CAMERA_CONSUMERS_AUDIT.md)／[LookAtCamera行列ABI](TAS_OBSERVER_CAMERA_LOOKAT_MATRIX_COHERENCE_AUDIT.md)。
+
+## 4. TASへの干渉は何が危険なのか
+
+### A. 観賞用カメラが「先を映す」と非同期化する？
+
+**カメラの移動だけで、遠方ステージ資源が必ず先読みされる証拠は未発見**。調べた標準のstage/world resource要求はstage名・scenario・world IDを基にしていた。だが、それだけで「読み込み順は絶対に変わらない」とは言えない。
+
+**より直接的な危険が確認済み**：観賞用カメラをゲーム用の有効viewとして追加すると、`ClippingJudge`が全valid viewの視錐台の和集合を使う。その結果、TAS用カメラでは停止していた遠方アクターが`endClipped`され、**movement executor／hit sensor等が変更され得る**。`ClippingActorHolder`には実際に**3分割の非同期判定workerとEvent同期**がある。GPU負荷やリソース要求が変わる可能性は残るが、**非同期raceの発生そのものを観測したわけではない**。
+
+根拠：[カリング・非同期・読み込み監査](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)。
+
+### B. 描画のみの差替えでもGPU結果がゲーム側へ戻る
+
+`ViewRenderer::drawView`は`GraphicsSystemInfo::updateViewGpu`を実行し、shadow／fog／occlusion／postprocessなど**共有描画状態**を更新する。
+
+- `ModelOcclusionQuery`のデフォルトview maskは`0xFF`。query結果は**3スロット循環**で、CPU側は前スロットのZ-pass結果を参照する。
+- `OcclusionQueryDrawer::calcView`はview番号ごとに`0xC8`バイトの行列レコードを書き換える。範囲外indexは先頭スロットへフォールバックするため、**「空いている高いview番号を使えば独立する」は誤り**。
+- `ModelCtrl::calcView`がそのGPU結果を読み、モデル表示状態・DisplayList失効や描画バッファ再要求へ波及する。
+- `MoonBasementFallObjFunction`にはZ-pass結果でCPU側のeffect ON/OFFを決める実例がある。
+
+よって、**既存1回の描画引数だけを差し替えてもGPU→CPUの結果は変わり得る**。物理やTASが実際にずれるかは未証明。これが**描画方式の最大P0**。
+
+根拠：[GPU query三重スロット](TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md)／[GPU viewレコード書込](TAS_OBSERVER_CAMERA_OCCLUSION_GPU_VIEW_RECORD_ALIAS_AUDIT.md)／[GPU結果→CPU effect](TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md)／[ModelCtrl::calcView副作用](TAS_OBSERVER_CAMERA_MODELCTRL_CALCVIEW_STATE_FEEDBACK_AUDIT.md)。
+
+### C. 純正FollowLimitの追加更新はシーン衝突管理へ触る
+
+純正`CameraPoserFollowLimit`は壁・角度制限に有用だが、独立cloneを作れば自動で安全になるわけではない。
+
+- `CameraDirector::createCamera`は`init`より先に共有scene infoを注入し、FollowLimit側は**共有CollisionDirectorへの参照をキャッシュ**する。
+- 初期衝突・通常衝突queryは`CollisionDirector`のactive keeper、filter、ヒットバッファを変更する。
+- `CollisionParts::checkStrikeArrow`から`KCollisionServer::checkArrow`に至ると、`.data 0x1DD9498`の**共有固定`FixedRingBuffer<KCHitInfo,512>`**へ書く。
+- `ArrowHitInfo*`は共有結果領域を指すことがある。純正カメラwrapperは必要値をその場でコピーするが、他の利用者の寿命は全て未追跡。
+- 純正`CameraDirector::update`を観賞用のために二度実行すると、target／switcher／衝突等も二重更新する可能性がある。
+
+**描画を分離しても、純正カメラの「計算・衝突」をもう一つ安全に走らせる課題は別に残る。**
+
+根拠：[初期化キャッシュ](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md)／[初回衝突の共有scratch](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md)／[keeper分岐と固定scratch](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)／[リングバッファ実書込](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)。
+
+### D. 描画バッファやカリングの「見た目だけの解除」は存在しない
+
+- `onDrawClipping/offDrawClipping`は**movement executor・hit sensor・effect等を変更**する。遠方アクターを観賞用だけで表示する手段として使わない。
+- `ModelDrawBufferUpdater`は専用worker・Eventで動く。`ModelDrawerBase`は共有の`ModelDrawBufferCounter`（デフォルト3バッファ）のindexを読む。
+- `ModelCtrl::calc`／`calcView`は`+0x15C`の更新回数を再設定し、`updateModelDrawBuffer`はG3D／UBOを更新し、同カウンタを消費する。
+- よって「観賞用に`calcView`や描画バッファ更新をもう1回呼ぶ」は**read-onlyではない**。追加passをなくしても、カリング済み遠方モデルの表示欠落は残る。
+
+根拠：[draw clipping副作用](TAS_OBSERVER_CAMERA_DRAW_CLIPPING_GAMEPLAY_GATE_AUDIT.md)／[非同期draw-buffer](TAS_OBSERVER_CAMERA_DRAWBUFFER_ASYNC_DISPLAYLIST_AUDIT.md)／[ModelCtrl実書込](TAS_OBSERVER_CAMERA_MODELCTRL_DRAWBUFFER_MUTATION_AUDIT.md)。
+
+## 5. 方式の比較・暫定判断
+
+| 方式 | 評価 | 理由 |
+| --- | --- | --- |
+| 観賞用view1を`isValid=true`で登録 | **現状不採用** | カリングの和集合がgameplay actor更新を変え得る |
+| 純正`SubCameraRenderer`をそのまま流用 | **現状不採用** | `tryCapture`がview1実ポインタと`isValid`を要求 |
+| 本体actorを`endClipped/onDrawClipping`で復活 | **不採用** | movement executor等を書き換える |
+| 観賞用の`drawView`・モデルcalc・draw-buffer updateを追加 | **現状不採用** | GPU query・G3D・DisplayList・非同期workerの重複作用 |
+| **主描画1回の描画用Camera/Projectionだけ差替え** | **第一候補（未証明）** | 追加valid view・描画pass増加を避けられる可能性。ただしGPU→CPU feedback等が残る |
+| Observer専用の表示proxy／別レンダラ | **代替研究候補** | 遠方モデルを本体actorのclippingに触れず描ける可能性。リソース、アニメ、GPU状態、負荷の費用大 |
+
+なお既存`WindowFreecam.cpp`には描画時に視点を一時差替え・復元する経路があるが、**Orbit Playerは純正の壁・ステージ制限を再現していない**。また主view姿勢の一時変更が早い段階の参照へ波及しないかは別に監査する必要がある。
+
+## 6. 今後の優先順位（Codex等への引継ぎ）
+
+**P0-1：単一描画引数差替えのABI／表示整合をさらに確認**
+- `StageScene::drawMain`のstack`LookAtCamera`・`Projection`を正しく構築する純正API/状態、`Chromakey`等の全consumer、描画中の`GraphicsSystemInfo::setDrawEnv`のポインタ寿命を追う。
+- **ゲーム用`SceneCameraInfo/view0`には書かない**。既存Freecam／TAS高速描画のフック順・分岐も監査。
+
+**P0-2：GPU occlusionのCPUへのフィードバックを隔離**
+- queryの共有`view0`レコード・3-slot結果・GPU fence／前frame参照を追い、観賞用表示によって本来の`ModelCtrl::calcView`／effect判定へ異なる結果が戻る条件を明確化。
+- 単純なview番号変更、GPU機能の一時disable／restoreを**安全と推定しない**。
+
+**P0-3：純正FollowLimitをTAS非干渉で計算**
+- 専用poser／angle／input／start情報を保持し、衝突Director・static scratch・scene info cache・targetの再入と所有を検証。
+- 水中、レール、2D、demo、camera切替の不足経路を個別に閉じる。まだ**C++実装に移らない**。
+
+**P0-4：表示仕様のトレードオフを確定**
+- TAS用のカリングを維持したまま観賞用視点で見える遠方actorが欠ける条件を特定。
+- 必要なら本体actorの更新状態を変えないobserver-owned visual proxyを別設計。無理な場合は表示制限として明示。
+
+**検証ゲート（現時点では実行していない）**：
+同一初期状態・同一TASを **(a)機能OFF、(b)ONで無操作、(c)ONでカメラ操作** で比較。プレイヤー位置・速度・姿勢、入力解釈、主カメラ行列と`isValid`、stage switch、actor executor集合、sensor、collision、RNG、GPU query/LOD/effect状態、非同期worker、画面上の欠落を確認。既存`scripts/compare_tas_replays.py`だけではゲーム全状態を比較できず、リプレイ一致だけで完全非干渉とは断定しない。
+
+## 7. 今回の成果物・リポジトリ境界
+
+- 主要な証拠の一覧：[`TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md`](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)
+- 元の仕様・完了条件：[`TAS_OBSERVER_CAMERA_PLAN.md`](TAS_OBSERVER_CAMERA_PLAN.md)
+- 全体設計と根拠：[`TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md`](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md)
+- NSOと命令の検証：[`TAS_OBSERVER_CAMERA_REPRODUCE.md`](TAS_OBSERVER_CAMERA_REPRODUCE.md)
+- 出典：[`TAS_OBSERVER_CAMERA_PROVENANCE.md`](TAS_OBSERVER_CAMERA_PROVENANCE.md)
+
+解析対象のOdysseyDecomp固定commit: `696db2ff5ed558b053c753de420504b8682f24b0`。NSO全体SHA-256: `e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a`。
+
+**この要約が示す「確認」は静的コード上の制御フローと書き込みの確認。実機/YuzuでのTASの同期／非干渉、観賞用カメラ完成は確認していない。** 旧資料は証拠として保持し、この要約は次回以降の作業入口として更新する。
