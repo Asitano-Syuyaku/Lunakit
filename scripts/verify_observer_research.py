@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Check selected camera research against a locally supplied SMO 1.0.0 NSO.
+
+This is an offline binary identity and instruction check, not a safety test.
+It does not modify or export the game executable. Requires Python lz4.
+"""
+
+import argparse
+import hashlib
+import struct
+import sys
+from pathlib import Path
+
+EXPECTED_NSO = "e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a"
+EXPECTED_TEXT = "ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d"
+
+# Selected instruction words supporting the design boundaries. These are not
+# comprehensive call-graph or side-effect checks.
+CHECKS = {
+    "shared scene info before native init": {
+        0x8318DC: 0xF9401B08,  # ldr x8, [x24, #0x30]
+        0x8318E4: 0xF9005268,  # str x8, [x19, #0xa0]
+        0x831914: 0xD63F0100,  # blr x8
+    },
+    "clipping checks registered view validity": {
+        0x842C04: 0x39401009,  # ldrb w9, [x0, #4]
+        0x842C08: 0x340001C9,  # cbz w9, ...
+    },
+    "collision state and shared scratch are mutable": {
+        0x8473AC: 0xD63F0100,  # blr x8
+        0x8473B0: 0xA9027E7F,  # stp xzr, xzr, [x19, #0x20]
+        0x848D10: 0xF800C2DF,  # stur xzr, [x22, #0xc]
+        0x848D24: 0xB94012DA,  # ldr w26, [x22, #0x10]
+        0x853A24: 0xB900118B,  # str w11, [x12, #0x10]
+        0x853A34: 0xF9000909,  # str x9, [x8, #0x10]
+    },
+    "draw and chromakey share local camera arguments": {
+        0x4CCEC8: 0x910103E3,  # add x3, sp, #0x40
+        0x4CCECC: 0xD10383A4,  # sub x4, x29, #0xe0
+        0x4CCED8: 0x2A1F03E1,  # mov w1, wzr
+        0x4CCE10: 0x3600075A,  # tbz w26, #0, 0x4ccef8 (skip main draw)
+        0x4CCEF8: 0x36000956,  # tbz w22, #0, 0x4cd020 (skip chromakey)
+        0x4CCFF8: 0x910103E2,  # add x2, sp, #0x40
+        0x4CCFFC: 0xD10383A3,  # sub x3, x29, #0xe0
+        0x4CD1AC: 0x940A486D,  # destroy stack projection
+        0x4CD1B4: 0x940A3AFE,  # destroy stack camera
+        0x879634: 0xF9017003,  # str x3, [x0, #0x2e0]
+        0x879638: 0xF9017404,  # str x4, [x0, #0x2e8]
+    },
+    "occlusion result influences effect state": {
+        0x2BFA88: 0x941A35E3,  # bl ModelOcclusionQuery::getZPassCount
+        0x2BFB10: 0x3900029F,  # strb wzr, [x20]
+        0x2BFBB4: 0x39000288,  # strb w8, [x20]
+    },
+}
+
+
+def verify(path):
+    import lz4.block
+
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != EXPECTED_NSO or raw[:4] != b"NSO0":
+        raise ValueError("NSO identity mismatch; expected the verified 1.0.0 executable")
+    flags = struct.unpack_from("<I", raw, 0x0C)[0]
+    offset, address, size = struct.unpack_from("<III", raw, 0x10)
+    compressed_size = struct.unpack_from("<I", raw, 0x60)[0]
+    if not flags & 1 or address != 0 or offset + compressed_size > len(raw):
+        raise ValueError("unexpected NSO text segment layout")
+    text = lz4.block.decompress(raw[offset:offset + compressed_size], uncompressed_size=size)
+    if len(text) != size or hashlib.sha256(text).hexdigest() != EXPECTED_TEXT:
+        raise ValueError("text segment identity mismatch")
+    for label, checks in CHECKS.items():
+        for address, expected in checks.items():
+            actual = struct.unpack_from("<I", text, address)[0]
+            if actual != expected:
+                raise ValueError(f"{label}: instruction mismatch at {address:#x}")
+        print(f"PASS: {label} ({len(checks)} instructions)")
+    print("Static evidence only: runtime isolation and TAS determinism remain unverified.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("nso", type=Path, help="local SMO 1.0.0 main NSO")
+    args = parser.parse_args()
+    try:
+        verify(args.nso)
+    except (ImportError, OSError, ValueError, struct.error) as error:
+        print(f"Verification failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
