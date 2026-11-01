@@ -121,8 +121,9 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     if symbols.strip():
         raise SystemExit("unexpected private view dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverCameraClone.h"\n'
-                      'ObserverCameraCloneResult check(al::CameraDirector* d, ObserverNativeCameraCreate f) '
-                      '{ return createObserverCameraClone(d,true,f); }\n')
+                      'ObserverCameraCloneResult check(al::CameraDirector* d, ObserverNativeCameraCreate f, '
+                      'al::CameraDirector* p, const al::ICameraInput* i) '
+                      '{ return createObserverCameraClone(d,true,f,p,i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
     symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,

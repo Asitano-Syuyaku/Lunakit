@@ -54,6 +54,10 @@ int main(){
  assert(calls==2 && !origSlots[0] && !origSlots[1] && main.mInputHolder==&orig && origInfo.inputHolder==&orig);
  assert(ObserverPrivateInput::slotBits(priv,0)==reinterpret_cast<std::uintptr_t>(&input));
  assert(ObserverPrivateInput::slotBits(priv,1)==reinterpret_cast<std::uintptr_t>(&input));
+ assert(ObserverPrivateInput::isInstalled(&main,&other,&input));
+ privateSlots[0]=nullptr;assert(!ObserverPrivateInput::isInstalled(&main,&other,&input));
+ std::memcpy(&privateSlots[0],&ptr,sizeof(ptr));
+ std::memcpy(&origSlots[0],&ptr,sizeof(ptr));assert(!ObserverPrivateInput::isInstalled(&main,&other,&input));origSlots[0]=nullptr;
  assert(ObserverPrivateInput::install(&main,&other,&privInfo,&input,setInput)==S::SlotsInUse);
  // Prepare fresh private objects before native camera initialization.
  privateSlots[0]=nullptr;privateSlots[1]=nullptr;other={};main.mCameraResourceHolder=&main;origInfo.sharedService=17;

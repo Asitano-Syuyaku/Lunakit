@@ -43,6 +43,28 @@ inline bool arraysOverlap(const al::CameraInputHolder& a, const al::CameraInputH
     return first < second + bytes && second < first + bytes;
 }
 
+// Read-only recheck immediately before creating an observer poser. The
+// caller must prevent the director, holder and input lifetime from changing
+// between this check and the native create call.
+inline bool isInstalled(const al::CameraDirector* primary, const al::CameraDirector* observer,
+                        const al::ICameraInput* input) {
+    if (!primary || !observer || primary == observer || !input || !primary->mPoserSceneInfo ||
+        !observer->mPoserSceneInfo || primary->mPoserSceneInfo == observer->mPoserSceneInfo ||
+        !primary->mInputHolder || !observer->mInputHolder || primary->mInputHolder == observer->mInputHolder ||
+        primary->mPoserSceneInfo->inputHolder != primary->mInputHolder ||
+        observer->mPoserSceneInfo->inputHolder != observer->mInputHolder)
+        return false;
+    const auto* original = primary->mInputHolder;
+    const auto* isolated = observer->mInputHolder;
+    if (original->mInputsSize != 2 || isolated->mInputsSize != 2 || !original->mInputs || !isolated->mInputs ||
+        arraysOverlap(*original, *isolated) || isolated->mDefaultInput)
+        return false;
+    const auto bits = reinterpret_cast<std::uintptr_t>(input);
+    return reinterpret_cast<std::uintptr_t>(original->mDefaultInput) != bits &&
+           slotBits(*original, 0) != bits && slotBits(*original, 1) != bits &&
+           slotBits(*isolated, 0) == bits && slotBits(*isolated, 1) == bits;
+}
+
 // Both holders must have two valid slots, and the observer's slots and default
 // must be empty. This does not construct or start a camera. A SetterFailed
 // result means a slot may have been changed: preserve its input object's

@@ -3,6 +3,7 @@
 #include "al/Library/Camera/CameraPoserFactory.h"
 #include "al/Library/Camera/CameraTicketId.h"
 #include "camera/ObserverCameraPreflight.h"
+#include "camera/ObserverPrivateInput.h"
 
 // This prepares an unregistered, unstarted native camera only. The caller must
 // select and verify the game's 1.0.0 function, use a scene-owned heap with
@@ -22,6 +23,7 @@ enum class ObserverCameraCloneStatus {
     PoserCreationFailed,
     CameraCreationFailed,
     UnexpectedCameraState,
+    PrivateContextUnavailable,
 };
 
 struct ObserverCameraCloneResult {
@@ -31,12 +33,23 @@ struct ObserverCameraCloneResult {
 };
 
 inline ObserverCameraCloneResult createObserverCameraClone(al::CameraDirector* director, bool isVersion100,
-                                                           ObserverNativeCameraCreate create) {
+                                                           ObserverNativeCameraCreate create,
+                                                           al::CameraDirector* privateDirector = nullptr,
+                                                           const al::ICameraInput* privateInput = nullptr) {
     const auto preflight = checkObserverCameraPreflight(director, isVersion100);
     if (preflight != ObserverCameraPreflight::Ready)
         return {ObserverCameraCloneStatus::PreflightFailed, preflight, nullptr};
     if (!create)
         return {ObserverCameraCloneStatus::MissingCreateFunction, preflight, nullptr};
+
+    auto* creationDirector = director;
+    if (privateDirector || privateInput) {
+        if (!privateDirector || !privateInput || privateDirector->mCountCameraPoseUpdaters != 0 ||
+            privateDirector->mTicketHolder || privateDirector->mCameraResourceHolder != director->mCameraResourceHolder ||
+            !ObserverPrivateInput::isInstalled(director, privateDirector, privateInput))
+            return {ObserverCameraCloneStatus::PrivateContextUnavailable, preflight, nullptr};
+        creationDirector = privateDirector;
+    }
 
     auto* factory = director->mPoserFactory;
     if (!factory->mFactoryEntries || factory->mNumFactoryEntries <= 0 || factory->mNumFactoryEntries > 512)
@@ -63,7 +76,7 @@ inline ObserverCameraCloneResult createObserverCameraClone(al::CameraDirector* d
         return {ObserverCameraCloneStatus::PoserCreationFailed, preflight, nullptr};
 
     const auto* id = originalTicket->mTicketId;
-    auto* ticket = create(director, poser, id->getPlacementId(), id->getSuffix(), originalTicket->mPriority,
+    auto* ticket = create(creationDirector, poser, id->getPlacementId(), id->getSuffix(), originalTicket->mPriority,
                           originalPoser->mViewMtx, false);
     if (!ticket)
         return {ObserverCameraCloneStatus::CameraCreationFailed, preflight, nullptr};
@@ -73,7 +86,7 @@ inline ObserverCameraCloneResult createObserverCameraClone(al::CameraDirector* d
     // isolation before the poser is ever updated.
     if (ticket == originalTicket || ticket->mPoser != poser || ticket->mPriority != originalTicket->mPriority ||
         ticket->mIsActiveCamera || poser->mViewInfo || !poser->mPoserFlag || poser->mPoserFlag == originalPoser->mPoserFlag ||
-        poser->mSceneInfo != originalPoser->mSceneInfo)
+        poser->mSceneInfo != creationDirector->mPoserSceneInfo)
         return {ObserverCameraCloneStatus::UnexpectedCameraState, preflight, nullptr};
     return {ObserverCameraCloneStatus::Created, preflight, ticket};
 }
