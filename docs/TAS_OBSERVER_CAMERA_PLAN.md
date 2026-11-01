@@ -112,6 +112,8 @@ TAS Tools の実験ボタン `Test inactive camera creation` は、TASとFreecam
 
 `include/camera/ObserverDrawCopy.h` は、既に生成された描画専用のカメラコピーにのみ姿勢を設定する別の部品。ゲームに登録されたカメラ、非有限・過大な値、注視方向と上方向が退化した姿勢を拒否し、受け入れた場合のみ行列を再計算する。投影や登録viewには書き込まない。`tests/test_observer_draw_copy.py` とSwitch向けのシンボル検査で動作・依存関係を検証しているが、実ゲームには未接続であり、対象が本当に描画専用であること、スレッドと寿命、GPUからゲームへのフィードバックは呼び出し側で別に検証する必要がある。
 
+`include/camera/ObserverDrawMailbox.h` は将来のカメラ更新側から描画側へ姿勢の値を渡すための部品。シーン所有ポインタを保存せず、コピー中の競合時は待たずにその回の受け渡しを見送る。シーン世代が合わない古い値も返さない。`tests/test_observer_draw_mailbox.py` で並行アクセス時の値の整合と世代違いを検査している。世代番号の発行と利用直前の再確認、ゲーム側フレーム順序への接続は未実装。
+
 `include/camera/ObserverDrawSite.h` は将来の描画フック候補について、1.0.0のbuild ID、`StageScene::drawMain` 全体の照合値、投影コピーコンストラクタとLookAt行列更新の先頭、AArch64のbranch到達範囲を検査する部品。FNV照合値はコード変更の検出用であり暗号学的な認証ではない。`tests/test_observer_draw_site.cpp` が版違い・コード変更・範囲外などの拒否を模擬し、実NSOの照合値は `scripts/verify_observer_research.py` で確認できる。この部品もフックを導入せず、コード一致は実行時の安全性を証明しない。
 
 なお、1.0.0の `StageScene::drawMain` 先頭のフレーム確保命令とローカル配置を照合すると、投影のコピー先 `sp+0x40` とLookAtカメラ `x29-0xe0` は当該呼び出し時点で `0x1f0` バイト離れる。これは解析上の候補であり、未検証のポインタ演算をゲームに接続する根拠にはしない。特に両コピーの寿命、追加modによる書換、特殊描画、GPU結果の処理を先に確認する。
