@@ -118,9 +118,17 @@ TAS Tools の実験ボタン `Test inactive camera creation` は、TASとFreecam
 
 TAS Tools の `Check native draw code` ボタンはこの照合を実行し、結果をデバッグログへ出す。読み取り専用で、仮のbranch先を使っているため実際にフック先へ到達可能かどうかは検査しない。ゲームへの描画フックはまだ追加していない。
 
+2026-11-01、ユーザーのYuzuでこのボタンを実行し、`Observer native draw code: matched` を確認した。同じ時点のカメラ種別は `current camera type unsupported` だったため、複製テストは事前検査で拒否された。描画コードの一致は確認できたが、フックや観賞用視点の動作、TAS非干渉は確認していない。
+
+同じYuzuセッションでユーザーが通常の追従カメラに切り替えて再試行し、`ready for further investigation` と `creation=0; subsequent preflight=0; primary pose/registry unchanged=1; prepared=1; camera not started` を確認。事前検査が通り、未登録・未開始の複製を生成、保持できた。確認した元カメラの姿勢とチケット登録状態に変化はないが、複製の開始・更新や全ゲーム状態への非干渉は未検証。
+
 なお、1.0.0の `StageScene::drawMain` 先頭のフレーム確保命令とローカル配置を照合すると、投影のコピー先 `sp+0x40` とLookAtカメラ `x29-0xe0` は当該呼び出し時点で `0x1f0` バイト離れる。これは解析上の候補であり、未検証のポインタ演算をゲームに接続する根拠にはしない。特に両コピーの寿命、追加modによる書換、特殊描画、GPU結果の処理を先に確認する。
 
 `include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。特に、同じ更新区間にゲーム本体が入力を読む場合や別スレッドが関数を呼ぶ場合は、区間だけで判別してはならない。
+
+`include/camera/ObserverPrivateInput.h` は、別途正しく構築された専用Director・scene info・入力ホルダーを前提に、バージョン照合済みのnative setter経由で観賞用入力を両スロットに登録する部品。元のDirector・scene info・入力ホルダーや配列との共有、既存入力、元入力オブジェクトの使い回しを拒否する。宣言上の `SimpleCameraInput**` への危険な派生型キャストを避け、格納結果はポインタ表現のみ照合する。登録途中の失敗時はスロットが変更済みの可能性があるため、入力オブジェクトを生かして後始末する必要がある。`tests/test_observer_private_input.py` とSwitch向けのシンボル検査で模擬検証済みだが、専用Director等の生成・解放、game内での登録は未実装。
+
+1.0.0の `CameraInputHolder::getInput` への直接B/BLを再走査すると15箇所あり、うち1箇所は `CameraDirector::getCameraInput` のtail call、14箇所はカメラ側からのBLだった。14箇所のうち13箇所は戻り値から仮想関数を呼び、1箇所は `SnapShotCameraCtrl::update` へ `ICameraInput*` として渡す。間接呼び出し・配列への直接アクセスや他モジュールまでは網羅していないため、これだけで任意の入力実装の全経路での安全性は保証しない。
 
 TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別と、観賞用カメラの事前検査結果を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。`Write camera check to log` で事前検査結果をデバッグログに出せる。表示と記録は現在の状態を読み取るだけで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。事前検査結果の実ゲーム上での正しさは未検証。
 
