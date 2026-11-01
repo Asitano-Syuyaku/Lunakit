@@ -21,6 +21,8 @@
 | [TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md](TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md) | **GPU occlusion triple slotと全viewマスク** | 新規Query mask=0xFF、calcでslot mod3更新、draw_はviewMaskで選びcurrent slotを使用、CPUはprevious slotを読む |
 | [TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md](TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md) | **view配列境界・preDraw null参照** | CameraDirectorの固定maxViewNum、SceneCameraInfo::initViewInfo無境界store、preDrawはisValid=falseでもCameraViewInfoを無条件参照、view0専用drawSystem |
 | [TAS_OBSERVER_CAMERA_SUB_RENDERER_VIEW1_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_SUB_RENDERER_VIEW1_GATE_AUDIT.md) | **純正SubCameraRendererのview1依存** | tryCaptureがSceneCameraInfo.viewArray[1]とisValidを直接確認、無効viewではcaptureをskip、同機構直接流用は非干渉を満たさない |
+| [TAS_OBSERVER_CAMERA_STAGESCENE_DRAWMAIN_CALLSITE_AUDIT.md](TAS_OBSERVER_CAMERA_STAGESCENE_DRAWMAIN_CALLSITE_AUDIT.md) | **StageScene実描画の呼出し位置** | view0カメラ／投影のstackコピー、SubCameraRenderer先行試行、0x4CCEECの単一drawView、HUD/特殊描画の順序 |
+| [TAS_OBSERVER_CAMERA_SINGLE_PASS_RENDER_OVERRIDE_GATE.md](TAS_OBSERVER_CAMERA_SINGLE_PASS_RENDER_OVERRIDE_GATE.md) | **単一描画・観賞用行列差替え候補** | 追加valid view／追加drawを避ける設計、GPU feedback/純正clipとの視野差/FollowLimit副作用はP0未解決 |
 | [TAS_OBSERVER_CAMERA_MODELCTRL_DRAWBUFFER_MUTATION_AUDIT.md](TAS_OBSERVER_CAMERA_MODELCTRL_DRAWBUFFER_MUTATION_AUDIT.md) | **描画バッファ更新の実書き込み** | ModelDrawerBufferUpdate→ModelCtrl/G3D/UBO、+0x15Cの生産消費と3バッファ共有、追加実行不採用 |
 | [TAS_OBSERVER_CAMERA_MODELCTRL_CALCVIEW_STATE_FEEDBACK_AUDIT.md](TAS_OBSERVER_CAMERA_MODELCTRL_CALCVIEW_STATE_FEEDBACK_AUDIT.md) | **calcViewはread-onlyでない** | GPU Zpass結果からModelCtrlの表示flag・DisplayList失効、+0x15C描画バッファ再要求へ波及 |
 | [TAS_OBSERVER_CAMERA_DRAWBUFFER_ASYNC_DISPLAYLIST_AUDIT.md](TAS_OBSERVER_CAMERA_DRAWBUFFER_ASYNC_DISPLAYLIST_AUDIT.md) | **モデル描画bufferの非同期時系列** | ModelDrawBufferUpdaterのdraw table worker・Event、display list再生成、共有ExecuteDirector、二度呼びの危険 |
@@ -40,6 +42,8 @@
 | [TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md) | **2D専用処理** | `CameraVerticalAbsorber2DGalaxy`の生成→start→update→applyLimitとtarget依存 |
 
 ## 1. 絶対に維持する設計境界
+- **新たな最優先の調査候補**：ゲーム用`SceneCameraInfo`/view0を変更せず、`StageScene::drawMain`の既存1回の`ViewRenderer::drawView(0,...Camera,Projection)`に渡す描画用行列だけを観賞用にする。[単一描画行列差替えが第一候補として有望だが安全性未証明](TAS_OBSERVER_CAMERA_SINGLE_PASS_RENDER_OVERRIDE_GATE.md)。GPU occlusion→CPU結果、画面外actorの表示欠落、FollowLimit衝突共有は別P0として残す。
+
 
 - **新規P0（先行表示/非同期）**：観賞用ViewInfoを`SceneCameraInfo.isValid=true`でゲーム用viewとして有効化すると、ClippingJudgeは有効viewの和集合を使い、遠方actorの`endClipped`→movement executor再登録を起こし得る。ステージのcamera-dependent async resource streamingは未確認だが、**カリング経由のTAS非干渉リスクは実コードで確認**。[先行表示・非同期監査](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)参照。
 
@@ -83,6 +87,8 @@
 | GPU occlusion view mask / ring slot | **ModelOcclusionQuery ctorのmask=0xFF、全view許容。GPU drawは同一queryのcurrent slot、CPU getterはprevious slot、calcは%3更新** | 複数viewのGPU result resolve挙動と時間差 |
 | 純正SubCameraRendererの直接流用 | **tryCaptureはviewArray[1]のnonnull/CameraViewInfo.isValidを確認しinvalidなら早期終了** | 独立camera/texture compositingへの転用範囲、gameplay viewを有効化しない方法 |
 | SceneCameraInfo view index境界 | **Ctor固定容量、initViewInfoが無検査store、preDrawがnull viewを無条件参照** | 各stageのmaxViewNumとGPU各配列容量の整合 |
+| StageScene主描画の実callsite | **0x4CCEECにViewRenderer::drawView(view0)、純正view0のstack Camera/Projectionを引数で渡す** | hook安全性、GPU state保存/復元、UIやcapture分岐の継続 |
+| 単一描画・観賞用行列差替え候補 | **追加valid viewと追加drawを避ける可能性、game用SceneCameraInfoを変更しない** | GPU occlusion feedback、クリップ済みactorの非表示、renderer各passの行列不一致 |
 | ModelCtrl描画bufferの生産・消費 | **ModelKeeper::calc/ModelCtrl::calcViewが+0x15Cへ+0x158をコピーし、ModelDrawerBufferUpdateがCalculate*して+0x15Cを減算** | 3バッファ時系列、GPU/UBOへの描画完了・読取り同期 |
 | calcViewのGPU→CPU→DisplayListフィードバック | **ModelCtrl::calcViewがgetZPassCountを読み、表示flag・DisplayList無効化・描画buffer更新counterを再設定** | occlusionの追加passによる結果差分・別frameへの影響 |
 | 非同期ModelDrawBuffer・display list | **Scene::movementのEvent待ち/worker起動、ModelGroup再生成、ModelDrawerBaseが共有Counter+0x4のcurrentDrawBufferを直接読む** | 共有bufferのGPU/CPU寿命、observer専用draw listの可否 |
@@ -102,6 +108,8 @@
 | 描画・カリング分離 | **未完了** | draw hook順とviewport、被クリップアクターの欠落 |
 
 ## 4. 次の静的解析の優先順位
+
+**P0（単一描画・行列差替え）**：[StageScene実draw callsite](TAS_OBSERVER_CAMERA_STAGESCENE_DRAWMAIN_CALLSITE_AUDIT.md)で`StageScene::drawMain(0x4CCAF8)`がview0 Camera/Projectionをstackコピーして`0x4CCEEC`から`ViewRenderer::drawView(0,...)`を1回呼ぶこと、SubCameraRendererのcaptureはそれ以前であることを確認。[単一pass差替え設計ゲート](TAS_OBSERVER_CAMERA_SINGLE_PASS_RENDER_OVERRIDE_GATE.md)では**追加valid view／追加drawを避け、本体`SceneCameraInfo`を不変にできる可能性**を整理。現時点の優先候補。ただしGPU occlusion結果→CPUのModelCtrl/effect状態、純正clipとの画面外actor表示欠落、純正FollowLimit起動/衝突の共有状態は**未解決**。安全フック/実装認定ではない。
 
 **P0（表示用viewの独立性）**：[view配列容量/null参照監査](TAS_OBSERVER_CAMERA_RENDER_SLOT_CAPACITY_NULL_AUDIT.md)で、SceneCameraInfo固定view数・initViewInfoの無境界store・GraphicsSystemInfo::preDrawGraphicsからのnull非検査参照・drawViewのview0専用処理を確定。追加view番号の任意確保や、isValid=falseなら全処理がskipするとみなす方式は危険。[純正SubCameraRenderer監査](TAS_OBSERVER_CAMERA_SUB_RENDERER_VIEW1_GATE_AUDIT.md)でも、`tryCapture(0x87CA30)`が`SceneCameraInfo.viewArray[1]`の実ポインタと`isValid`を検査し、invalidならcaptureを行わないことを確認。**純正SubCameraRendererの直接流用だけではvalid viewのgameplay clipping混入を回避できない**。[描画共有状態境界監査](TAS_OBSERVER_CAMERA_RENDER_VIEW_STATE_BOUNDARY_AUDIT.md)の明示camera/projection APIも共有GPU状態更新を行う。**view0のCameraPos/At/FOV、SceneCameraInfo有効view集合は不変**を最優先する。
 
