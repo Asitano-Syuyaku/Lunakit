@@ -112,6 +112,10 @@ TAS Tools の実験ボタン `Test inactive camera creation` は、TASとFreecam
 
 `include/camera/ObserverDrawCopy.h` は、既に生成された描画専用のカメラコピーにのみ姿勢を設定する別の部品。ゲームに登録されたカメラ、非有限・過大な値、注視方向と上方向が退化した姿勢を拒否し、受け入れた場合のみ行列を再計算する。投影や登録viewには書き込まない。`tests/test_observer_draw_copy.py` とSwitch向けのシンボル検査で動作・依存関係を検証しているが、実ゲームには未接続であり、対象が本当に描画専用であること、スレッドと寿命、GPUからゲームへのフィードバックは呼び出し側で別に検証する必要がある。
 
+`include/camera/ObserverDrawSite.h` は将来の描画フック候補について、1.0.0のbuild ID、`StageScene::drawMain` 全体の照合値、投影コピーコンストラクタとLookAt行列更新の先頭、AArch64のbranch到達範囲を検査する部品。FNV照合値はコード変更の検出用であり暗号学的な認証ではない。`tests/test_observer_draw_site.cpp` が版違い・コード変更・範囲外などの拒否を模擬し、実NSOの照合値は `scripts/verify_observer_research.py` で確認できる。この部品もフックを導入せず、コード一致は実行時の安全性を証明しない。
+
+なお、1.0.0の `StageScene::drawMain` 先頭のフレーム確保命令とローカル配置を照合すると、投影のコピー先 `sp+0x40` とLookAtカメラ `x29-0xe0` は当該呼び出し時点で `0x1f0` バイト離れる。これは解析上の候補であり、未検証のポインタ演算をゲームに接続する根拠にはしない。特に両コピーの寿命、追加modによる書換、特殊描画、GPU結果の処理を先に確認する。
+
 `include/camera/ObserverCameraInputRoute.h` は、将来の観賞用更新区間に限ってカメラ用入力を渡し、区間外では元の入力を変更せず呼び出し元に処理を戻すための部品。ネストと早期終了後の復元を `tests/test_observer_camera_input_route.py` で確認している。現時点では未接続であり、実際の入力関数を横取りしていない。スレッド安全性とゲーム側の入力関数を適用する時点・条件は使用前に検証が必要。特に、同じ更新区間にゲーム本体が入力を読む場合や別スレッドが関数を呼ぶ場合は、区間だけで判別してはならない。
 
 TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別と、観賞用カメラの事前検査結果を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。`Write camera check to log` で事前検査結果をデバッグログに出せる。表示と記録は現在の状態を読み取るだけで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。事前検査結果の実ゲーム上での正しさは未検証。

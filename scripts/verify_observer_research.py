@@ -69,6 +69,18 @@ def verify(path):
     text = lz4.block.decompress(raw[offset:offset + compressed_size], uncompressed_size=size)
     if len(text) != size or hashlib.sha256(text).hexdigest() != EXPECTED_TEXT:
         raise ValueError("text segment identity mismatch")
+    # The future callsite guard checks the complete StageScene::drawMain body,
+    # not just its entry point. This digest detects changes; it is not a
+    # cryptographic authenticity check.
+    digest = 14695981039346656037
+    for value in text[0x4CCAF8:0x4CCAF8 + 0xA7C]:
+        digest = ((digest ^ value) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    if digest != 0x9541537896B1D989:
+        raise ValueError("StageScene::drawMain digest mismatch")
+    if text[0x9C0060:0x9C0070].hex() != "ec0f1bfcebab006df51700f9e9a3016d" or \
+       text[0x75C238:0x75C248].hex() != "ed33bb6deb2b016de923026df44f03a9":
+        raise ValueError("native draw helper prefix mismatch")
+    print("PASS: complete StageScene::drawMain digest and native helper prefixes")
     for label, checks in CHECKS.items():
         for address, expected in checks.items():
             actual = struct.unpack_from("<I", text, address)[0]

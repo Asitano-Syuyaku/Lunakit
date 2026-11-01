@@ -49,6 +49,16 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if symbols.strip():
         raise SystemExit("unexpected private draw-pose dependency: " + symbols.strip())
+    source.write_text('#include "camera/ObserverDrawSite.h"\n'
+                      'ObserverDrawSiteStatus check(const unsigned char* id, const unsigned char* text, '
+                      'std::size_t len, std::uintptr_t hook) '
+                      '{ return ObserverDrawSite::check(id,16,text,len,hook); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected draw-site guard dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
