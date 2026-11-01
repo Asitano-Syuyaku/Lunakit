@@ -13,12 +13,13 @@ namespace al {
 struct ICameraInput {virtual void sample() const=0;};
 struct SimpleCameraInput;
 struct CameraInputHolder {SimpleCameraInput* mDefaultInput=nullptr;SimpleCameraInput** mInputs=nullptr;int mInputsSize=0;};
-struct CameraPoserSceneInfo {CameraInputHolder* inputHolder=nullptr;};
-struct CameraDirector {CameraInputHolder* mInputHolder=nullptr;CameraPoserSceneInfo* mPoserSceneInfo=nullptr;};
+struct CameraPoserSceneInfo {CameraInputHolder* inputHolder=nullptr;int sharedService=0;};
+struct CameraDirector {CameraInputHolder* mInputHolder=nullptr;CameraPoserSceneInfo* mPoserSceneInfo=nullptr;
+ int mCountCameraPoseUpdaters=0;void* mTicketHolder=nullptr;const void* mCameraResourceHolder=nullptr;};
 }
 '''
 program = r'''
-#include "camera/ObserverPrivateInput.h"
+#include "camera/ObserverPrivateScene.h"
 #include <cassert>
 #include <cstring>
 struct Input : al::ICameraInput {void sample()const override{}};
@@ -54,6 +55,21 @@ int main(){
  assert(ObserverPrivateInput::slotBits(priv,0)==reinterpret_cast<std::uintptr_t>(&input));
  assert(ObserverPrivateInput::slotBits(priv,1)==reinterpret_cast<std::uintptr_t>(&input));
  assert(ObserverPrivateInput::install(&main,&other,&privInfo,&input,setInput)==S::SlotsInUse);
+ // Prepare fresh private objects before native camera initialization.
+ privateSlots[0]=nullptr;privateSlots[1]=nullptr;other={};main.mCameraResourceHolder=&main;origInfo.sharedService=17;
+ al::CameraPoserSceneInfo shadowInfo{};
+ assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput)==S::Installed);
+ assert(other.mPoserSceneInfo==&shadowInfo && other.mInputHolder==&priv && other.mCameraResourceHolder==&main);
+ assert(shadowInfo.inputHolder==&priv && shadowInfo.sharedService==17);
+ assert(origInfo.inputHolder==&orig && origInfo.sharedService==17 && !origSlots[0] && !origSlots[1]);
+ // A preoccupied holder must leave the new director unconfigured.
+ other={};privateSlots[0]=reinterpret_cast<al::SimpleCameraInput*>(0x1000);privateSlots[1]=nullptr;
+ assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput)==S::SlotsInUse);
+ assert(!other.mPoserSceneInfo && !other.mInputHolder && !other.mCameraResourceHolder);
+ // A failed native setter can leave partial state, which must remain reachable.
+ privateSlots[0]=nullptr;ignoreSecond=true;
+ assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput)==S::SetterFailed);
+ assert(other.mInputHolder==&priv && other.mPoserSceneInfo==&shadowInfo);
 }
 '''
 with tempfile.TemporaryDirectory(prefix="lunakit-observer-private-input-") as directory:
