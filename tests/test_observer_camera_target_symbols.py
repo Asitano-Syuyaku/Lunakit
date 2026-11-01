@@ -31,9 +31,9 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
             raise SystemExit(f"unexpected axis-symbol dependency: {axis}")
     source.write_text('#include "camera/ScopedObserverCameraDraw.h"\n'
                       'void check(sead::LookAtCamera& c, al::Projection& p, al::Projection& b, '
-                      'const al::Projection& q) { ScopedObserverCameraDraw::Pose v{}; '
+                      'const al::Projection& q, const al::SceneCameraInfo& scene) { ScopedObserverCameraDraw::Pose v{}; '
                       'ScopedObserverCameraDraw::Backup backup(b); '
-                      'ScopedObserverCameraDraw s(c,p,backup,v,q); asm volatile("" ::: "memory"); }\n')
+                      'ScopedObserverCameraDraw s(scene,c,p,backup,v,q); asm volatile("" ::: "memory"); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
     symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,

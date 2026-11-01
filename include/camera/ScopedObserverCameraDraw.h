@@ -1,12 +1,15 @@
 #pragma once
 
+#include "al/Library/Camera/CameraViewInfo.h"
+#include "al/Library/Camera/SceneCameraInfo.h"
 #include "al/Library/Projection/Projection.h"
 #include "sead/gfx/seadCamera.h"
 
 // A rendering-only primitive, not a second game camera. The owner must ensure
 // the override is used only in a suitable draw phase and that the referenced
 // objects outlive the scope. Backup storage must be independent of both the
-// game and observer projections. Use only one Backup per storage object.
+// game and observer projections. Use only one Backup per storage object. The
+// target and backup must not be any camera/projection registered in the scene.
 // It is intentionally not hooked up yet.
 class ScopedObserverCameraDraw {
 public:
@@ -28,12 +31,23 @@ public:
         bool mInUse = false;
     };
 
-    ScopedObserverCameraDraw(sead::LookAtCamera& camera, al::Projection& projection, Backup& backup,
+    ScopedObserverCameraDraw(const al::SceneCameraInfo& scene, sead::LookAtCamera& camera, al::Projection& projection, Backup& backup,
                              const Pose& observer, const al::Projection& observerProjection)
         : mCamera(camera), mProjection(projection), mOriginalPos(camera.mPos), mOriginalAt(camera.mAt),
           mOriginalUp(camera.mUp), mOriginalMatrix(camera.getMatrix()), mBackup(backup) {
         if (backup.mInUse || &backup.mStorage == &projection || &backup.mStorage == &observerProjection)
             return;
+        // Until additional configurations are audited, only the known two-view
+        // stage layout is accepted. Check invalid views as well: their objects
+        // still belong to the scene and can become valid later.
+        if (scene.mViewNumMax != 2 || !scene.mViewArray)
+            return;
+        for (int i = 0; i < scene.mViewNumMax; ++i) {
+            const auto* view = scene.mViewArray[i];
+            if (!view || &view->lookAtCam == &camera || &view->projection == &projection ||
+                &view->projection == &backup.mStorage)
+                return;
+        }
         mBackup.mStorage.copyFrom(projection);
         mBackup.mInUse = true;
         mApplied = true;
