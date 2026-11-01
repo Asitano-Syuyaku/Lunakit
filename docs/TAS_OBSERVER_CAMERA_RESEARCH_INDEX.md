@@ -4,8 +4,11 @@
 
 ## 最初に読む順番
 
+**まずは[現状の要約・設計判断・次の作業](TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md)を読む。** 詳細な命令・オフセット・反証の確認には以下の個別監査を使用する。
+
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md](TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md) | **まず読む・現状総まとめ** | 目的／現在の第一候補（主描画1回の行列差替え）／確定した危険／未解決P0／次の作業順 |
 | [TAS_OBSERVER_CAMERA_PLAN.md](TAS_OBSERVER_CAMERA_PLAN.md) | **最終目的と完了条件** | TAS内部カメラを変えず、観賞用は独立入力で純正のマリオ追従制約を可能な限り使用 |
 | [TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md) | **全体の実装設計判断** | 不採用候補・主要NSO関数・共有状態の危険 |
 | [TAS_OBSERVER_CAMERA_PROVENANCE.md](TAS_OBSERVER_CAMERA_PROVENANCE.md) | **出典監査** | NSO命令、OdysseyDecomp固定コミット行、LunaKit既存コードの対応表 |
