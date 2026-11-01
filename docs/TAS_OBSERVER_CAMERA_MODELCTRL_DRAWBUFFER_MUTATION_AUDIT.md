@@ -65,6 +65,51 @@ ModelDrawBufferUpdater::executeUpdateAsync    0x941D64
 
 この通り、**同一buffer indexに対して追加で`updateModelDrawBuffer`を呼べば、`ModelCtrl+0x15C`の値が余分に減算され得る**。[B/I] 再計算がguardedであるため、毎回必ず変更されるとは言わない。
 
+## 3.1 `ModelCtrl+0x15C`の生産者はModelCtrl::calc [B]
+
+後続の追跡で`ModelCtrl+0x15C`がどこで再設定されるかを確定した。
+
+~~~text
+al::ModelKeeper::calc(Matrix34f const&,Vector3f const&)  0x94C428
+  0x94C514: BL al::ModelCtrl::calc(Matrix34f const&,Vector3f const&) 0x9413F8
+      ├─ モデルワールド行列等を更新し、必要ならOcclusionQuery::update
+      └─ 0x941510: ldr w8,[ModelCtrl,#0x158]
+         0x941514: str w8,[ModelCtrl,#0x15C]  ← **再初期化**
+                             ↓
+al::ModelDrawerBufferUpdate::draw()   0x9425A4
+  0x9425E8: BL al::ModelCtrl::updateModelDrawBuffer(int) 0x93FE7C
+      └─ 0x93FFA8–0x93FFB0: count > 0なら[ModelCtrl+0x15C]--  ← **消費**
+~~~
+
+`ModelCtrl::calc`の`0x941504–0x94150C`は、`ModelCtrl+0x430`に`ModelOcclusionQuery`が存在すれば`ModelOcclusionQuery::update(0x94D010)`も呼び得る。同じ`ModelKeeper::calc`の入力からカメラ/描画判定に使うデータにも更新が波及する。[B]
+
+`+0x158`のフィールド名と「何回分を意図した値か」は未同定。ただし`+0x15C`は`calc`でコピーされ、その後`updateModelDrawBuffer`で0まで消費される**明確な生産/消費関係**。[B] これにより、追加パスで同じModelCtrlを更新すると、**正規のG3D描画buffer更新のために用意された回数を余分に消費する可能性**がある。[I]
+
+さらに固定モデルの別経路も存在する:
+
+~~~text
+al::tryInitFixedModelGpuBuffer(LiveActor*) 0x8DFE0C
+  ...
+  0x8DFE70: BL al::ModelCtrl::updateGpuBufferAll() 0x93FFCC
+      0x93FFE4: ldr w8,[ModelCtrl,#0x158]
+      └─ [0,+0x158) の各buffer indexに対し
+           nn::g3d::ModelObj::CalculateView/Skeleton/Shape/Material
+           al::ModelCtrl::tryUpdateModelAdditionalInfoUbo
+~~~
+
+これは`updateModelDrawBuffer(int)`の単なる別名ではなく、`ModelCtrl+0x158`の**全indexを走査する別関数**。[B] 任意のobserver draw passからこの初期化用関数を呼ぶと、独立したread-onlyレンダリングにはならない。
+
+再検証:
+
+~~~bash
+llvm-objdump -d --start-address=0x94c4f8 --stop-address=0x94c528 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x941504 --stop-address=0x941528 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x8dfe50 --stop-address=0x8dfe78 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x93ffcc --stop-address=0x9400d4 /tmp/observer-nso-audit/text.o
+~~~
+
+次の実ワードもNSOから一致: `0x94C514=0x97FFD3B9`、`0x941510=0xB9415A68`、`0x941514=0xB9015E68`、`0x8DFE70=0x94018057`、`0x93FFE4=0xB9415A68`、`0x94006C=0x94076864`、`0x9400AC=0x97FFFDE7`。[B]
+
 ## 4. 追加情報用UBO更新にもCPU側のstoreがある [B]
 
 `ModelCtrl::tryUpdateModelAdditionalInfoUbo(int)` VA`0x93F848`、size`0x254`。`ModelCtrl+0x150`がnonnullなら:
