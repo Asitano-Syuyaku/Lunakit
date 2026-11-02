@@ -98,4 +98,28 @@ This reduces the observed overwrite pattern; it does not guarantee retention
 of every important event if many critical events occur or writes contend. The
 first state-entry marker is selected before inserting into the trace: if its
 insertion is dropped due to contention, the dropped count must be considered.
-The new filter and hook integration have not yet been tested in Yuzu.
+The filter was subsequently exercised in Yuzu as described below.
+
+### Yuzu observation after `de0ad52`
+
+The user repeated the procedure. The latest exported session reports
+`events=2534`, `dropped=0`, `writers=0`, `stopped` and 1,806 repetitive
+records suppressed. Scene pointer value was `21ac2ac030`; the last retained
+dummy reader release was event `#2531`, thread token `84004200`, phase Active,
+readers 0. Hakoniwa delete worker entry `#2532` and StageScene deleting
+destructor entry `#2533` were on token `8400e200`, phase Quiescing, readers 0.
+The last release and worker entry ticks differ by approximately 622.768 ms;
+this is an observation, not a promised grace period. Tokens are TLS-derived,
+not OS thread IDs. The sampled reader count concerns dummy observers only.
+
+No Hakoniwa prepare, Hakoniwa delete-state or E3 delete-state event appears in
+the retained window. In particular, phase was still Active at `#2531`, and the
+worker hook itself can switch it to Quiescing. The exported data does not show
+a pre-worker quiesce for this run. Possible explanations include a path that
+did not call the hooked entries and a scene-value mismatch at the earlier
+hooks; distinguish these by analysis or a suitable value-only diagnostic,
+without assuming either. The suppressed post-quiesce events can include
+value-matched movement from a subsequently reused scene address; the log does
+not establish whether that happened. This one run does not establish all-path
+ordering or safe native object lifetimes. The user confirmed completion, but
+did not separately describe game health.
