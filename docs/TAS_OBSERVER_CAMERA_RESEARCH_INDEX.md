@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) | **b8f7a27のYuzu事前イベント欠落の根本原因** | Hakoniwaのhook 0x5119C4/0x511A60と実Nerve vtable entry 0x511ABC/0x511AECが異なる。Nerve ABI x1→state、G1b最小修正と再試験ゲート |
 | [TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md) | **E3にも独立した削除worker・pre-start停止地点** | +0x1D0 AsyncFunctorThread、+0x1C8は別worker。0x50D358でbase Scene null化、0x50D3B4 start、0x50BAFC worker内でdeleting destructor |
 | [TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md) | **専用ringでKCollisionServerを利用する代替案** | 下位checkArrowの直接write setは渡されたring・任意output・stack中心。上位CollisionParts wrapper再現は高コスト、逐次Native queryが第一候補 |
 | [TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md](TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md) | **検索skipの後段もNative Arrow衝突へ到達** | +0x48Dのskip後に2 Nerve→active keeper vtable+0x38→CollisionParts::checkStrikeArrow、共有ringへの条件付き副作用 |
@@ -68,6 +69,8 @@
 - **2026-11-02 / 共有ringを避ける別設計の費用監査**：[下位KCollisionServer write setと専用ring案](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md)で0x85357Cの直接書込がcaller提供ring、optional出力、stack中心であり、KCHitArrowの出力も本callsiteではstackと確認。**専用ringを直接渡す方法は技術的代替候補**だが、CollisionParts wrapper（行列変換・filter・結果変換）の再現が必要で安全性は未証明。第一候補は同期した逐次Native queryを維持し、実行はまだ禁止。
 
 - **2026-11-02 / E3削除経路の重要な修正**：[E3の削除workerとpre-start gate監査](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md)で、E3 deleteScene(0x50BAFC)が+0x1D0の別AsyncFunctorThreadに登録され、0x50D3B4でstart、0x50D3D0でisFinishedする経路をNSO/dataから確定。**E3の「直接破棄」はdeleteScene内部のBLRを意味し、削除全体が同期的という意味ではない**。+0x1C8は別worker。0x50D358のbase Scene null化と0x50D3B4の間をG1b非blocking記録候補に追加。
+
+- **2026-11-02 / b8f7a27 Yuzu G1b診断の未記録原因を特定**：[Nerve vtableとhook入口の不一致監査](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md)で、Hakoniwaの既存pre-delete hookは0x5119C4/0x511A60だが通常Nerve dispatchは0x511ABC/0x511AECへ進み、元methodを呼ばず同等処理をインラインで実行するとNSO/dataで確認。**callback ABIも異なり、x1=NerveKeeper*の先頭にstate***。Yuzu #2531 Active/#2532 worker Quiescingと一致。C++をまだ変更せず、まず2サイト+ABIを修正する最小Codex G1bが次。G2bは未解禁。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。

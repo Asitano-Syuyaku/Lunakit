@@ -32,6 +32,10 @@
 
 `0x50D330`のfirst-step分岐で`Sequence+0x78`を`0x50D358`でnull化して戻り、後続の条件成立時にworkerを起動する。**E3のG1b観測には0x50D350/0x50D3B4を追加**。既存の`0x50BAFC`入口traceはworkerが既に起動した後なので停止ゲートには遅すぎる。Scene null化・worker完了はborrow済みCollisionPartsの終了を保証せず、C++/Yuzuは今回未実施。
 
+### 2026-11-02 / b8f7a27最新Yuzu G1b：削除前イベントのフック不一致
+
+[今回のNerve dispatch監査](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md)で、Hakoniwaの既存Hook `0x5119C4/0x511A60`が通常Nerve実entry `0x511ABC/0x511AEC`を捕捉できないことを実NSOのvtableと命令から確認。Nerve実entryは`x1=NerveKeeper*`から`state=[x1]`を取り、元methodを呼ばず同じ本体を実行する。従来のHook関数byte hash・install成功だけでは起動を保証しない。Yuzu `de0ad52`後の記録では`#2531 Active/readers0`、`#2532 worker Quiescing/readers0`、`#2533 destructor Quiescing/readers0`で、pre-worker停止は未確認。**次のCodex最小修正は2サイトとcallback ABIの一致・G1b再試験**。E3未記録はHakoniwa遷移時には当然あり得る。Native地形/query/start/renderは未解禁。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

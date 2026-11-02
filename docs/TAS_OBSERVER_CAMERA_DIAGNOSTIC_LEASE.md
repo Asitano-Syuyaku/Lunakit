@@ -123,3 +123,7 @@ value-matched movement from a subsequently reused scene address; the log does
 not establish whether that happened. This one run does not establish all-path
 ordering or safe native object lifetimes. The user confirmed completion, but
 did not separately describe game health.
+
+### Static follow-up after `b8f7a27`: why pre-delete events were missing
+
+[The G1b Nerve dispatch audit](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) identifies a concrete hook-site mismatch: the Hakoniwa pre-delete hooks targeted standalone methods at `0x5119C4` and `0x511A60`, whereas the native Nerve vtables dispatch to independent inlined entries `0x511ABC` and `0x511AEC`. Those entries do not call the hooked standalone methods, and their ABI is different (`x1` points to the NerveKeeper holding the state pointer). The absence of the pre-delete records is therefore explained without assuming record drops or a scene pointer mismatch. The Yuzu run still does not demonstrate pre-worker quiescence; a corrected G1b hook and another value-only test are needed. This is static diagnosis only; no C++ hook change or additional Yuzu run is claimed here.

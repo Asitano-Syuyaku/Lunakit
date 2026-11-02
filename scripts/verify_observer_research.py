@@ -120,6 +120,22 @@ CHECKS = {
         0xA2BBD4: 0x39006268,  # worker completion byte
         0xA2BC84: 0x39406000,  # isFinished reads its own byte
     },
+    "Hakoniwa Nerve delete hooks bypass standalone methods": {
+        0x9595D4: 0xF9400400,  # NerveExecutor -> NerveKeeper
+        0x9595DC: 0x14000019,  # route to NerveKeeper update
+        0x959694: 0xF9400008,  # current Nerve vptr
+        0x959698: 0xF9400108,  # vtable first slot
+        0x95969C: 0xAA1303E1,  # x1 = NerveKeeper*
+        0x9596A0: 0xD63F0100,  # call Nerve::execute virtually
+        0x511ABC: 0xF9400020,  # Prepare Nerve starts: state=*[x1]
+        0x511AC0: 0xF9400C08,  # state->Sequence
+        0x511AC4: 0xF9003D1F,  # directly clear base Scene
+        0x511AEC: 0xF81E0FF3,  # Delete Nerve independent entry
+        0x511AF8: 0xF9400033,  # Delete Nerve state=*[x1]
+        0x511B0C: 0x94146850,  # Delete Nerve directly starts worker
+        0x511B14: 0x9414685C,  # Delete Nerve directly checks worker
+        0x511B4C: 0xF9400020,  # third Nerve independent dispatch entry
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -349,6 +365,8 @@ def verify(path):
     for address, expected in {
         0x1D8BB90: 0x4C85F8,  # StageScene primary vptr+0x10: deleting destructor
         0x1D8BBB0: 0x9CE604,  # StageScene primary vptr+0x30: movement
+        0x1D97B18: 0x511ABC,  # Hakoniwa prepare Nerve actual execute slot
+        0x1D97B58: 0x511AEC,  # Hakoniwa delete Nerve actual execute slot
         0x1D97BD8: 0x511B54,  # delete-scene functor call operator
         0x1E54E08: 0x1D97BC8,  # delete-scene functor vtable
         0x1E54E10: 0x5118C4,  # delete-scene functor target method
@@ -417,6 +435,17 @@ def verify(path):
         if fnv64(text[address:address + size]) != expected:
             raise ValueError(f"scene trace site mismatch at {address:#x}")
     print("PASS: complete scene trace hook site digests")
+    # Standalone methods 0x5119C4/0x511A60 are not Nerve vtable dispatch targets.
+    # Check the full inlined Nerve entries as well as their .data vptr values.
+    native_nerve_entries = (
+        (0x511ABC, 0x30, 0xE1D86060AC9E47F2),
+        (0x511AEC, 0x60, 0x401E99E89452EFB2),
+    )
+    for address, size, expected in native_nerve_entries:
+        if fnv64(text[address:address + size]) != expected:
+            raise ValueError(f"Hakoniwa native Nerve dispatch entry mismatch at {address:#x}")
+    print("PASS: actual Hakoniwa pre-delete Nerve execute entry digests")
+
     for label, checks in CHECKS.items():
         for address, expected in checks.items():
             actual = struct.unpack_from("<I", text, address)[0]
