@@ -139,9 +139,9 @@ from struct import unpack_from
 t=Path('/tmp/observer-nso-audit/text.bin').read_bytes()
 assert sha256(t).hexdigest()=='ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d'
 for va,word in {
-  0x972B54:0x1E2C1006, 0x972B58:0xB8002400,
-  0x972B80:0x1E260009, 0x972B84:0x1E26004A,
-  0x972B88:0x1E26008B, 0x972D5C:0x1E200D00,
+  0x972B54:0x1E2C1006, 0x972B58:0xB8020E9F,
+  0x972B80:0x1E260809, 0x972B84:0x1E26084A,
+  0x972B88:0x1E26088B, 0x972D5C:0x1E20CD00,
   0x972D7C:0x97FB6B5D, 0x972D84:0x97FB6F82,
   0x972D94:0x97FB6B6C, 0x972DB4:0x97FB6B64,
   0x972DBC:0x97FB6B6D,
@@ -152,4 +152,4 @@ for va,word in {
 print('PASS native camera sweep and keeper restore')
 ~~~
 
-上の命令ワードは**ファイルの指定VAで再照合が必須**（作業時は該当生NSOのopcodeを取り直すこと）。一致しない場合は調査先とバイナリ版を再点検する。GPU・collisionの正しさの証明ではない。
+上の14命令ワードは**本NSOの展開textで再照合済み**。違うバイナリでは通用せず、GPU・collisionの正しさやTAS非干渉の証明にはならない。
