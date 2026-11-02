@@ -150,3 +150,53 @@ native queryは実装・実行していない。**
 代表18命令と展開dataの初期headerは
 `python3 scripts/verify_observer_research.py build-hakkun/main-100`に追加した。
 一致はstaticな再現確認であり、候補を実行して安全と認定するものではない。
+
+## 7. 追補：結果holderのプール再利用とTriangleが保持する地形ポインタ（2026-11-03）
+
+前節の「専用ring」と独立のP0として、**wrapperが受け取る結果holderの再利用と、生成されたHitInfoの参照先の寿命**を追跡した。指定HEAD `a97d8c2fcc5cc7cd39e0c0f3459bcfe5315176b2`、手元の同じ1.0.0 `main-100` を使用。NSO SHA-256 `e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a`、展開.text SHA-256 `ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d`。実命令はread-only逆アセンブルし、以下の代表命令を既存verifierへ追加した。**hook・Native collision query・Yuzu・実機は実行していない。**
+
+### 7.1 結果holderはDirector所有のプールを使う [B/D]
+
+- `CollisionDirector` ctor `0x846950` の `0x8469E0` は新しく構築した結果holderを `Director+0x30` へstore。`0x8469F8` ではholderの `+0x10` を初期化する。確保領域を `0x140` strideで初期化し、`0x846A14` に個別要素 `+0xA0` のpointerを格納する処理が存在する。`0x846A34–0x846A3C` はholder管理関数へ進む。このalloc/初期化経路は既存のprivate Director constructorにも使われるが、プール容量・例外・解放ABIの完全な仕様確認ではない。
+- `CollisionDirector::checkStrikeArrow` `0x84722C–0x847268` は、Director+0x30を取り、旧hitをfree listへ戻してcountを0にした**後**にkeeperへdispatchする。`0x8473A4` の `x1` がholder。
+- `CollisionParts::checkStrikeArrow` `0x848BF4` で `x20=holder`、`0x848D48–0x848D54` でholderのfree-list headを参照・更新、`0x848D68–0x848D6C` で再利用要素のHitInfoを初期化し、`0x848D80–0x848D94` でholderのpointer arrayへ格納してcountを加算する。`0x848E70–0x848E90` では後段filterの結果によりholder側から要素を取り除く経路もある。
+- よって**private Directorの `+0x30` holderがmain Directorと別**（現 `ObserverPrivateCollision.h` がctor後に検査している）ことは共有結果領域の削減に役立つが、**同じprivate Directorへのnested query**は開始時点でそのholderの既存hitを解放・再利用し得る。ringだけ階層分離しても同一holderへの再入は安全にできない。
+
+[OdysseyDecomp の最新master（今回確認したHEADも `696db2ff5ed558b053c753de420504b8682f24b0`）の CollisionDirector.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Collision/CollisionDirector.h) は `mStrikeArrowHitInfos` をDirectorメンバーとして宣言する。ただし所有・ヒープ破棄の完全な挙動はこの宣言だけでは確定しない。
+
+### 7.2 HitInfo内のTriangleは地形への参照を**保持**する [B/D]
+
+純正 wrapper で下位ringのhitを読む `0x848E44` は `ldp x3,x2,[x28]`、`0x848E48/0x848E4C` は `x0=新規または再利用されたHitInfo, x1=CollisionParts*` に設定し、`0x848E50` から `0x85076C` を呼ぶ。`0x85076C` は [OdysseyDecomp CollisionPartsTriangle.h の Triangle::fillData 宣言](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Collision/CollisionPartsTriangle.h) と整合する。
+
+```asm
+850784: mov x21,x2
+850788: mov x20,x1
+85078c: mov x19,x0
+850790: stp x20,x21,[x19]   ; Triangle+0x00 CollisionParts*, +0x08 KCPrismData*
+850794: str x3,[x19,#0x10] ; Triangle+0x10 KCPrismHeader*
+```
+
+これは単なる座標スナップショットではない。以降の `Triangle::getNormal/getPos` や関連メソッドは、借用した `CollisionParts` / prism / header を参照し得る。**HitInfo/Triangle全体をmemcpyして独立所有したことにはならない**。必要な座標・法線・距離・locationは元parts/KCLが確実に生きている同一の同期スコープ内で計算し、observerのdraw mailboxへはpointerのない値だけを渡す。既存[ArrowHitInfo寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)の「純正カメラwrapperはその場で値コピー」と整合する。
+
+### 7.3 callback・完了前hit・再入の境界 [B/I]
+
+`0x848E50` のTriangle構築後、`0x848E68` で任意のvirtual filterが呼ばれ得る。受理hitの位置・距離・locationに関するstoreは `0x848F2C–0x848F3C` にも存在し、**callback時点でholderのhitが最終完成したとは見なせない**。callbackが実際に再入したという実測はない。再入検査を「下位`0x85357C` callの区間」だけで解除してはならず、Director入口でのholder resetからwrapperのring反復とfilter終了まで同一問い合わせを占有する必要がある。
+
+Observer自身の処理が実行中なら、nested observer queryは**純正queryへfall backせず安全に拒否**する。通常gameplay呼出しは別のholder/ringを選択すべきだが、同じ `CollisionParts*` など元地形への書込／破棄との重なりは依然として別P0である。C++ callbackに単純branchして `x22/x3` を書き換えるhookは、現時点ではreg/FP/SIMD/flags/stack契約を保ったものと証明できない。
+
+### 7.4 参照を閉じる条件と対応する試験ゲート [B/C/I]
+
+| 資源 | native側で利用される期間 | Observer側の安全条件 |
+| --- | --- | --- |
+| ringと `KCHitInfo`配列 | `0x848D10` リセットから `0x848F44` の最終反復まで | capacity/stride/自前bufferを正しく初期化し、問い合わせ単位の非再入を保つ。準備失敗は問い合わせせず終了。4形状の共有ringの通常経路を改変しない |
+| `Director+0x30` holder | `0x84722C` の旧hit回収から後段filter/結果読取まで | private Directorに一意のholderを持たせ、同holderへの重複実行を阻止。戻り後の `ArrowHitInfo*` を次queryへ持ち越さない |
+| `CollisionParts/KCPrism*` | Triangle::fillDataで値を計算する間、および出力を必要な値へ落とすまで | 同一stage epochである**だけでは不足**。各partsの個別invalid/deleteとOctree/matrix更新からも守られた同期点で完結する |
+| Sceneと観賞用private Director | private holderとborrowed PtrArrayを参照する全区間 | destroy workerを走らせる前に新規reader admission停止と全既存reader終了が両立すること。Stage destructor入口でwaitしない |
+
+借用PtrArrayの内部pointerは `invalidateCollisionPartsPtrArray` 後にも残るという既存監査を維持し、native queryを始めない限り即時失効で済むとも断定しない。[G1b value-only diagnostic](TAS_OBSERVER_CAMERA_DIAGNOSTIC_LEASE.md) ではYuzuでHakoniwaのpre-delete Quiesceが一度観測されたが、別thread/経路と各parts寿命を網羅しない。既存の終盤TAS 8フレーム同値比較は再実施しない。
+
+**優先順と決定**: (a) 実装済みvalue-only・静的証拠は保持、(b) private ring選択hookの実装前にholderスコープの非再入／per-parts寿命／Scene破棄全経路を閉じる、(c) 次に純正の値だけを観察する最小診断、(d) 初めてprivate Native query・Camera制約／TAS非干渉・draw feedback比較へ進む。条件が満たせない間は**native query/start/renderを有効化しない**。単にcollisionなしとみなすfail-openは壁制約を破るため採用しない。
+
+### 7.5 再現可能な静的照合
+
+追加した27命令を既存 `scripts/verify_observer_research.py` の独立ラベル `arrow holder pool and triangle source-pointer retention` で、NSO全体・展開segment SHA検査後に照合する。命令一致は参照関係を追跡する再現手段であり、動作するring override / constructorのヒープ所有 / callbackの全callee / 生存排他を証明しない。

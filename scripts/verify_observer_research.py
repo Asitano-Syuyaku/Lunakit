@@ -19,6 +19,35 @@ EXPECTED_DATA = "761fa2b864f93c5f903c69506cd5790b60f0420acb63793d9fd718c2c817858
 # Selected instruction words supporting the design boundaries. These are not
 # comprehensive call-graph or side-effect checks.
 CHECKS = {
+    "arrow holder pool and triangle source-pointer retention": {
+        0x8469E0: 0xF90016F6,  # Director+0x30 receives holder
+        0x8469F8: 0xF9000AC0,  # holder initial free-list head
+        0x846A0C: 0x91050108,  # pool cursor stride 0x140
+        0x846A10: 0x9102812A,  # pool item +0xA0
+        0x846A14: 0xF900012A,  # item pointer stored
+        0x84722C: 0xF9401A68,  # Director's own Arrow holder
+        0x847260: 0xF900090B,  # reused old hit/free list
+        0x847268: 0xB900011F,  # reset Arrow result count
+        0x848D48: 0xF9400A99,  # free-list head from holder
+        0x848D50: 0xF9400328,  # pop next free item
+        0x848D54: 0xF9000A88,  # update free-list head
+        0x848D6C: 0x940021E7,  # initialize HitInfo
+        0x848D80: 0xF9400689,  # holder pointer array
+        0x848D88: 0xF8286939,  # store result item pointer
+        0x848D94: 0xB9000288,  # increment holder count
+        0x848E44: 0xA9400B83,  # KCHitInfo references
+        0x848E48: 0xAA1903E0,  # HitInfo destination
+        0x848E4C: 0xAA1503E1,  # CollisionParts source
+        0x848E50: 0x94001E47,  # Triangle::fillData
+        0x848E68: 0xD63F0100,  # optional virtual filter
+        0x848E90: 0x97FB951F,  # filter reject removes holder item
+        0x848F2C: 0x2D0E0F21,  # late hit position/distance
+        0x848F3C: 0x39026328,  # late collision location
+        0x848F44: 0x6B1B035F,  # ring loop after filter
+        0x85078C: 0xAA0003F3,  # Triangle destination
+        0x850790: 0xA9005674,  # store CollisionParts* / prism*
+        0x850794: 0xF9000A63,  # store prism header pointer
+    },
     "arrow scratch selection and callback reentrancy boundary": {
         0x8473A4: 0xF9401A61,  # Director's arrow result holder to keeper
         0x84B7BC: 0xAA0103F4,  # PtrArray keeper saves result holder
