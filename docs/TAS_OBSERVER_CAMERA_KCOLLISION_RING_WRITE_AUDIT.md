@@ -70,12 +70,60 @@ calleeから戻った`CollisionParts::checkStrikeArrow`は、`0x848D24`で固定
 
 他方、同じスレッドで一回ずつ問い合わせ、結果を使い終わってから次を呼ぶだけなら、同じscratchの再利用自体は純正実装の通常手順と整合する。**「静的scratchがある＝必ずTAS非同期化する」は誤り**。[I]
 
+## 4.1 追補（2026-11-02）：別形状を含む4経路が同一固定ringを使用 [B]
+
+前節は`CollisionParts::checkStrikeArrow`に絞っていたが、NSO .text 全体の`ADRP + ADD`アドレス構築を調べると、**同じ.dataアドレス`0x1DD9498`を関数引数へ渡す4つの独立した場所**が見つかった。どれも`ring+0x0C..+0x13`の初期化、`KCollisionServer`関数へのBL、`ring+0x10`の件数読戻しを伴う。
+
+| CollisionParts内の経路（同一関数群内、名称は形状による略称） | 固定ringを構築するADRP/ADD | 初期化 | KCollisionServer callee | 結果件数の読戻し |
+| --- | --- | --- | --- | --- |
+| 球系 | `0x848910/0x84891C` | `0x84892C` | `0x84894C BL 0x852AC4` | `0x848950` |
+| 矢印 | `0x848CA0/0x848CA4` | `0x848D10` | `0x848D20 BL 0x85357C` | `0x848D24` |
+| プレイヤー用球系 | `0x8492A4/0x8492B0` | `0x8492C0` | `0x8492E0 BL 0x853F18` | `0x8492E4` |
+| 円盤系 | `0x849694/0x8496A0` | `0x8496B0` | `0x8496E0 BL 0x8548A8` | `0x8496E4` |
+
+ここで「球」「プレイヤー用球」「円盤」は隣接する`CollisionParts::checkStrike*`関数群の形状による分類。[CollisionParts.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Collision/CollisionParts.h)にも対応する`checkStrikeSphereCore/checkStrikeSphereForPlayerCore/checkStrikeDiskCore`が宣言される。**間接calleeを含めた他のすべてのリング利用者がこの4経路だけだという網羅証明はまだ行っていない**。
+
+共通して**元の`CollisionDirector`とは別インスタンスを使っていても同じNSOデータ領域**へ到達する。[B] そのため、「カメラだけの`checkStrikeArrow`をロックする」「Arrow queryとArrow queryだけ重ならないようにする」では**ゲーム側の球・円盤queryとの競合を除外できない**。衝突queryを解禁する前に、**4経路を含む`KCollisionServer`リング使用全区間**で再入・スレッド重複がないことを検証する必要がある。[I]
+
+再現:
+
+~~~bash
+llvm-objdump -d --start-address=0x8488f0 --stop-address=0x848960 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x848c9c --stop-address=0x848d30 /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x849284 --stop-address=0x8492ec /tmp/observer-nso-audit/text.o
+llvm-objdump -d --start-address=0x849694 --stop-address=0x8496f0 /tmp/observer-nso-audit/text.o
+~~~
+
+次のオフラインガードはNSO `text.bin` で**4つの呼出し先とring利用をすべてPASS**:
+
+~~~python
+from pathlib import Path
+from hashlib import sha256
+from struct import unpack_from
+t=Path('/tmp/observer-nso-audit/text.bin').read_bytes()
+assert sha256(t).hexdigest()=='ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d'
+for adrp,add,reset,call,result,target in [
+(0x848910,0x84891c,0x84892c,0x84894c,0x848950,0x852ac4),
+(0x848ca0,0x848ca4,0x848d10,0x848d20,0x848d24,0x85357c),
+(0x8492a4,0x8492b0,0x8492c0,0x8492e0,0x8492e4,0x853f18),
+(0x849694,0x8496a0,0x8496b0,0x8496e0,0x8496e4,0x8548a8)]:
+    a,b,z,k,n=[unpack_from('<I',t,v)[0] for v in [adrp,add,reset,call,result]]
+    assert a&0x9f000000==0x90000000
+    assert b&0xff000000==0x91000000 and (b>>10)&0xfff==0x498
+    assert z&0xff000000==0xf8000000  # unscaled zero store
+    assert n&0xffc00000==0xb9400000  # count load
+    d=k&0x3ffffff
+    if d&(1<<25):d-=1<<26
+    assert call+4*d==target
+print('PASS 4 separate native collision paths share 0x1DD9498')
+~~~
+
 ## 5. 再入性・非同期の評価 [B/I]
 
 `KCollisionServer::checkArrow`の本体は主に`KCHitArrow(0x853D20)`への直接BL、構造体read/write、計算ループ。**本関数内にmutex lock / unlockへの直接BLを確認していない**が、すべての間接calleeや呼び出し上流の同期契約が未解明のため、**無ロックの競合が現実に起きるとの断定も不可**。
 
 実装上の条件:
-1. 追加observer衝突を**純正フレーム処理や描画処理と同時・再入**させない保証が必要。
+1. 追加observer衝突を**純正フレーム処理や描画処理と同時・再入**させない保証が必要。**2026-11-02の4経路検証により、矢印に限らず球・プレイヤー用球・円盤を含むring共有**を対象とする。
 2. `CollisionDirector+0x08/+0x20/+0x28/+0x30`の共有状態と、固定.data ringの**全使用区間**を評価する必要がある（[keeper dispatch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)、[ArrowHitInfo結果寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)）。
 3. `0x848D10`でcallerがring一部をzeroした直後から`0x848D24`で件数を読み、残りhitを処理するまでが最低限の影響区間。具体的なアクセス範囲は`0x848B98–0x848F80`の後半も必要。
 4. KCollisionServer内部のring scratch問題と、[先行カメラによるactor clipping非干渉問題](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)は**それぞれ別々のP0**。カメラcloneの同一性はどちらか一方だけ解決しても証明できない。
