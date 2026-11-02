@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md](TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md) | **似たBLRからStage破棄と別コンポーネント破棄を識別** | E3 SoftReset3・exeLoadStage1、Hakoniwa exeLoadStage1は+0xB0 Stage以外がx0。9サイトの実命令/レジスタ出所を機械照合 |
 | [TAS_OBSERVER_CAMERA_G1B_STATIC_HOOK_COVERAGE_FAIL_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_STATIC_HOOK_COVERAGE_FAIL_AUDIT.md) | **G1b静的hook構成FAIL 7** | 正規Hakoniwa Nerve2、両Sequence直接破棄2、Stage normal dtor1、Nerve ABI2の未修正をCLI checkerでfail-closed検査 |
 | [TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md) | **現行G1b CASが既存readerの終了を保証しない反例** | A(取得)→Q(Quiesce成功、readers1)→D(Stage破棄)→R(解放)が許可される。モデル6順列中1反例。CAS入場拒否とdrainは別検証 |
 | [TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md](TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md) | **AsyncFunctorThreadはquit+waitDoneするがStage直接削除より後** | Thread vptr+0x50→quitAndWaitDoneSingleThread→nn::os::WaitThread。E3/Hak Sequence dtorはStageを先に削除し、その後worker/thread終了待ち。G1b pre-deleteは別ゲート |

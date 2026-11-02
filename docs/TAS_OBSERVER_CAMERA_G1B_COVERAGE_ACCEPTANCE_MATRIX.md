@@ -18,6 +18,8 @@
 
 [AsyncFunctorThreadのjoin順序監査](TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md)により、削除worker wrapperのdestructorは`sead::Thread::quitAndWaitDoneSingleThread(false)`を通じ`nn::os::WaitThread`へ至ると確認。ただしSequence本体の**直接Scene削除が先に起こり**、Thread終了待ちはその後にしか始まらない。従ってworker joinの実装が存在しても、`0x50AF7C/0x50E428`の早期G1b診断と安全なreader終了は省略できない。
 
+[Stage破棄と似たD0の誤同定を除外する監査](TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md)で、E3 SoftReset・exeLoadStage、Hakoniwa exeLoadStageでの別コンポーネントD0計5件を実レジスタ出所で区別。上表の4既知Scene実破棄callsite以外をStageとして勝手に追加しない。未調査の間接D0については別の型/所有先の証明が必要。
+
 ## 2. 現実装のtraceが偽陽性を生む5条件 [C]
 
 - **フック誤site**：現HEADのHakoniwa pre-delete hookは依然`0x5119C4/0x511A60`で、Nerve vptr実entry`0x511ABC/0x511AEC`と異なる。正しい関数hash/フックインストール成功は実Nerve到達の保証でない。

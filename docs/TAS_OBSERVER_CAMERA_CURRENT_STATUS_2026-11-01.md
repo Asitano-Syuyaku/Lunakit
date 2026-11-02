@@ -104,6 +104,10 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 [自動カバレッジ監査](TAS_OBSERVER_CAMERA_G1B_STATIC_HOOK_COVERAGE_FAIL_AUDIT.md)：現 `ObserverSceneTraceSite.h` には依然Hakoniwa standaloneの誤site2、Sequence本体直接Stage破棄2とStage normal dtorの未hook、両Callbackの単引数ABIが存在し、**5 site+2 ABI = 7不合格**。[fail-closed checker](../scripts/verify_observer_hook_coverage.py)を追加。NSOハッシュPASSはHookが正しいという意味ではない。C++ゲーム変更/Yuzu実行なし。
 
+### 2026-11-02 / 似た仮想D0呼出しの誤同定を5件除外
+
+[間接delete対象のx0出所監査](TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md)で、E3 SoftReset3件・E3 exeLoadStage1件・Hakoniwa exeLoadStage1件は**+0xB0 Stageではなく別コンポーネント**をvirtual D0へ渡していると実命令で確定。E3 exeLoadStageはStage load後にx0を+0x1B0の値へ明示的に上書きする。通常worker2件とSequence本体dtor2件は実SceneをD0へ渡す。別の9サイトread-only verifierを追加し局所プロビナンスをPASSで確認。静的に全間接呼出しを列挙したわけではない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
