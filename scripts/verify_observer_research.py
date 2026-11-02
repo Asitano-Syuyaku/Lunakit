@@ -136,6 +136,37 @@ CHECKS = {
         0x511B14: 0x9414685C,  # Delete Nerve directly checks worker
         0x511B4C: 0xF9400020,  # third Nerve independent dispatch entry
     },
+    "G1b Nerve owner, pending scene and E3 direct call": {
+        0x511814: 0x94111FE2,  # delete state constructor builds NerveExecutor
+        0x51184C: 0x94111F4F,  # state creates NerveKeeper
+        0x9595AC: 0xAA1503E1,  # owner state as NerveKeeper constructor arg
+        0x959600: 0xA9007E81,  # NerveKeeper+0 = owner state
+        0x95969C: 0xAA1303E1,  # Nerve::execute x1 = keeper
+        0x9596A0: 0xD63F0100,  # actual vtable dispatch
+        0x9596A4: 0xB9401A68,  # after Nerve execute
+        0x9596D4: 0xF9000288,  # commit pending Nerve
+        0x5119B4: 0xF9001001,  # state+0x20 is Scene value
+        0x5118D4: 0xF9401260,  # deleting worker reads state+0x20
+        0x511AC4: 0xF9003D1F,  # prepare Nerve clears Sequence+0x78
+        0x511AF8: 0xF9400033,  # delete Nerve state from keeper
+        0x511B0C: 0x94146850,  # delete Nerve starts worker
+        0x50F040: 0xF9420660,  # Hakoniwa own NerveExecutor
+        0x50F044: 0x94112964,  # first Hakoniwa Nerve update
+        0x50F048: 0xAA1303E0,  # same sequence
+        0x50F04C: 0x94138C05,  # then base Sequence::update
+        0x9F2070: 0xF9404260,  # pending Scene+0x80 takes priority
+        0x9F2074: 0xB4000060,  # absent pending skips promote
+        0x9F2078: 0xA907FE60,  # promote pending into +0x78 and clear +0x80
+        0x9F2080: 0xF9403E60,  # otherwise use +0x78
+        0x9F2084: 0xB40000C0,  # absent Scene skips movement
+        0x9F2098: 0xD63F0100,  # optional Scene movement
+        0x9F20AC: 0x97FD9D4A,  # base Sequence Nerve update later
+        0x50D1E8: 0xAA1303E0,  # E3 caller x0 = E3Sequence
+        0x50D1EC: 0x94000051,  # direct BL E3 delete state 0x50D330
+        0x50D330: 0xA9BE4FF4,  # E3 delete state function entry
+        0x50D358: 0xF9003E7F,  # E3 base +0x78 cleared
+        0x50D3B4: 0x94147A26,  # E3 delete worker start
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper

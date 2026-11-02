@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md) | **Nerve callbackのstate由来と更新順、停止後movementの検証** | state=*(NerveKeeper**)x1・state+0x20はworker同一Scene欄、Hakoniwa Nerve→base Sequence更新、+0x80 pending Scene再公開、traceのQuiescing後movement抑制盲点、E3 direct caller |
 | [TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) | **b8f7a27のYuzu事前イベント欠落の根本原因** | Hakoniwaのhook 0x5119C4/0x511A60と実Nerve vtable entry 0x511ABC/0x511AECが異なる。Nerve ABI x1→state、G1b最小修正と再試験ゲート |
 | [TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md) | **E3にも独立した削除worker・pre-start停止地点** | +0x1D0 AsyncFunctorThread、+0x1C8は別worker。0x50D358でbase Scene null化、0x50D3B4 start、0x50BAFC worker内でdeleting destructor |
 | [TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md) | **専用ringでKCollisionServerを利用する代替案** | 下位checkArrowの直接write setは渡されたring・任意output・stack中心。上位CollisionParts wrapper再現は高コスト、逐次Native queryが第一候補 |
@@ -71,6 +72,8 @@
 - **2026-11-02 / E3削除経路の重要な修正**：[E3の削除workerとpre-start gate監査](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md)で、E3 deleteScene(0x50BAFC)が+0x1D0の別AsyncFunctorThreadに登録され、0x50D3B4でstart、0x50D3D0でisFinishedする経路をNSO/dataから確定。**E3の「直接破棄」はdeleteScene内部のBLRを意味し、削除全体が同期的という意味ではない**。+0x1C8は別worker。0x50D358のbase Scene null化と0x50D3B4の間をG1b非blocking記録候補に追加。
 
 - **2026-11-02 / b8f7a27 Yuzu G1b診断の未記録原因を特定**：[Nerve vtableとhook入口の不一致監査](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md)で、Hakoniwaの既存pre-delete hookは0x5119C4/0x511A60だが通常Nerve dispatchは0x511ABC/0x511AECへ進み、元methodを呼ばず同等処理をインラインで実行するとNSO/dataで確認。**callback ABIも異なり、x1=NerveKeeper*の先頭にstate***。Yuzu #2531 Active/#2532 worker Quiescingと一致。C++をまだ変更せず、まず2サイト+ABIを修正する最小Codex G1bが次。G2bは未解禁。
+
+- **2026-11-02 / G1b Hook修正前の追補**：[Nerve owner・pending Scene・E3 caller監査](TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md)で、`x1=NerveKeeper*`の`+0`にstateが入り、`state+0x20`は削除workerと同じScene欄と命令で確認。`HakoniwaSequence::update`では先にNerve更新、後にbase Sequence::update。一方、base`Sequence+0x80`にpending Sceneがあると`+0x78`null後でもScene movementを再開し得る。現traceは**Quiescing後のMovement/Rejectを全抑制**するため最初の1件だけ保持する追加診断を推奨。E3の`0x50D330`は0x50D1ECから直接BLあり。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
