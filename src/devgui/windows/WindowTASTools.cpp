@@ -3,6 +3,7 @@
 #include "hk/hook/InstrUtil.h"
 #include "hk/hook/Trampoline.h"
 #include "hk/ro/RoUtil.h"
+#include "hk/svc/api.h"
 
 #include "al/Library/Math/MathUtil.h"
 #include "al/Library/Camera/CameraDirector.h"
@@ -28,6 +29,7 @@
 #include "camera/ObserverCameraResearch.h"
 #include "camera/ObserverCloneRequest.h"
 #include "camera/ObserverDrawSite.h"
+#include "camera/ObserverPrivateClone.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -42,19 +44,34 @@ WindowTASTools::WindowTASTools(DevGuiManager* parent, const char* winName, bool 
 
 namespace {
 ObserverCloneRequest sObserverCloneRequest;
+ObserverCloneRequest sObserverPrivateCloneRequest;
 // Only accessed on the scene update thread; memory belongs to the scene heap.
 const al::Scene* sObserverCloneScene = nullptr;
 al::CameraTicket* sObserverCloneTicket = nullptr;
+const al::Scene* sObserverPrivateCloneScene = nullptr;
+al::CameraTicket* sObserverPrivateCloneTicket = nullptr;
 }
 
 bool ObserverCameraResearch::requestCloneTest(const al::Scene* scene) {
     return sObserverCloneRequest.request(scene);
 }
 
+bool ObserverCameraResearch::requestPrivateCloneTest(const al::Scene* scene) {
+    return sObserverPrivateCloneRequest.request(scene);
+}
+
 void ObserverCameraResearch::resetForScene() {
     sObserverCloneRequest.resetForScene();
+    sObserverPrivateCloneRequest.resetForScene();
     sObserverCloneScene = nullptr;
     sObserverCloneTicket = nullptr;
+    sObserverPrivateCloneScene = nullptr;
+    sObserverPrivateCloneTicket = nullptr;
+}
+
+al::CameraTicket* ObserverCameraResearch::getPreparedPrivateClone(al::Scene* scene) {
+    return scene && scene == sObserverPrivateCloneScene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
+               ? sObserverPrivateCloneTicket : nullptr;
 }
 
 al::CameraTicket* ObserverCameraResearch::getPreparedClone(al::Scene* scene) {
@@ -139,6 +156,105 @@ void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
     }
     Logger::log("Observer clone test: creation=%d; subsequent preflight=%d; primary pose/registry unchanged=%d; prepared=%d; camera not started\n",
                 static_cast<int>(result.status), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
+}
+
+static void* allocateObserverSceneMemory(void* context, std::size_t size, std::size_t alignment) {
+    if (!context || !alignment || alignment > 4096)
+        return nullptr;
+    return static_cast<sead::Heap*>(context)->tryAlloc(size, static_cast<s32>(alignment));
+}
+
+static void logPrivateCloneProgress(ObserverPrivateCloneStage stage) {
+    const char* message = nullptr;
+    switch (stage) {
+    case ObserverPrivateCloneStage::Allocate: message = "Observer private clone stage: allocate\n"; break;
+    case ObserverPrivateCloneStage::DirectorCtor: message = "Observer private clone stage: director constructor\n"; break;
+    case ObserverPrivateCloneStage::InputHolderCtor: message = "Observer private clone stage: input holder constructor\n"; break;
+    case ObserverPrivateCloneStage::InputSetup: message = "Observer private clone stage: input setup\n"; break;
+    case ObserverPrivateCloneStage::GetterCheck: message = "Observer private clone stage: input getter check\n"; break;
+    case ObserverPrivateCloneStage::CameraCreate: message = "Observer private clone stage: camera creation\n"; break;
+    case ObserverPrivateCloneStage::Finished: message = "Observer private clone stage: creation returned\n"; break;
+    }
+    if (message)
+        hk::svc::OutputDebugString(message, std::strlen(message));
+}
+
+void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
+    if (!sObserverPrivateCloneRequest.consume(scene))
+        return;
+
+    auto* tas = STAS::instance();
+    const auto* module = hk::ro::getMainModule();
+    if (!tas || tas->isRunning() || !scene || !scene->mIsAlive || tryGetScene() != scene || !isInStageScene(scene) ||
+        !module || !module->isVersion("100")) {
+        Logger::log("Observer private clone test: rejected (scene, TAS state, or game version)\n");
+        return;
+    }
+    auto* manager = DevGuiManager::instance();
+    auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
+    if (!freecam || freecam->mEnabled) {
+        Logger::log("Observer private clone test: rejected (freecam enabled or unavailable)\n");
+        return;
+    }
+    auto* kit = scene->getLiveActorKit();
+    auto* director = kit ? kit->getCameraDirector() : nullptr;
+    const auto readiness = checkObserverCameraPreflight(director, true);
+    if (readiness != ObserverCameraPreflight::Ready) {
+        Logger::log("Observer private clone test: preflight rejected (%d)\n", static_cast<int>(readiness));
+        return;
+    }
+
+    ObserverPrivateNativeFunctions native;
+    const auto text = module->text();
+    const auto nativeStatus = resolveObserverPrivateNative(module->getBuildId(), 16, true,
+        reinterpret_cast<const std::uint8_t*>(text.start()), text.size(), native);
+    if (nativeStatus != ObserverPrivateNativeStatus::Ready) {
+        Logger::log("Observer private clone test: native code rejected (%d)\n", static_cast<int>(nativeStatus));
+        return;
+    }
+    auto* heap = al::getSceneHeap();
+    if (!heap || heap->getFreeSize() < 2 * 1024 * 1024 || heap->getMaxAllocatableSize(8) < 128 * 1024) {
+        Logger::log("Observer private clone test: insufficient scene heap\n");
+        return;
+    }
+
+    auto* originalHolder = director->mInputHolder;
+    auto* originalSceneInfo = director->mPoserSceneInfo;
+    const auto* originalDefaultInput = originalHolder->mDefaultInput;
+    const auto originalInput0 = ObserverPrivateInput::slotBits(*originalHolder, 0);
+    const auto originalInput1 = ObserverPrivateInput::slotBits(*originalHolder, 1);
+    const auto* originalTicket = director->mPoseUpdaters[0]->mTicket;
+    const auto originalPos = director->mPoseUpdaters[0]->mLookAtCamera.mPos;
+    const auto originalAt = director->mPoseUpdaters[0]->mLookAtCamera.mAt;
+    const auto originalUp = director->mPoseUpdaters[0]->mLookAtCamera.mUp;
+    const auto originalMatrix = director->mPoseUpdaters[0]->mLookAtCamera.getMatrix();
+    const auto originalCount = director->mTicketHolder->mNumTickets;
+    const auto* originalDefaultTicket = director->mTicketHolder->mDefaultTicket;
+
+    sObserverPrivateCloneRequest.markAttempted();
+    sead::ScopedCurrentHeapSetter heapSetter(heap);
+    const auto result = createObserverPrivateClone(director, native, allocateObserverSceneMemory, heap, logPrivateCloneProgress);
+    const auto after = checkObserverCameraPreflight(director, true);
+    const auto& camera = director->mPoseUpdaters[0]->mLookAtCamera;
+    const bool primaryUnchanged = after == ObserverCameraPreflight::Ready && director->mInputHolder == originalHolder &&
+        director->mPoserSceneInfo == originalSceneInfo && originalHolder->mDefaultInput == originalDefaultInput &&
+        ObserverPrivateInput::slotBits(*originalHolder, 0) == originalInput0 &&
+        ObserverPrivateInput::slotBits(*originalHolder, 1) == originalInput1 &&
+        director->mPoseUpdaters[0]->mTicket == originalTicket &&
+        std::memcmp(&camera.mPos, &originalPos, sizeof(originalPos)) == 0 &&
+        std::memcmp(&camera.mAt, &originalAt, sizeof(originalAt)) == 0 &&
+        std::memcmp(&camera.mUp, &originalUp, sizeof(originalUp)) == 0 &&
+        std::memcmp(&camera.getMatrix(), &originalMatrix, sizeof(originalMatrix)) == 0 &&
+        director->mTicketHolder->mNumTickets == originalCount &&
+        director->mTicketHolder->mDefaultTicket == originalDefaultTicket;
+    const bool prepared = result.status == ObserverPrivateCloneStatus::Created && result.ticket && primaryUnchanged;
+    if (prepared) {
+        sObserverPrivateCloneScene = scene;
+        sObserverPrivateCloneTicket = result.ticket;
+    }
+    Logger::log("Observer private clone test: creation=%d; input=%d; clone=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; camera not started\n",
+                static_cast<int>(result.status), static_cast<int>(result.inputStatus), static_cast<int>(result.cloneStatus),
+                static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
 static const char* observerPreflightText(ObserverCameraPreflight status) {
@@ -283,6 +399,17 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 Logger::log("Observer clone test: not queued (scene unavailable or already attempted)\n");
             else
                 Logger::log("Observer clone test: queued\n");
+        }
+        ImGui::TextWrapped("Experimental: creates a second inactive camera with private input; not started or displayed.");
+        if (ImGui::Button("Test private input camera creation")) {
+            if (tas->isRunning())
+                Logger::log("Observer private clone test: not queued (TAS running)\n");
+            else if (readiness != ObserverCameraPreflight::Ready)
+                Logger::log("Observer private clone test: not queued (preflight: %s)\n", readinessText);
+            else if (!ObserverCameraResearch::requestPrivateCloneTest(scene))
+                Logger::log("Observer private clone test: not queued (scene unavailable or already attempted)\n");
+            else
+                Logger::log("Observer private clone test: queued\n");
         }
     }
     return true;

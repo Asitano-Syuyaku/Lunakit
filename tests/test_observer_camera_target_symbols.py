@@ -101,6 +101,24 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memcmp"]
     if unexpected:
         raise SystemExit("unexpected private native resolver dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverPrivateClone.h"\n'
+                      'ObserverPrivateCloneResult check(al::CameraDirector* d, const ObserverPrivateNativeFunctions& f, '
+                      'ObserverPrivateAllocate a, void* ctx) { return createObserverPrivateClone(d,f,a,ctx); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    # Constructing ObserverCameraInput emits C++ RTTI vtable references. The
+    # final module must supply both locally; they must not become game imports.
+    rtti = {"_ZTVN10__cxxabiv117__class_type_infoE", "_ZTVN10__cxxabiv120__si_class_type_infoE"}
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] not in {"strcmp", "memcmp"} | rtti]
+    if unexpected:
+        raise SystemExit("unexpected private clone dependency: " + ", ".join(unexpected))
+    final_symbols = subprocess.run(["llvm-nm", "--defined-only", str(Path(entry["directory"]) / "smo-lunakit.nss")],
+                                   text=True, capture_output=True, check=True).stdout
+    defined = {line.split()[-1] for line in final_symbols.splitlines() if line.split()}
+    if not rtti <= defined:
+        raise SystemExit("C++ RTTI vtables are not defined in the built module")
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
