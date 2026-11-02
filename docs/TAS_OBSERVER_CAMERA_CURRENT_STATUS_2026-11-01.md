@@ -6,6 +6,8 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
+2026-11-03: 純正Arrow衝突wrapperの結果holder・固定ring・filter callbackを実NSOで追跡し、純正の変換を保ったまま観賞用だけ別ringを選ぶ[静的な候補と必要条件](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#6-追補純正wrapperのままringを選択する候補と再入条件2026-11-03)を追加。holderとringは再入・寿命を別々に守る必要があり、未実装・未実行。
+
 2026-11-03: `8667ed3`のYuzu記録では、保持された11組の通常衝突検索について中心・半径の検査が通った。続くYuzuの同一TAS 2回分で、保持された終盤8フレームの通常カメラ値が一致した。[結果と制限](TAS_OBSERVER_CAMERA_PHASE_TRACE.md#two-yuzu-tas-samples)を参照。導入したビルドには総フレーム数が記録されておらず、実機・全体の再現性も未確認。観賞用カメラ自体はまだ動作しない。
 
 2026-11-03: 利用者の要望に合わせ、候補数・検索球・collider更新の開始と終了・開始時のflag・二つの入力位置を[同じPhase trace](TAS_OBSERVER_CAMERA_PHASE_TRACE.md#combined-collider-diagnostics)にまとめた。ログを一括整理するスクリプトも追加。新しい複合診断はビルド／ホスト検証済みで、Yuzu・実機・TAS非干渉は未確認。

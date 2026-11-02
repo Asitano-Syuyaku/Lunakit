@@ -94,3 +94,59 @@ words={
 for a,w in words.items(): assert unpack_from("<I",text,a)[0]==w,hex(a)
 print("PASS: caller-supplied ring / local pointers / optional outputs")
 ~~~
+
+## 6. 追補：純正wrapperのままringを選択する候補と再入条件（2026-11-03）
+
+上記と同一のNSO/textハッシュを再確認し、`0x848B98–0x848F80`と
+2種類のkeeper呼出しを逆アセンブルした。**静的調査のみで、この候補のhookや
+native queryは実装・実行していない。**
+
+### 実命令から確認できたこと [B]
+
+- `CollisionDirector::checkStrikeArrow`の`0x8473A4`はdirectorの`+0x30`結果
+  holderをkeeperへ渡す。PtrArray keeperの`0x84B7BC/0x84B7FC/0x84B800`と
+  Octree経路の`0x849DA4/0x849DA8`では、この引数を`CollisionParts::checkStrikeArrow`
+  の`x1`へ転送する。wrapperは`0x848BF4`で`x20=x1`として保持する。
+- wrapperは`0x848CA0/0x848CA4`で固定ring headerを`x22`に構築し、
+  `0x848CA8`で`x3=x22`にする。`0x848D10`でheaderの`+0x0c`から8 byteを
+  zero化し、`0x848D20`で下位queryを呼ぶ。結果後も`0x848DA0/0x848DAC/0x848DC0`で
+  同じheaderのcount・capacity/start・配列を読み、`0x848E44`等でhitを使う。
+  **下位関数の引数x3だけを置き換えても、wrapperの初期化・読戻しは元のringを使う。**
+- 検証したNSOの展開data上のheaderは`+0x00`に配列先頭`0x1DD94B0`、`+0x08`に
+  32-bit値512、`+0x0c/+0x10`に初期値0を持つ。要素領域はheaderから`0x18`後。
+  これは**ファイル上の初期状態**であり実行中のポインタ値ではない。専用ringを
+  作る場合に元headerを丸ごとコピーすると元配列を指し得るため、自身の配列への
+  正しい実行時pointer・整列・初期化が必要。構造体ABIの完全な証明ではない。
+- `0x848E68`に条件付きの仮想filter呼出しがあり、その後も`0x848F44`まで
+  既存ringのhitを処理する。callback先が実際にqueryを再入するかは未確認だが、
+  **下位queryから戻った時点でringを再利用できるとは言えない。**
+- この位置では浮動小数点レジスタや引数レジスタの値が引き続き使われる。
+  通常のC++関数呼出しへの単純な置換では、それらの保持が保証されない。
+
+### 設計候補 [I]
+
+下位演算を再実装する代わりに、**観賞用の結果holderに対応するwrapper呼出しだけ**
+`x22`と`x3`を専用ringへ向ければ、純正の座標変換・hit生成を使いつつ、少なくとも
+このArrow経路の固定ring競合を減らせる可能性がある。`x20`のholder値は振り分け
+候補となるが、それだけで所有権・一意性・pointer寿命が証明されるわけではない。
+通常のgameplay呼出しは元のringを使う必要がある。
+
+同一threadかどうかだけで判定すると、観賞用処理内で呼ばれた通常queryまで
+巻き込む可能性がある。callbackによる同じholderへの再入はringだけを分けても
+結果holderを上書きし得る。**再入を入口で安全に拒否するか、階層ごとにringと
+結果holderを分ける設計が必要**であり、準備失敗時に通常用の共有ringへ無条件に
+戻すことは隔離策にならない。これらは可能性であって、実際の再入観測ではない。
+
+実装判断前に必要なもの:
+
+1. holderの生成・所属・pointer再利用とScene破棄を含む寿命の証明。
+2. 全レジスタ・flags・stack整列・元命令・分岐範囲の保持、正常系と対象外の
+   動作が同じであることの検証。特定バージョン以外では変更しない。
+3. `KCHitInfo`配列・headerの正しい初期化、nested queryと結果holderへの再入対策。
+4. Arrow以外のobserver問い合わせ経路があるかの調査。4形状すべてが共有ringを
+   使うので、Arrowだけを隔離してもobserver全体が安全とは限らない。
+5. geometryの更新・寿命・filter、描画のGPU結果による影響、TAS非干渉を別途検証。
+
+代表18命令と展開dataの初期headerは
+`python3 scripts/verify_observer_research.py build-hakkun/main-100`に追加した。
+一致はstaticな再現確認であり、候補を実行して安全と認定するものではない。

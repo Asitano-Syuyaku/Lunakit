@@ -19,6 +19,26 @@ EXPECTED_DATA = "761fa2b864f93c5f903c69506cd5790b60f0420acb63793d9fd718c2c817858
 # Selected instruction words supporting the design boundaries. These are not
 # comprehensive call-graph or side-effect checks.
 CHECKS = {
+    "arrow scratch selection and callback reentrancy boundary": {
+        0x8473A4: 0xF9401A61,  # Director's arrow result holder to keeper
+        0x84B7BC: 0xAA0103F4,  # PtrArray keeper saves result holder
+        0x84B7FC: 0xAA1403E1,  # forwards it to CollisionParts
+        0x84B800: 0x97FFF4E6,  # PtrArray keeper -> checkStrikeArrow
+        0x849DA4: 0xAA1503E1,  # Octree keeper forwards result holder
+        0x849DA8: 0x97FFFB7C,  # Octree keeper -> checkStrikeArrow
+        0x848BF4: 0xAA0103F4,  # CollisionParts saves result holder in x20
+        0x848CA0: 0xB000AC96,  # x22 = shared ring page
+        0x848CA4: 0x911262D6,  # x22 = shared ring header
+        0x848CA8: 0xAA1603E3,  # x3 = ring header for lower-level query
+        0x848D10: 0xF800C2DF,  # reset ring start/count
+        0x848D20: 0x94002A17,  # lower-level KCollisionServer checkArrow
+        0x848DA0: 0xB94012C8,  # use ring again after lower-level return
+        0x848DAC: 0x294126C8,  # read ring capacity/start
+        0x848DC0: 0xF94002C9,  # read ring buffer pointer
+        0x848E44: 0xA9400B83,  # read current hit to form result
+        0x848E68: 0xD63F0100,  # invoke optional virtual filter in hit loop
+        0x848F44: 0x6B1B035F,  # continue iterating ring after callback
+    },
     "native main camera updater and pose layout": {
         0x830F04: 0xB9000A74,  # CameraDirector count at +0x08
         0x830F70: 0xF9001260,  # updater array at +0x20
@@ -732,6 +752,10 @@ def verify(path):
     data = lz4.block.decompress(raw[data_offset:data_offset + data_compressed_size], uncompressed_size=data_size)
     if len(data) != data_size or hashlib.sha256(data).hexdigest() != EXPECTED_DATA:
         raise ValueError("data segment identity mismatch")
+    ring_offset = 0x1DD9498 - data_address
+    if struct.unpack_from("<QIIII", data, ring_offset) != (0x1DD94B0, 512, 0, 0, 0):
+        raise ValueError("native initial collision ring header mismatch")
+    print("PASS: native on-disk collision ring header (pointer, capacity and initial counters)")
     for address, expected in {
         0x1D8BB90: 0x4C85F8,  # StageScene primary vptr+0x10: deleting destructor
         0x1D8BBB0: 0x9CE604,  # StageScene primary vptr+0x30: movement
