@@ -19,8 +19,9 @@ struct ICameraInput {
  virtual void calcGyroPose(sead::Vector3f*,sead::Vector3f*,sead::Vector3f*)const{}
 };
 struct SimpleCameraInput;
+struct CollisionDirector {};
 struct CameraInputHolder{SimpleCameraInput* mDefaultInput=nullptr;SimpleCameraInput** mInputs=nullptr;int mInputsSize=0;};
-struct CameraPoserSceneInfo{CameraInputHolder* inputHolder=nullptr;int sharedState=0;};
+struct CameraPoserSceneInfo{CameraInputHolder* inputHolder=nullptr;int sharedState=0;CollisionDirector* collisionDirector=nullptr;};
 struct PlacementId{};struct CameraTicketId{const PlacementId* getPlacementId()const{return nullptr;}const char* getSuffix()const{return nullptr;}};
 struct CameraPoserFlag{};
 struct CameraPoser{const char* mPoserName=nullptr;void* mViewInfo=nullptr;CameraPoserFlag* mPoserFlag=nullptr;CameraPoserSceneInfo* mSceneInfo=nullptr;sead::Matrix34f mViewMtx;};
@@ -46,6 +47,7 @@ struct Arena {std::vector<void*> blocks;int calls=0,failAt=0;bool overlap=false;
 void* allocate(void* ctx,size_t size,size_t){auto& a=*static_cast<Arena*>(ctx);++a.calls;if(a.calls==a.failAt)return nullptr;
  if(a.overlap && !a.blocks.empty())return a.blocks.front();void* p=std::malloc(size);a.blocks.push_back(p);return p;}
 SimpleCameraInput* privateSlots[2]{};CameraPoserFlag cloneFlag;CameraPoser clone;CameraTicket made;int ctorCalls=0,createCalls=0;
+CollisionDirector* expectedCollision=nullptr;
 bool ignoreSecond=false,badGetter=false;
 std::vector<ObserverPrivateCloneStage> stages;
 void progress(ObserverPrivateCloneStage stage){stages.push_back(stage);}
@@ -56,10 +58,12 @@ ICameraInput* getView(const CameraDirector* d,int index){if(badGetter)return nul
 CameraPoser* createPoser(const char*){clone={"制限付きフォロー",nullptr,&cloneFlag,nullptr,{}};return &clone;}
 CameraTicket* create(CameraDirector* d,CameraPoser* p,const PlacementId*,const char*,int priority,const sead::Matrix34f&,bool registered){
  ++createCalls;assert(!registered && d->mCountCameraPoseUpdaters==0 && d->mPoserSceneInfo->inputHolder==d->mInputHolder);
+ assert(d->mPoserSceneInfo->collisionDirector==expectedCollision);
  p->mSceneInfo=d->mPoserSceneInfo;made={p,nullptr,priority,false};return &made;
 }
 int main(){
- SimpleCameraInput* originalSlots[2]{};CameraInputHolder originalHolder{nullptr,originalSlots,2};CameraPoserSceneInfo originalScene{&originalHolder,42};
+ SimpleCameraInput* originalSlots[2]{};CameraInputHolder originalHolder{nullptr,originalSlots,2};CollisionDirector originalCollision,privateCollision;
+ CameraPoserSceneInfo originalScene{&originalHolder,42,&originalCollision};
  CameraPoserFlag originalFlag;CameraPoser original{"制限付きフォロー",nullptr,&originalFlag,&originalScene,{123}};
  CameraTicketId id;CameraTicket originalTicket{&original,&id,1,false};CameraPoseUpdater updater{&originalTicket};CameraPoseUpdater* updaters[]{&updater};
  Entry entry{"制限付きフォロー",createPoser};CameraPoserFactory factory{&entry,1};CameraDirector primary{&factory,updaters,&originalScene,&originalHolder,2,nullptr,&factory};
@@ -72,11 +76,11 @@ int main(){
  {Arena a;a.overlap=true;assert(createObserverPrivateClone(&primary,native,allocate,&a).status==S::InvalidStorage && ctorCalls==0);}
  {Arena a;ignoreSecond=true;auto r=createObserverPrivateClone(&primary,native,allocate,&a);assert(r.status==S::InputSetupFailed && r.input && r.director);ignoreSecond=false;}
  {Arena a;badGetter=true;auto r=createObserverPrivateClone(&primary,native,allocate,&a);assert(r.status==S::GetterMismatch && !createCalls);badGetter=false;}
- {Arena a;auto r=createObserverPrivateClone(&primary,native,allocate,&a,progress);assert(r.status==S::Created && r.ticket==&made && createCalls==1);
+ {Arena a;expectedCollision=&privateCollision;auto r=createObserverPrivateClone(&primary,native,allocate,&a,progress,&privateCollision);assert(r.status==S::Created && r.ticket==&made && createCalls==1);
   const std::vector<ObserverPrivateCloneStage> expected{ObserverPrivateCloneStage::Allocate,ObserverPrivateCloneStage::DirectorCtor,
    ObserverPrivateCloneStage::InputHolderCtor,ObserverPrivateCloneStage::InputSetup,ObserverPrivateCloneStage::GetterCheck,
    ObserverPrivateCloneStage::CameraCreate,ObserverPrivateCloneStage::Finished};assert(stages==expected);
-  assert(r.sceneInfo!=&originalScene && r.sceneInfo->inputHolder==r.director->mInputHolder && r.sceneInfo->sharedState==42);
+  assert(r.sceneInfo!=&originalScene && r.sceneInfo->inputHolder==r.director->mInputHolder && r.sceneInfo->sharedState==42 && r.sceneInfo->collisionDirector==&privateCollision);
   assert(r.ticket->mPoser->mSceneInfo==r.sceneInfo && !r.ticket->mIsActiveCamera);
   sead::Vector2f input{1,1};r.input->calcInputStick(&input);assert(input.x==0 && input.y==0);
   assert(original.mSceneInfo==&originalScene && originalScene.inputHolder==&originalHolder && !originalSlots[0] && !originalSlots[1]);}

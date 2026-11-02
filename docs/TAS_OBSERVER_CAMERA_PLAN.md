@@ -128,7 +128,7 @@ TAS Tools の `Check native draw code` ボタンはこの照合を実行し、�
 
 `include/camera/ObserverPrivateInput.h` は、別途正しく構築された専用Director・scene info・入力ホルダーを前提に、バージョン照合済みのnative setter経由で観賞用入力を両スロットに登録する部品。元のDirector・scene info・入力ホルダーや配列との共有、既存入力、元入力オブジェクトの使い回しを拒否する。宣言上の `SimpleCameraInput**` への危険な派生型キャストを避け、格納結果はポインタ表現のみ照合する。登録途中の失敗時はスロットが変更済みの可能性があるため、入力オブジェクトを生かして後始末する必要がある。`tests/test_observer_private_input.py` とSwitch向けのシンボル検査で模擬検証済みだが、専用Director等の生成・解放、game内での登録は未実装。
 
-`include/camera/ObserverPrivateScene.h` は、別途構築された未使用Directorと入力ホルダーに、元scene infoのコピーと専用入力を設定する部品。これにより後から参照先だけ差し替えるのではなく、カメラ生成時に専用入力を渡せる形を用意する。collision・target等のサービスは共有ポインタのままであり、これをもってカメラを開始・更新してよいわけではない。試験ではDirectorやホルダーをシーンヒープに置くが、実ゲームでの生成と生存期間は未検証。
+`include/camera/ObserverPrivateScene.h` は、別途構築された未使用Directorと入力ホルダーに、元scene infoのコピーと専用入力を設定する部品。これにより後から参照先だけ差し替えるのではなく、カメラ生成時に専用入力を渡せる形を用意する。任意の専用CollisionDirectorも生成前に渡せるが、target等のサービスや衝突scratchは共有され得るため、これをもってカメラを開始・更新してよいわけではない。専用CollisionDirectorを渡す経路は模擬試験のみ。
 
 `include/camera/ObserverPrivateNative.h` は、1.0.0のbuild IDと実命令の先頭を照合してから、専用Director・入力ホルダーのnativeコンストラクタ、入力のsetter/getter、カメラ生成関数を取得する。異なる版や書換を検出したら全関数ポインタを空にして拒否する。`tests/test_observer_private_native.py` は異常条件を、`scripts/verify_observer_research.py` は手元の1.0.0本体を検査する。未開始カメラの生成試験にのみ接続しており、コンストラクタ呼出し時のABI・メモリ所有・副作用はゲーム上で別途検証する必要がある。
 

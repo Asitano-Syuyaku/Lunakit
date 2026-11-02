@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     source.write_text('#include "camera/ObserverPrivateScene.h"\n'
                       'ObserverPrivateInputStatus check(al::CameraDirector* a, al::CameraDirector* b, '
                       'al::CameraPoserSceneInfo* s, al::CameraInputHolder* h, al::ICameraInput* i, '
-                      'ObserverSetViewInput f) { return prepareObserverPrivateScene(a,b,s,h,i,f); }\n')
+                      'ObserverSetViewInput f, al::CollisionDirector* c) { return prepareObserverPrivateScene(a,b,s,h,i,f,c); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
     symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
@@ -103,7 +103,8 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
         raise SystemExit("unexpected private native resolver dependency: " + ", ".join(unexpected))
     source.write_text('#include "camera/ObserverPrivateClone.h"\n'
                       'ObserverPrivateCloneResult check(al::CameraDirector* d, const ObserverPrivateNativeFunctions& f, '
-                      'ObserverPrivateAllocate a, void* ctx) { return createObserverPrivateClone(d,f,a,ctx); }\n')
+                      'ObserverPrivateAllocate a, void* ctx, al::CollisionDirector* c) '
+                      '{ return createObserverPrivateClone(d,f,a,ctx,nullptr,c); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
     symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,

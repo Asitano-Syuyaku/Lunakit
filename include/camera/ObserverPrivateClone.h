@@ -11,7 +11,9 @@
 // Research-only construction of an unregistered, unstarted camera. Memory is
 // owned by the caller's scene heap and must outlive every returned pointer.
 // The caller checks the live scene, build, native function signatures, heap,
-// concurrency and attempt count. Shared collision and target services remain.
+// concurrency and attempt count. Target services and native collision scratch
+// remain shared; the optional separate collision director is not sufficient to
+// make a camera update safe.
 using ObserverPrivateAllocate = void* (*)(void*, std::size_t, std::size_t);
 
 enum class ObserverPrivateCloneStage {
@@ -48,7 +50,8 @@ struct ObserverPrivateCloneResult {
 
 inline ObserverPrivateCloneResult createObserverPrivateClone(
     al::CameraDirector* primary, const ObserverPrivateNativeFunctions& native,
-    ObserverPrivateAllocate allocate, void* allocatorContext, ObserverPrivateCloneProgress progress = nullptr) {
+    ObserverPrivateAllocate allocate, void* allocatorContext, ObserverPrivateCloneProgress progress = nullptr,
+    al::CollisionDirector* privateCollision = nullptr) {
     ObserverPrivateCloneResult result;
     if (!primary || !primary->mPoserSceneInfo || !native.directorCtor || !native.inputHolderCtor ||
         !native.getViewInput || !native.setViewInput || !native.createCamera || !allocate)
@@ -104,7 +107,7 @@ inline ObserverPrivateCloneResult createObserverPrivateClone(
     if (progress)
         progress(ObserverPrivateCloneStage::InputSetup);
     result.inputStatus = prepareObserverPrivateScene(primary, result.director, result.sceneInfo, holder,
-                                                     result.input, native.setViewInput);
+                                                     result.input, native.setViewInput, privateCollision);
     if (result.inputStatus != ObserverPrivateInputStatus::Installed) {
         result.status = ObserverPrivateCloneStatus::InputSetupFailed;
         return result;

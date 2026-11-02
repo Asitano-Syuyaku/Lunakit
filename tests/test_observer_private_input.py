@@ -12,8 +12,9 @@ using s32=int;
 namespace al {
 struct ICameraInput {virtual void sample() const=0;};
 struct SimpleCameraInput;
+struct CollisionDirector {};
 struct CameraInputHolder {SimpleCameraInput* mDefaultInput=nullptr;SimpleCameraInput** mInputs=nullptr;int mInputsSize=0;};
-struct CameraPoserSceneInfo {CameraInputHolder* inputHolder=nullptr;int sharedService=0;};
+struct CameraPoserSceneInfo {CameraInputHolder* inputHolder=nullptr;int sharedService=0;CollisionDirector* collisionDirector=nullptr;};
 struct CameraDirector {CameraInputHolder* mInputHolder=nullptr;CameraPoserSceneInfo* mPoserSceneInfo=nullptr;
  int mCountCameraPoseUpdaters=0;void* mTicketHolder=nullptr;const void* mCameraResourceHolder=nullptr;};
 }
@@ -61,11 +62,13 @@ int main(){
  assert(ObserverPrivateInput::install(&main,&other,&privInfo,&input,setInput)==S::SlotsInUse);
  // Prepare fresh private objects before native camera initialization.
  privateSlots[0]=nullptr;privateSlots[1]=nullptr;other={};main.mCameraResourceHolder=&main;origInfo.sharedService=17;
+ al::CollisionDirector originalCollision,privateCollision;origInfo.collisionDirector=&originalCollision;
  al::CameraPoserSceneInfo shadowInfo{};
- assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput)==S::Installed);
+ assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput,&originalCollision)==S::SharedState);
+ assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput,&privateCollision)==S::Installed);
  assert(other.mPoserSceneInfo==&shadowInfo && other.mInputHolder==&priv && other.mCameraResourceHolder==&main);
- assert(shadowInfo.inputHolder==&priv && shadowInfo.sharedService==17);
- assert(origInfo.inputHolder==&orig && origInfo.sharedService==17 && !origSlots[0] && !origSlots[1]);
+ assert(shadowInfo.inputHolder==&priv && shadowInfo.sharedService==17 && shadowInfo.collisionDirector==&privateCollision);
+ assert(origInfo.inputHolder==&orig && origInfo.sharedService==17 && origInfo.collisionDirector==&originalCollision && !origSlots[0] && !origSlots[1]);
  // A preoccupied holder must leave the new director unconfigured.
  other={};privateSlots[0]=reinterpret_cast<al::SimpleCameraInput*>(0x1000);privateSlots[1]=nullptr;
  assert(prepareObserverPrivateScene(&main,&other,&shadowInfo,&priv,&input,setInput)==S::SlotsInUse);

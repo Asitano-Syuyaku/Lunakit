@@ -4,8 +4,9 @@
 
 // Prepares already-constructed, scene-owned private objects for a later native
 // camera creation experiment. It does not allocate, create, start or update a
-// camera. Shared collision, target and other scene services are copied as
-// pointers and are NOT isolated by this helper.
+// camera. Target and other scene services are copied as pointers. Collision is
+// shared unless a separate director is supplied; native scratch may be shared
+// even then, so this helper does not establish query safety.
 //
 // The caller must verify native object construction and object lifetimes,
 // execute on the scene thread, and prevent concurrent use of these objects.
@@ -14,7 +15,8 @@ inline ObserverPrivateInputStatus prepareObserverPrivateScene(al::CameraDirector
                                                              al::CameraPoserSceneInfo* privateScene,
                                                              al::CameraInputHolder* privateInput,
                                                              const al::ICameraInput* input,
-                                                             ObserverSetViewInput setter) {
+                                                             ObserverSetViewInput setter,
+                                                             al::CollisionDirector* privateCollision = nullptr) {
     if (!primary || !observer || !privateScene || !privateInput || !input || !setter ||
         !primary->mPoserSceneInfo || !primary->mInputHolder || !primary->mCameraResourceHolder)
         return ObserverPrivateInputStatus::MissingData;
@@ -23,9 +25,14 @@ inline ObserverPrivateInputStatus prepareObserverPrivateScene(al::CameraDirector
         observer->mCountCameraPoseUpdaters != 0 || observer->mTicketHolder || observer->mPoserSceneInfo ||
         observer->mInputHolder || observer->mCameraResourceHolder)
         return ObserverPrivateInputStatus::SharedState;
+    if (privateCollision && (!primary->mPoserSceneInfo->collisionDirector ||
+                             primary->mPoserSceneInfo->collisionDirector == privateCollision))
+        return ObserverPrivateInputStatus::SharedState;
 
     *privateScene = *primary->mPoserSceneInfo;
     privateScene->inputHolder = privateInput;
+    if (privateCollision)
+        privateScene->collisionDirector = privateCollision;
     observer->mPoserSceneInfo = privateScene;
     observer->mInputHolder = privateInput;
     observer->mCameraResourceHolder = primary->mCameraResourceHolder;
