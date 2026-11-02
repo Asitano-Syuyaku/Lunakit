@@ -52,3 +52,16 @@
 ## 6. 検証
 
 添付の実NSOで全セグメントSHA、**5 vptr→RTTI名→wrapper→同一B先、2つのGOT callback、7つの文字列、22命令**をオフライン再確認済み。静的ガードの追加でも同じ対象を検査する。
+
+
+### 6.1 新しいhook候補とリソースcallbackの全関数fingerprint
+
+展開.textをFNV-1a 64bitで検査した結果、次の3関数全体のfingerprintが一致。Hook site checkを新設する際の関数単位ガードになる。
+
+| 対象 | text開始 / 大きさ | FNV-1a 64bit |
+| --- | --- | --- |
+| E3 Destroy系共通entry | 0x50D13C / 0x1F4 | 0xFDC4A1D218D92B67 |
+| helper resource worker A | 0x50A454 / 0x1C4 | 0xB7F68825FEE4D947 |
+| helper WorldList worker B | 0x50A618 / 0x15C | 0x2A521E4D8A9A2663 |
+
+0x50D13Cの入口8Bは **F5 0F 1D F8 F4 4F 01 A9**（str x21,[sp,#-0x30]!; stp x20,x19,[sp,#0x10]）で、どちらもPC相対命令ではない。ただし実際のtrampolineやbranch reachabilityは既存ObserverSceneTraceSiteの別検査が必要。関数ハッシュは同バージョンでの一致検証であって安全性の証明ではない。

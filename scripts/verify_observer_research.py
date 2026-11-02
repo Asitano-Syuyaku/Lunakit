@@ -744,6 +744,15 @@ def verify(path):
         if actual != name:
             raise ValueError(f"E3 helper resource string mismatch at {address:#x}")
     print("PASS: 5 E3 Destroy Nerve RTTI names and 7 helper resource/thread names")
+    native_e3_resource_functions = (
+        (0x50D13C, 0x1F4, 0xFDC4A1D218D92B67),  # common early Destroy Nerve entry
+        (0x50A454, 0x1C4, 0xB7F68825FEE4D947),  # home-stage resource worker
+        (0x50A618, 0x15C, 0x2A521E4D8A9A2663),  # WorldList resource worker
+    )
+    for offset, size, expected in native_e3_resource_functions:
+        if fnv64(text[offset:offset + size]) != expected:
+            raise ValueError(f"E3 native Destroy/resource function fingerprint mismatch at {offset:#x}")
+    print("PASS: E3 early Destroy gate and two resource worker full-function digests")
 
 
 
