@@ -480,6 +480,21 @@ CHECKS = {
         0x511914: 0xF9401660,  # state+0x28 worker
         0x51192C: 0xD63F0100,  # worker destructor
     },
+    "Actor CollisionParts uses current Heap allocator": {
+        0x8DB588: 0x52802E00,  # first init 0x170 byte allocation
+        0x8DB58C: 0x97F94593,  # BL _Znwm
+        0x8DB698: 0x52802E00,  # second init 0x170
+        0x8DB6B8: 0x97F94548,  # same _Znwm
+        0x72CBF8: 0x94006525,  # operator new -> getCurrentHeap
+        0x72CC04: 0xF9401903,  # heap vptr+0x30 allocator
+        0x72CC08: 0x321D03E2,  # alignment 8
+        0x72CC18: 0xD61F0060,  # BR heap allocator
+        0x7460A8: 0xB9408900,  # current thread id
+        0x7460AC: 0x9412A8EF,  # TLS/thread lookup
+        0x7460B0: 0x9102C008,  # current heap at thread+0xB0
+        0x7460B8: 0xF100001F,  # check nullable thread
+        0x7460C0: 0xF9400100,  # read heap pointer
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -971,6 +986,22 @@ def verify(path):
         if fnv64(text[start:start + size]) != expected:
             raise ValueError(f"Actor native collision lifetime digest mismatch at {start:#x}")
     print("PASS: 2 Actor parts ctor paths and Alive/Dead validity function digests")
+    # Both Actor init sites use the ordinary operator new(size_t), which
+    # reads a per-thread current sead::HeapMgr heap rather than a fixed Stage heap arg.
+    operator_new_calls = {
+        0x8DB58C: 0x72CBD8,
+        0x8DB6B8: 0x72CBD8,
+        0x72CBF8: 0x74608C,
+    }
+    for caller, expected in operator_new_calls.items():
+        instruction = struct.unpack_from("<I", text, caller)[0]
+        disp = instruction & 0x3FFFFFF
+        if disp & 0x2000000:
+            disp -= 0x4000000
+        if (instruction & 0xFC000000) != 0x94000000 or caller + 4*disp != expected:
+            raise ValueError(f"Actor CollisionParts operator new current heap call mismatch: {caller:#x}")
+    print("PASS: 2 Actor parts allocation sites and _Znwm current-heap call targets")
+
     # Independent cross-layer verification of AudioDirector audio finalization.
     expected_audio_symbols = {
         0x9CE52C: "_ZN2al5SceneD1Ev",

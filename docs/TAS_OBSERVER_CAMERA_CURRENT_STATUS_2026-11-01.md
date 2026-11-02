@@ -108,6 +108,10 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 [間接delete対象のx0出所監査](TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md)で、E3 SoftReset3件・E3 exeLoadStage1件・Hakoniwa exeLoadStage1件は**+0xB0 Stageではなく別コンポーネント**をvirtual D0へ渡していると実命令で確定。E3 exeLoadStageはStage load後にx0を+0x1B0の値へ明示的に上書きする。通常worker2件とSequence本体dtor2件は実SceneをD0へ渡す。別の9サイトread-only verifierを追加し局所プロビナンスをPASSで確認。静的に全間接呼出しを列挙したわけではない。
 
+### 2026-11-02 / Actor CollisionPartsのメモリはcurrent heapから確保
+
+[Actor parts allocator監査](TAS_OBSERVER_CAMERA_COLLISION_PARTS_ALLOCATION_HEAP_CONTEXT_AUDIT.md)で、生成2サイトとも`operator new(size=0x170)(0x72CBD8)`→native`sead::HeapMgr::getCurrentHeap(0x74608C)`→heap vptr+0x30のallocへ達することを実命令＋symtabで確認。Scene heapを直接指定するoverloadではない。これによって**Actor+0x80 pointerの存在は、対象heapやmemory lifetimeを保証しない**と確定。Actor invalidation、heap破棄、同時のOctree再配置が別々のG2b条件。追加実行時検証は未実施。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

@@ -43,6 +43,10 @@
 
 [動的Octree更新監査](TAS_OBSERVER_CAMERA_DYNAMIC_PARTS_OCTREE_MOVEMENT_AUDIT.md)ではOctree::movementもparts+0x18所属リストを再配置する。**Stage dtor開始より前にも地形状態の整合が崩れ得る**という別のP0。現時点で生メモリが自由に解放されるという断定はしない。
 
+### 個別partsの確保heapの追補（2026-11-02）
+
+[通常operator new・current heap追跡](TAS_OBSERVER_CAMERA_COLLISION_PARTS_ALLOCATION_HEAP_CONTEXT_AUDIT.md)で、上記2呼出しは`_Znwm(0x72CBD8)`を呼び、その内部は`sead::HeapMgr::getCurrentHeap(0x74608C)`→vptr+0x30のcurrent Heap allocatorへ進むと実命令で確定。Actor+0x80 raw pointerから当該メモリの所有heapが特定できるわけではない。**Actor system validity・partsメモリ寿命・Scene heap lifetimeは3つの別条件**として保持する。
+
 ## 3. Observer借用に必要な2種類の契約 [B/I]
 
 1. **所有・生存（lifetime）**：Stage/Actorのheap、Sequence destructor直行経路、Actor/partsの個別削除・他threadについて、参照中のメモリがliveであること。G1bのScene/Sequence側の非blocking reader gateはこの一部しか覆わない。

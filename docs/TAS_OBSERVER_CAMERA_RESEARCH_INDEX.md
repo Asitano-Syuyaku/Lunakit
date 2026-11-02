@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_COLLISION_PARTS_ALLOCATION_HEAP_CONTEXT_AUDIT.md](TAS_OBSERVER_CAMERA_COLLISION_PARTS_ALLOCATION_HEAP_CONTEXT_AUDIT.md) | **CollisionPartsのallocはcurrent heap依存** | Actorの2つの0x170 newは通常_Znwm→HeapMgr::getCurrentHeap→heap vptr+0x30。Actor+0x80参照だけではheap lifetimeが不明 |
 | [TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md](TAS_OBSERVER_CAMERA_VIRTUAL_DELETE_OPERAND_PROVENANCE_AUDIT.md) | **似たBLRからStage破棄と別コンポーネント破棄を識別** | E3 SoftReset3・exeLoadStage1、Hakoniwa exeLoadStage1は+0xB0 Stage以外がx0。9サイトの実命令/レジスタ出所を機械照合 |
 | [TAS_OBSERVER_CAMERA_G1B_STATIC_HOOK_COVERAGE_FAIL_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_STATIC_HOOK_COVERAGE_FAIL_AUDIT.md) | **G1b静的hook構成FAIL 7** | 正規Hakoniwa Nerve2、両Sequence直接破棄2、Stage normal dtor1、Nerve ABI2の未修正をCLI checkerでfail-closed検査 |
 | [TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md) | **現行G1b CASが既存readerの終了を保証しない反例** | A(取得)→Q(Quiesce成功、readers1)→D(Stage破棄)→R(解放)が許可される。モデル6順列中1反例。CAS入場拒否とdrainは別検証 |
@@ -109,6 +110,8 @@
 - **2026-11-02 / G1b CASの安全性限界を反例で確定**：[Quiesceとdrainの線形化反例](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md)に`Acquire→Quiesce成功(readers1)→Native Stage破棄→Release`という許可スケジュールを構成。[モデル](../scripts/verify_observer_lease_interleavings.py)で全6順列中1件のdestroy-while-readerを再現。新規reader拒否は保証されるが、既存readerの完了は別契約。G2b native借用の安全証明には使えない。
 
 - **2026-11-02 / G1b実装の静的カバレッジFAILを明示**：[自動hook coverage監査](TAS_OBSERVER_CAMERA_G1B_STATIC_HOOK_COVERAGE_FAIL_AUDIT.md)で現サイト6件を確認、通常Nerve実entry2・Sequence直接Stage破棄2・Stage normal dtor1・callbackのNerve ABI2の**7不足**を検出。[CLI](../scripts/verify_observer_hook_coverage.py)を同梱して、NSO関数hash PASSだけで実装済みと誤判定しない。
+
+- **2026-11-02 / CollisionPartsの確保heap選択を実命令で確定**：[current Heap監査](TAS_OBSERVER_CAMERA_COLLISION_PARTS_ALLOCATION_HEAP_CONTEXT_AUDIT.md)。Actor parts生成2経路とも通常operator new`0x72CBD8`→`sead::HeapMgr::getCurrentHeap(0x74608C)`→Heap vptr+0x30のalloc。Actor+0x80のpointer値だけでalloc heap/メモリfreeを証明できない。Actor system validity、個別parts memory lifetime、Stage heap lifetimeは独立条件。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。

@@ -38,6 +38,8 @@
 
 `python3 scripts/verify_observer_hook_coverage.py .` は現HEADのG1bサイト定義・Nerve callback ABIに対して**7件FAIL**。Siteのbyte一致だけではdispatch到達を保証しない。コード修正後もtrace値照合、Hook install成功、Quiesce CAS成功/同epoch reader数0、Yuzu全経路を別ゲートとして扱う。
 
+[Actor CollisionParts allocator追跡](TAS_OBSERVER_CAMERA_COLLISION_PARTS_ALLOCATION_HEAP_CONTEXT_AUDIT.md)ではActorの2つのparts生成が通常new→HeapMgr current heapへ進むと実命令で確定。参照中のheap破棄を防げる証拠にはならない。**Actor system validity/parts memory lifetime/current heapの生存契約を個別に検査**する。
+
 ## 3. 安全性を判定できる実験条件（まだ未合格）
 
 1. **フック到達性**：各Native entryの2命令・全体hash・vtable/RTTI・trampoline ABIを検査。設置後のYuzuで対象epochに実際のPrepare/Sequence dtor entryが出ること。対象Scene mismatch件数もvalue-onlyカウンタで残す。
