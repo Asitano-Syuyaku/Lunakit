@@ -153,6 +153,21 @@ CHECKS = {
         0x50BB1C: 0xD63F0100,
         0x50BB60: 0x1410ADC2,  # alternate path destroys scene heap
     },
+    "sequence movement precedes nerve update": {
+        0x50F04C: 0x94138C05,  # HakoniwaSequence::update calls Sequence::update
+        0x9F2070: 0xF9404260,  # next scene
+        0x9F2078: 0xA907FE60,  # install next as base current scene
+        0x9F2080: 0xF9403E60,  # otherwise use base current scene
+        0x9F2088: 0x3940A008,  # scene alive check
+        0x9F2094: 0xF9401908,  # scene movement virtual slot
+        0x9F2098: 0xD63F0100,  # invoke scene movement
+        0x9F20AC: 0x97FD9D4A,  # only then update sequence nerve
+        0x5119C4: 0xF9400C08,  # deletion state owner
+        0x5119C8: 0xF9003D1F,  # clear base Sequence::mCurrentScene
+        0x510330: 0x94112BB0,  # sequence updates nested deletion state
+        0x510334: 0x360003A0,  # waits for nested state completion
+        0x510348: 0xF9005A7F,  # clear HakoniwaSequence's distinct scene field
+    },
     "draw and chromakey share local camera arguments": {
         0x4CCEC8: 0x910103E3,  # add x3, sp, #0x40
         0x4CCECC: 0xD10383A4,  # sub x4, x29, #0xe0
@@ -207,6 +222,7 @@ def verify(path):
         raise ValueError("data segment identity mismatch")
     for address, expected in {
         0x1D8BB90: 0x4C85F8,  # StageScene primary vptr+0x10: deleting destructor
+        0x1D8BBB0: 0x9CE604,  # StageScene primary vptr+0x30: movement
         0x1D97BD8: 0x511B54,  # delete-scene functor call operator
         0x1E54E08: 0x1D97BC8,  # delete-scene functor vtable
         0x1E54E10: 0x5118C4,  # delete-scene functor target method
@@ -255,6 +271,15 @@ def verify(path):
         if fnv64(text[address:address + size]) != expected:
             raise ValueError(f"private collision helper mismatch at {address:#x}")
     print("PASS: private collision constructor and executor code digests")
+    scene_trace_sites = (
+        (0x5118C4, 0x38, 0xB509057604737C23),
+        (0x50BAFC, 0x7C, 0x53078A9531F9285E),
+        (0x4C85F8, 0x24, 0xD522F60E182703A1),
+    )
+    for address, size, expected in scene_trace_sites:
+        if fnv64(text[address:address + size]) != expected:
+            raise ValueError(f"scene trace site mismatch at {address:#x}")
+    print("PASS: complete scene trace hook site digests")
     for label, checks in CHECKS.items():
         for address, expected in checks.items():
             actual = struct.unpack_from("<I", text, address)[0]

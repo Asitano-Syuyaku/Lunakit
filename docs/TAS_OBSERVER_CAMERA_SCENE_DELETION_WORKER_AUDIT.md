@@ -12,6 +12,14 @@
 
 つまり **ヒープ破棄直前だけを通知点にすると、Sceneデストラクタとオブジェクト解放は既に始まっている**。また `exePrepare` の `0x5119c8` はSequenceのScene参照を消すが、これは借用readerの停止・待機ではない。
 
+## 通常Sequence更新内の順序
+
+`HakoniwaSequence::update(0x50f030)`は`0x50f04c`で`al::Sequence::update(0x9f2060)`を呼ぶ。後者はbase `Sequence+0x78`の現在Sceneを取り、aliveなら`0x9f2098`で仮想`movement`を呼ぶ。`StageScene`の該当vtable slotは`al::Scene::movement(0x9ce604)`。この呼出しから戻って**後**、`0x9f20ac`でSequenceの`updateNerve`を呼ぶ。したがって、この通常経路に限ればscene movementと同一呼出し内のSequenceの状態更新は直列。
+
+削除状態の`exePrepare(0x5119c4)`は、base `Sequence+0x78`をnull化する。一方、`HakoniwaSequence`が別に保持する`+0xb0`のScene参照は、`exeDestroy`が削除状態の完了を受けた後の`0x510348`でnull化される。LunaKitの`tryGetScene()`はbase側を使い、`tryGetScene(HakoniwaSequence*)`は派生側を使うため、両者を同じ失効タイミングだと仮定しない。
+
+この順序は上述のYuzu観測と整合するが、**他のScene movementの呼出し、Sequence以外のreader、別スレッドで取得済みの参照、個々の地形の寿命を網羅するものではない**。base参照のnull化も、既に取得した生ポインタのreader終了待機ではない。`scripts/verify_observer_research.py`はこれらの主要命令とmovement slotを照合する。
+
 ## 他経路と設計上の制限
 
 - `E3Sequence::deleteScene` の `0x50bb0c–0x50bb1c` もSceneの同じ仮想slotを呼び、`0x50bb60` から `al::destroySceneHeap` へ進む。通常経路の `HakoniwaStateDeleteScene::deleteScene` だけを監視すれば全破棄を覆えるとは言えない。
@@ -22,3 +30,18 @@
 ## 再検証
 
 `scripts/verify_observer_research.py build-hakkun/main-100` は完全なNSO・text・dataの識別後、上記の主要命令とvtable/GOTを照合する。命令一致は実行時の同期や安全性を保証しない。
+
+## Yuzuでの観測（2026-11-02）
+
+ユーザーがClaude作成のdiagnostic buildを使い、2回ステージ切替のtraceを収集した。Yuzuに配置されていたモジュールと当時のbuildのSHA-256はどちらも`26a1cdcd7682bf97ca2335849622f0def19db426c5f0cec63f5906182fc2bbc1`。ログ出力は両回とも`dropped 0, writers 0, stopped`だった。
+
+| 試験 | 最後に記録されたmovement終了→削除開始 | movementのthread token | 削除とStageScene destructorのthread token |
+| --- | --- | --- | --- |
+| 1 | 約620.956 ms | `84004200` | `8400e200` |
+| 2 | 約627.200 ms | `84004200` | `8400e200` |
+
+この2回は**別スレッドで削除が始まり、記録対象の最後のmovementは先に終了**した。これは他の遷移・実機・全スケジュールで重なりが発生しない証明ではない。元の診断のmovement記録範囲は既存Hook内の`orig(scene)`の前後だけで、その前のTASやclone実験は含まない。またデストラクタ開始でtraceを止めるため、その後のイベントは記録しない。thread tokenはTLSの値であり、OSのthread IDではない。
+
+以降の変更ではmovement記録範囲をHook全体へ広げ、フック対象のbuild ID・関数全体のhash・分岐距離を照合するようにした。その診断build（モジュールSHA-256 `e2cf2fcb14df593bd5700f4ed2bdc0f37f34a2188297c9a006f7108c3de6286d`）を使った3回目のYuzu試験でも、記録した最後のmovement終了から約625.053 ms後に別threadで削除が始まり、`dropped 0, writers 0, stopped`だった。ユーザーからゲームが動作していると報告を得た。その後、診断フック準備状態の共有をatomicに変更しており、この後続変更はYuzu未試験。実機も未試験。traceはゲーム進行を同期しないため、地形借用・衝突queryの安全性を証明しない。
+
+traceバッファのホスト並列テストはASan/UBSanで通過。ThreadSanitizerも試したが、この環境では`unexpected memory mapping`でテスト開始前に停止したため、TSanによる競合検査は未実施。

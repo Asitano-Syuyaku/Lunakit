@@ -1,5 +1,7 @@
 #pragma once
 
+#include "camera/ObserverSceneTrace.h"
+
 namespace al { class Scene; class CameraTicket; }
 
 namespace ObserverCameraResearch {
@@ -17,4 +19,8 @@ void runPrivateCollisionCloneTest(al::Scene* scene);
 al::CameraTicket* getPreparedClone(al::Scene* scene);
 al::CameraTicket* getPreparedPrivateClone(al::Scene* scene);
 al::CameraTicket* getPreparedPrivateCollisionClone(al::Scene* scene);
+using SceneTrace = ObserverSceneTrace<128>;
+// Any thread; records the pointer value only and never dereferences scene.
+bool traceSceneEnabled();
+void traceScene(SceneTrace::Event event, const void* scene, bool stopAfter = false);
 }

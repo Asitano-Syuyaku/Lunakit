@@ -91,10 +91,13 @@ void runTas(al::Scene* scene) {
 }
 
 HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void {
+    ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementBegin, scene);
     int status;
     al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
-    if (!sceneNerveKeeper)
+    if (!sceneNerveKeeper) {
+        ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementEnd, scene);
         return;
+    }
 
     const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
     char* sceneNerveName = abi::__cxa_demangle(typeid(*sceneNerve).name(), nullptr, nullptr, &status);
@@ -111,6 +114,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     orig(scene);
     if (auto* tas = STAS::instance())
         tas->finishFrame();
+    ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementEnd, scene);
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {

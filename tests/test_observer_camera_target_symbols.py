@@ -185,6 +185,29 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] not in rtti | {"strcmp"}]
     if unexpected:
         raise SystemExit("unexpected camera collision filter dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverSceneTraceSite.h"\n'
+                      'ObserverSceneTraceSite::Status check(const unsigned char* id,const unsigned char* bytes, '
+                      'std::size_t n,const ObserverSceneTraceSite::Target* targets) '
+                      '{ return ObserverSceneTraceSite::check(id,16,true,bytes,n,targets); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memcmp"]
+    if unexpected:
+        raise SystemExit("unexpected scene trace site dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverSceneTrace.h"\n'
+                      'using T=ObserverSceneTrace<128>; T trace;\n'
+                      'void put(void* scene,std::uintptr_t thread,std::uint64_t tick) '
+                      '{ trace.record(T::Event::MovementBegin,scene,thread,tick); }\n'
+                      'bool get(std::uint64_t seq,std::uint64_t session,T::Record& out) '
+                      '{ return trace.read(seq,session,out); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected scene trace dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
