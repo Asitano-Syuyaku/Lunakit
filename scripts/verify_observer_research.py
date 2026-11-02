@@ -831,7 +831,8 @@ def verify(path):
             raise ValueError(f"phase trace site mismatch at {address:#x}")
     print("PASS: camera/collision phase trace hook site digests and dispatch slots")
     for address, size, expected in ((0x972470, 0x96C, 0xE1670B086887353C),
-                                    (0x84DAF0, 0x54, 0x66FA9FC9180A97ED)):
+                                    (0x84DAF0, 0x54, 0x66FA9FC9180A97ED),
+                                    (0x972DDC, 0x2C, 0x2C733C7B0FB00D90)):
         if fnv64(text[address:address + size]) != expected:
             raise ValueError(f"camera search sphere call-site mismatch at {address:#x}")
     if struct.unpack_from("<I", text, 0x972D7C)[0] != 0x97FB6B5D:

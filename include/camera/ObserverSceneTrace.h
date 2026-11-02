@@ -20,7 +20,7 @@ public:
         E3SequenceDestructor, HakoniwaSequenceDestructor, StageNormalDestructor, E3DestroyState,
         PhaseMovementBegin, PhaseMovementEnd, CameraExecuteBegin, CameraExecuteEnd,
         CollisionExecuteBegin, CollisionExecuteEnd,
-        CameraSearchSphere,
+        CameraSearchSphere, CameraSearchResult,
     };
     struct Record {
         std::uint64_t sequence = 0;
@@ -34,6 +34,7 @@ public:
         std::uint64_t frame = 0;
         std::uintptr_t object = 0;
         std::uint32_t values[4]{};
+        std::uint64_t correlation = 0;
     };
     struct Snapshot {
         std::uint64_t session = 0;
@@ -60,7 +61,8 @@ public:
 
     void record(Event event, const void* scene, std::uintptr_t thread, std::uint64_t tick, bool stopAfter = false,
                 std::uint64_t diagnostic = 0, std::uint8_t quiesce = 0,
-                std::uint64_t frame = 0, std::uintptr_t object = 0, const std::uint32_t* values = nullptr) {
+                std::uint64_t frame = 0, std::uintptr_t object = 0, const std::uint32_t* values = nullptr,
+                std::uint64_t correlation = 0) {
         const auto session = mActiveSession.load(std::memory_order_acquire);
         if (!session || !scene ||
             mTarget.load(std::memory_order_relaxed) != reinterpret_cast<std::uintptr_t>(scene))
@@ -83,6 +85,7 @@ public:
                                diagnostic, quiesce, frame, object};
                 if (values)
                     for (std::size_t i = 0; i < 4; ++i) slot.record.values[i] = values[i];
+                slot.record.correlation = correlation;
                 slot.valid = true;
             }
             slot.lock.clear(std::memory_order_release);

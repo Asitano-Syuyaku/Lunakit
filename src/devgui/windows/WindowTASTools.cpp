@@ -109,6 +109,7 @@ const char* sceneTraceEventText(ObserverCameraResearch::SceneTrace::Event event)
     case Event::CollisionExecuteBegin: return "collision execute begin";
     case Event::CollisionExecuteEnd: return "collision execute end";
     case Event::CameraSearchSphere: return "camera native search sphere";
+    case Event::CameraSearchResult: return "camera native search result";
     }
     return "unknown";
 }
@@ -820,11 +821,19 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 const auto delta = earlier ? baseTick - record.tick : record.tick - baseTick;
                 const auto micros = frequency ? (delta / frequency) * 1000000 + (delta % frequency) * 1000000 / frequency : 0;
                 if (record.event == ObserverPhaseTrace::Event::CameraSearchSphere)
-                    Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx collision-user %llx sphere-bits %08x %08x %08x radius-bits %08x\n",
+                    Logger::log("  #%llu frame %llu search %llu %s%lluus thread %llx scene %llx collision-user %llx sphere-bits %08x %08x %08x radius-bits %08x\n",
                                 static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                static_cast<unsigned long long>(record.correlation),
                                 earlier ? "-" : "+", static_cast<unsigned long long>(micros),
                                 static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
                                 static_cast<unsigned long long>(record.object), record.values[0], record.values[1], record.values[2], record.values[3]);
+                else if (record.event == ObserverPhaseTrace::Event::CameraSearchResult)
+                    Logger::log("  #%llu frame %llu search %llu %s%lluus thread %llx scene %llx collision-user %llx candidates %u capacity %u\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                static_cast<unsigned long long>(record.correlation),
+                                earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                                static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                                static_cast<unsigned long long>(record.object), record.values[0], record.values[1]);
                 else
                     Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx %s\n",
                                 static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
@@ -984,10 +993,13 @@ HkTrampoline observerCollisionExecuteHook = observerCollisionExecuteCallback;
 // ABI at this verified native BL: x0..x3 are the four pointers and s0 is
 // the radius. Center is native caller stack memory, copied only during the call.
 static void observerNativeSphereSearch(void* user, const float* center, void* callback, void* context, float radius) {
+    std::uint64_t search = 0;
     if (sObserverPhaseTrace.armed())
-        sObserverPhaseTrace.sphere(user, center, radius, currentThreadToken(), hk::svc::getSystemTick());
+        search = sObserverPhaseTrace.sphere(user, center, radius, currentThreadToken(), hk::svc::getSystemTick());
     const auto original = sObserverNativeSphereSearch.load(std::memory_order_acquire);
     original(user, center, callback, context, radius);
+    if (search)
+        sObserverPhaseTrace.sphereResult(user, currentThreadToken(), hk::svc::getSystemTick(), search);
 }
 
 static void installObserverSphereTraceHook() {

@@ -77,7 +77,7 @@ the recorded `collision-user` field is a pointer value, not a director.
 The only code modified at that site is the original BL instruction. Before
 installation, the 1.0.0 build ID, the entire caller and callee hashes, the
 original BL word and reachability of the replacement are verified. The
-compiled AArch64 callback was inspected: it preserves `x0`–`x3` and the
+compiled AArch64 callback at `813cf64` was inspected: it preserves `x0`–`x3` and the
 single-precision `s0` bits across its logging call before tail-branching to
 the original function. The current source also copies float bits without
 arithmetic; a hosted test covers signed zero, a NaN payload and normal values.
@@ -91,4 +91,43 @@ call did not run in the retained frames, another path or thread executed it,
 or records were lost; it does not identify the native skip condition by
 itself. The trace does not establish Scene/CollisionParts lifetime, safely
 collect candidates, or authorize a new native collision query. The hook and
-its ABI still need Yuzu and hardware verification.
+its ABI require hardware verification; the Yuzu observation follows below.
+
+### Yuzu observation after `813cf64`
+
+The user reported that the game was working normally after the requested
+test. The latest session reported 4,200 events, 4,072 overwritten, 0 dropped,
+0 active writers, 0 skipped updates and 0 outside events. The retained records
+include search sphere events in frames 583–600, on thread token `84004200`,
+inside the selected movement/camera execution. For example frame 583 contains
+raw center bits `450fa843 44784eee 45c7d3d5` and radius bits `4402cd7c`
+(approximately `(2298.516, 993.233, 6394.479)`, radius `523.211` as
+float32). These are one observed game state, not fixed camera parameters.
+Earlier frames were overwritten; this run does not establish TAS isolation,
+all camera modes or hardware behavior.
+
+### Native candidate count after search
+
+The native camera search callback now also records count and capacity after
+the original search returns. The guarded `0x972ddc` push-back function reads
+and updates the embedded `CameraArrowCollider+0x20` count and capacity; the
+hook's `IUseCollision*` is `CameraArrowCollider+0x10`, so the two 32-bit fields
+are at user offsets `+0x10` and `+0x14`. Native caller code itself continues
+to use this collider after the search returns. This diagnostic copies only
+those two integer fields inside the same synchronous call, and does not read
+or retain candidate pointers. It assumes native collider lifetime through
+that call; it does not establish independent Scene/CollisionParts lifetime
+or prove there is no concurrent mutation.
+
+Each captured search gets an observer-local search ID, recorded at entry and
+after return so multiple or nested calls can be matched within a movement.
+A count equal to capacity means the native buffer may have saturated, not
+that truncation was observed. Partial records can be lost to stopping,
+contention or ring overwrite; check paired IDs and counters. Full caller,
+callee and push-back function hashes and the original BL are checked before
+installation. When a search is captured, the callback now makes a post-return
+observation and therefore calls rather than tail-branches to the original
+search; the current compiled AArch64 off path still tail-branches. In both
+paths it calls the original once with preserved arguments and does not initiate
+a second geometry search. Runtime behavior,
+TAS timing and the exact observed values remain to be checked in Yuzu.

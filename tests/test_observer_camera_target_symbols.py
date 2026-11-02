@@ -224,7 +224,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                       'void update(void* s,void* p,const float* c,float r,std::uintptr_t t,std::uint64_t tick) {'
                       'auto f=trace.begin(s,t,tick); '
                       'trace.director(ObserverPhaseTrace::Event::CameraExecuteBegin,p,t,tick); '
-                      'trace.sphere(p,c,r,t,tick); '
+                      'auto q=trace.sphere(p,c,r,t,tick); trace.sphereResult(p,t,tick,q); '
                       'trace.end(s,t,tick,f); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)

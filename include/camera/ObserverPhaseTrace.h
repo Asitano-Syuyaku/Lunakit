@@ -75,20 +75,35 @@ public:
     }
     // The caller provides the native call's live stack center. Copy its bits
     // only within the call and never retain the address.
-    void sphere(const void* object, const float* center, float radius, std::uintptr_t thread, std::uint64_t tick) {
-        if (!mTrace.armed()) return;
+    std::uint64_t sphere(const void* object, const float* center, float radius, std::uintptr_t thread, std::uint64_t tick) {
+        if (!mTrace.armed()) return 0;
         if (!thread || mOwner.load(std::memory_order_acquire) != thread) {
             mOutside.fetch_add(1, std::memory_order_relaxed);
-            return;
+            return 0;
         }
-        if (!center) return;
+        if (!center || !object) return 0;
+        const auto search = mNextSearch.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (!search) return 0;
         std::uint32_t bits[4];
         static_assert(sizeof(float) == sizeof(std::uint32_t));
         std::memcpy(bits, center, 3 * sizeof(float));
         std::memcpy(bits + 3, &radius, sizeof(radius));
         const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
         mTrace.record(Event::CameraSearchSphere, scene, thread, tick, false, 0, 0,
-                      mFrame.load(std::memory_order_relaxed), reinterpret_cast<std::uintptr_t>(object), bits);
+                      mFrame.load(std::memory_order_relaxed), reinterpret_cast<std::uintptr_t>(object), bits, search);
+        return search;
+    }
+    // Only called immediately after the original native search returns, while
+    // its caller still owns the collision-user object. The two u32 values are
+    // native PtrArray count/capacity; no candidate pointers are loaded.
+    void sphereResult(const void* object, std::uintptr_t thread, std::uint64_t tick, std::uint64_t search) {
+        if (!search || !mTrace.armed() || !object || !thread || mOwner.load(std::memory_order_acquire) != thread) return;
+        std::uint32_t values[4]{};
+        const auto* nativeUser = static_cast<const unsigned char*>(object);
+        std::memcpy(values, nativeUser + 0x10, 2 * sizeof(std::uint32_t));
+        const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
+        mTrace.record(Event::CameraSearchResult, scene, thread, tick, false, 0, 0,
+                      mFrame.load(std::memory_order_relaxed), reinterpret_cast<std::uintptr_t>(object), values, search);
     }
     Snapshot snapshot() const {
         return {mTrace.snapshot(), mFirst.load(std::memory_order_relaxed),
@@ -101,5 +116,5 @@ private:
     Trace mTrace;
     std::atomic_flag mGate = ATOMIC_FLAG_INIT;
     std::atomic<std::uintptr_t> mTarget{0}, mOwner{0};
-    std::atomic<std::uint64_t> mNextFrame{0}, mFrame{0}, mFirst{0}, mDroppedAtStart{0}, mSkipped{0}, mOutside{0};
+    std::atomic<std::uint64_t> mNextFrame{0}, mNextSearch{0}, mFrame{0}, mFirst{0}, mDroppedAtStart{0}, mSkipped{0}, mOutside{0};
 };
