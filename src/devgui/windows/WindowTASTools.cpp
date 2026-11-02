@@ -40,6 +40,7 @@
 #include "camera/ObserverSceneTraceFilter.h"
 #include "camera/ObserverPhaseTrace.h"
 #include "camera/ObserverPhaseTraceSite.h"
+#include "camera/ObserverSphereTraceSite.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -62,6 +63,10 @@ ObserverPreparedClone sObserverPrivateCollisionClone;
 ObserverCameraResearch::SceneTrace sObserverSceneTrace;
 ObserverPhaseTrace sObserverPhaseTrace;
 std::atomic<bool> sObserverPhaseHooksReady{false};
+std::atomic<bool> sObserverSphereHookReady{false};
+using SphereSearchFn = void (*)(void*, const float*, void*, void*, float);
+std::atomic<SphereSearchFn> sObserverNativeSphereSearch{nullptr};
+hk::hook::HookOneInstr sObserverSphereCallHook;
 ObserverDiagnosticLease sObserverDiagnosticLease;
 ObserverSceneTraceFilter sObserverSceneTraceFilter;
 std::atomic<std::uintptr_t> sObserverDiagnosticTarget{0};
@@ -103,6 +108,7 @@ const char* sceneTraceEventText(ObserverCameraResearch::SceneTrace::Event event)
     case Event::CameraExecuteEnd: return "camera execute end";
     case Event::CollisionExecuteBegin: return "collision execute begin";
     case Event::CollisionExecuteEnd: return "collision execute end";
+    case Event::CameraSearchSphere: return "camera native search sphere";
     }
     return "unknown";
 }
@@ -787,6 +793,8 @@ bool WindowTASTools::tryUpdateWinDisplay() {
             Logger::log("Observer phase trace: cannot start (previous update still active)\n");
         ImGui::EndDisabled();
         if (!phaseReady) ImGui::TextUnformatted("Phase trace unavailable: game build or hooks did not match.");
+        if (!sObserverSphereHookReady.load(std::memory_order_acquire))
+            ImGui::TextUnformatted("Native search sphere trace unavailable.");
         ImGui::SameLine();
         ImGui::BeginDisabled(!phase.trace.armed);
         if (ImGui::Button("Stop phase trace")) sObserverPhaseTrace.stop();
@@ -811,11 +819,18 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 const bool earlier = record.tick < baseTick;
                 const auto delta = earlier ? baseTick - record.tick : record.tick - baseTick;
                 const auto micros = frequency ? (delta / frequency) * 1000000 + (delta % frequency) * 1000000 / frequency : 0;
-                Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx %s\n",
-                            static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
-                            earlier ? "-" : "+", static_cast<unsigned long long>(micros),
-                            static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
-                            static_cast<unsigned long long>(record.object), sceneTraceEventText(record.event));
+                if (record.event == ObserverPhaseTrace::Event::CameraSearchSphere)
+                    Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx collision-user %llx sphere-bits %08x %08x %08x radius-bits %08x\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                                static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                                static_cast<unsigned long long>(record.object), record.values[0], record.values[1], record.values[2], record.values[3]);
+                else
+                    Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx %s\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                                static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                                static_cast<unsigned long long>(record.object), sceneTraceEventText(record.event));
             }
             if (unread) Logger::log("  %llu records unavailable (busy or session changed)\n", static_cast<unsigned long long>(unread));
         }
@@ -966,6 +981,37 @@ auto observerCollisionExecuteCallback = [](TrampolineStatic(), void* director) -
 };
 HkTrampoline observerCollisionExecuteHook = observerCollisionExecuteCallback;
 
+// ABI at this verified native BL: x0..x3 are the four pointers and s0 is
+// the radius. Center is native caller stack memory, copied only during the call.
+static void observerNativeSphereSearch(void* user, const float* center, void* callback, void* context, float radius) {
+    if (sObserverPhaseTrace.armed())
+        sObserverPhaseTrace.sphere(user, center, radius, currentThreadToken(), hk::svc::getSystemTick());
+    const auto original = sObserverNativeSphereSearch.load(std::memory_order_acquire);
+    original(user, center, callback, context, radius);
+}
+
+static void installObserverSphereTraceHook() {
+    if (!sObserverPhaseHooksReady.load(std::memory_order_acquire)) return;
+    const auto* module = hk::ro::getMainModule();
+    if (!module) return;
+    const auto code = module->text();
+    const auto target = reinterpret_cast<std::uintptr_t>(&observerNativeSphereSearch);
+    const auto status = ObserverSphereTraceSite::check(module->getBuildId(), 16, module->isVersion("100"),
+        reinterpret_cast<const std::uint8_t*>(code.start()), code.size(), target);
+    if (status != ObserverSphereTraceSite::Status::Ready) {
+        Logger::log("Observer sphere trace disabled: site check %d\n", static_cast<int>(status));
+        return;
+    }
+    sObserverNativeSphereSearch.store(reinterpret_cast<SphereSearchFn>(code.start() + ObserverSphereTraceSite::callee),
+                                      std::memory_order_release);
+    const auto instruction = hk::hook::makeBL(code.start() + ObserverSphereTraceSite::call, target);
+    if (sObserverSphereCallHook.installAtOffset(module, ObserverSphereTraceSite::call, instruction).failed()) {
+        Logger::log("Observer sphere trace: call hook installation failed\n");
+        return;
+    }
+    sObserverSphereHookReady.store(true, std::memory_order_release);
+}
+
 template <typename Callback>
 static ObserverSceneTraceSite::Target observerTraceTarget() {
     using hk::hook::detail::TrampolineFunc;
@@ -1072,4 +1118,5 @@ void DevGuiHooks::setupTasHooks() {
     getPlayerViewMtxHook.installAtSym<"_ZN14PlayerFunction16getPlayerViewMtxEPKN2al9LiveActorE">();
     installObserverSceneTraceHooks();
     installObserverPhaseTraceHooks();
+    installObserverSphereTraceHook();
 }

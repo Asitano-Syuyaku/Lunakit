@@ -830,6 +830,13 @@ def verify(path):
         if fnv64(text[address:address + size]) != expected:
             raise ValueError(f"phase trace site mismatch at {address:#x}")
     print("PASS: camera/collision phase trace hook site digests and dispatch slots")
+    for address, size, expected in ((0x972470, 0x96C, 0xE1670B086887353C),
+                                    (0x84DAF0, 0x54, 0x66FA9FC9180A97ED)):
+        if fnv64(text[address:address + size]) != expected:
+            raise ValueError(f"camera search sphere call-site mismatch at {address:#x}")
+    if struct.unpack_from("<I", text, 0x972D7C)[0] != 0x97FB6B5D:
+        raise ValueError("camera search sphere original branch mismatch")
+    print("PASS: native search sphere caller, callee and BL")
     # Direct B/BL callers of the delete-state setter: only the Sequence+0xf0
     # callsite configures w3=1; all other direct callsites configure w3=0.
     setter_target = 0x5119A8

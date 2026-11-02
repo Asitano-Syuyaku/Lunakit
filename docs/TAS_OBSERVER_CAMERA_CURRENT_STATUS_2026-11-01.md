@@ -6,6 +6,8 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
+2026-11-03: [Phase trace](TAS_OBSERVER_CAMERA_PHASE_TRACE.md#native-camera-search-sphere-trace)に、純正カメラがすでに計算した地形検索範囲の数値記録を追加。純正の検索は元の引数で一回だけ実行し、追加の地形検索は行わない。検証済み1.0.0以外はhookを拒否する。Yuzuでの新しい記録・TAS非干渉は未確認。
+
 2026-11-03: 通常更新中のカメラと衝突管理の呼出し順を調べる[Phase trace](TAS_OBSERVER_CAMERA_PHASE_TRACE.md)を追加。地形ポインタには触れず、ステージ更新と同じthread上の呼出しを値だけ記録する。ビルドとホスト検証は成功、Yuzuでの動作は未確認。
 
 2026-11-03: 最新調査を取り込み、実Nerve entryへのフックと引数を修正し、別のSequence/Stage破棄入口も診断対象に追加した。[実装と残る制限](TAS_OBSERVER_CAMERA_DIAGNOSTIC_LEASE.md#dispatch-correction-and-expanded-diagnostic-2026-11-03)を参照。静的検査とビルドは成功、Yuzuでの新しいフック動作は未検証。Quiesceは利用中readerの終了を保証しないため、地形借用は未解禁。

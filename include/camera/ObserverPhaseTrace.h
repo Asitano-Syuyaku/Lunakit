@@ -3,6 +3,7 @@
 #include "camera/ObserverSceneTrace.h"
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 // Value-only diagnostic. The context is held only around the native movement
 // call; no scene/director object is dereferenced or kept for use by this class.
@@ -71,6 +72,23 @@ public:
         const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
         const auto frame = mFrame.load(std::memory_order_relaxed);
         mTrace.record(event, scene, thread, tick, false, 0, 0, frame, reinterpret_cast<std::uintptr_t>(object));
+    }
+    // The caller provides the native call's live stack center. Copy its bits
+    // only within the call and never retain the address.
+    void sphere(const void* object, const float* center, float radius, std::uintptr_t thread, std::uint64_t tick) {
+        if (!mTrace.armed()) return;
+        if (!thread || mOwner.load(std::memory_order_acquire) != thread) {
+            mOutside.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (!center) return;
+        std::uint32_t bits[4];
+        static_assert(sizeof(float) == sizeof(std::uint32_t));
+        std::memcpy(bits, center, 3 * sizeof(float));
+        std::memcpy(bits + 3, &radius, sizeof(radius));
+        const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
+        mTrace.record(Event::CameraSearchSphere, scene, thread, tick, false, 0, 0,
+                      mFrame.load(std::memory_order_relaxed), reinterpret_cast<std::uintptr_t>(object), bits);
     }
     Snapshot snapshot() const {
         return {mTrace.snapshot(), mFirst.load(std::memory_order_relaxed),

@@ -1,0 +1,26 @@
+#include "camera/ObserverSphereTraceSite.h"
+#include <cassert>
+#include <cstring>
+#include <vector>
+
+int main() {
+    using namespace ObserverSphereTraceSite;
+    constexpr std::uint8_t id[] = {0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,
+                                   0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
+    std::vector<std::uint8_t> text(caller + callerSize);
+    std::memcpy(text.data() + call, &originalCall, sizeof(originalCall));
+    auto callerDigest = ObserverDrawSite::hashBytes(text.data() + caller, callerSize);
+    const auto calleeDigest = ObserverDrawSite::hashBytes(text.data() + callee, calleeSize);
+    const auto base = reinterpret_cast<std::uintptr_t>(text.data());
+    auto checkSite = [&](std::uintptr_t target) {
+        return check(id,sizeof(id),true,text.data(),text.size(),target,callerDigest,calleeDigest);
+    };
+    assert(checkSite(base + call + 0x100) == Status::Ready);
+    assert(checkSite(base + call + 0x9000000) == Status::BranchOutOfRange);
+    text[callee] ^= 1;
+    assert(checkSite(base + call + 0x100) == Status::CodeMismatch);
+    text[callee] ^= 1;
+    text[call] ^= 1;
+    callerDigest = ObserverDrawSite::hashBytes(text.data() + caller, callerSize);
+    assert(checkSite(base + call + 0x100) == Status::CodeMismatch);
+}

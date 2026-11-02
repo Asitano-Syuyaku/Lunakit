@@ -62,3 +62,33 @@ that both hooks were reached. Only the last 128 events survived, so it does not
 establish ordering in earlier overwritten frames, every stage or alternate
 update path, all other threads, collision object lifetime or TAS isolation.
 Game health was not separately reported with this trace.
+
+## Native camera search sphere trace
+
+The phase trace now also records the existing camera search call at
+`CameraArrowCollider::update + 0x90c` (`0x972d7c`). At that exact call, the
+center is a three-float value on the live native caller's stack and the radius
+is in `s0`. The hook copies their four raw 32-bit representations only while
+the selected same-thread movement is being traced. It does not retain the
+stack address or issue a second search. The native function at `0x84daf0` is
+called exactly once with the original four pointer arguments and radius;
+the recorded `collision-user` field is a pointer value, not a director.
+
+The only code modified at that site is the original BL instruction. Before
+installation, the 1.0.0 build ID, the entire caller and callee hashes, the
+original BL word and reachability of the replacement are verified. The
+compiled AArch64 callback was inspected: it preserves `x0`–`x3` and the
+single-precision `s0` bits across its logging call before tail-branching to
+the original function. The current source also copies float bits without
+arithmetic; a hosted test covers signed zero, a NaN payload and normal values.
+
+The site executes on an ordinary native search path even with tracing off,
+so this hook adds a call and a flag check to that path. The impact on timing
+and TAS determinism is not established. The ring may overwrite earlier
+records, and searches on another thread or outside the selected movement are
+only counted as outside events. A missing sphere entry can mean the native
+call did not run in the retained frames, another path or thread executed it,
+or records were lost; it does not identify the native skip condition by
+itself. The trace does not establish Scene/CollisionParts lifetime, safely
+collect candidates, or authorize a new native collision query. The hook and
+its ABI still need Yuzu and hardware verification.

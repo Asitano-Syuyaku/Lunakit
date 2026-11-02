@@ -1,0 +1,38 @@
+#pragma once
+
+#include "camera/ObserverDrawSite.h"
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+// Guards a single BL replacement; it never modifies code itself.
+namespace ObserverSphereTraceSite {
+constexpr std::size_t caller = 0x972470, callerSize = 0x96c;
+constexpr std::uint64_t callerHash = 0xe1670b086887353cULL;
+constexpr std::size_t call = 0x972d7c, callee = 0x84daf0, calleeSize = 0x54;
+constexpr std::uint64_t calleeHash = 0x66fa9fc9180a97edULL;
+constexpr std::uint32_t originalCall = 0x97fb6b5d;
+enum class Status { Ready, MissingData, UnsupportedBuild, TextTooSmall, CodeMismatch, BranchOutOfRange };
+
+inline Status check(const std::uint8_t* id, std::size_t idSize, bool version100,
+                    const std::uint8_t* text, std::size_t textSize, std::uintptr_t callback,
+                    std::uint64_t expectedCaller = callerHash, std::uint64_t expectedCallee = calleeHash) {
+    if (!id || !text || !callback) return Status::MissingData;
+    constexpr std::uint8_t expectedId[] = {0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,
+                                           0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
+    if (!version100 || idSize < sizeof(expectedId) || std::memcmp(id, expectedId, sizeof(expectedId)))
+        return Status::UnsupportedBuild;
+    const auto base = reinterpret_cast<std::uintptr_t>(text);
+    if (base > UINTPTR_MAX - textSize || caller > textSize || callerSize > textSize - caller ||
+        callee > textSize || calleeSize > textSize - callee)
+        return Status::TextTooSmall;
+    if (ObserverDrawSite::hashBytes(text + caller, callerSize) != expectedCaller ||
+        ObserverDrawSite::hashBytes(text + callee, calleeSize) != expectedCallee)
+        return Status::CodeMismatch;
+    std::uint32_t original = 0;
+    std::memcpy(&original, text + call, sizeof(original));
+    if (original != originalCall) return Status::CodeMismatch;
+    if (!ObserverDrawSite::branchLinkReachable(base + call, callback)) return Status::BranchOutOfRange;
+    return Status::Ready;
+}
+}
