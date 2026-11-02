@@ -19,6 +19,17 @@ EXPECTED_DATA = "761fa2b864f93c5f903c69506cd5790b60f0420acb63793d9fd718c2c817858
 # Selected instruction words supporting the design boundaries. These are not
 # comprehensive call-graph or side-effect checks.
 CHECKS = {
+    "native main camera updater and pose layout": {
+        0x830F04: 0xB9000A74,  # CameraDirector count at +0x08
+        0x830F70: 0xF9001260,  # updater array at +0x20
+        0x831BBC: 0xF9401268,  # native update reads updater array
+        0x831BD0: 0x9400175F,  # calls CameraPoseUpdater::update
+        0x8376D8: 0x3900E269,  # updater main-view flag at +0x38
+        0x837718: 0xF8040EA8,  # LookAtCamera object at updater +0x40
+        0x837740: 0xB9003ABF,  # default position x at LookAtCamera +0x38
+        0x837720: 0xF803C2A8,  # default position y/z at +0x3c
+        0x83772C: 0xF80542A8,  # default up y at +0x54
+    },
     "shared scene info before native init": {
         0x8318DC: 0xF9401B08,  # ldr x8, [x24, #0x30]
         0x8318E4: 0xF9005268,  # str x8, [x19, #0xa0]

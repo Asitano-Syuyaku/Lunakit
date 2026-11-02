@@ -12,7 +12,7 @@ int main() {
     assert(!trace.arm(nullptr) && trace.arm(&stage) && !trace.arm(&stage));
     trace.director(Event::CameraExecuteBegin, &camera, 9, 1);
     assert(!trace.begin(&other, 1, 2));
-    auto frame = trace.begin(&stage, 1, 3);
+    auto frame = trace.begin(&stage, 1, 3, 42, 3, 120);
     assert(frame);
     std::atomic<bool> attempted{false};
     std::thread competitor([&] {
@@ -50,6 +50,8 @@ int main() {
     auto snap = trace.snapshot();
     assert(snap.trace.next - snap.first == 13 && snap.skippedFrames == 1 && snap.outsideCalls == 2);
     ObserverPhaseTrace::Trace::Record rec;
+    assert(trace.read(snap.first, snap.trace.session, rec));
+    assert(rec.event == Event::PhaseMovementBegin && rec.diagnostic == 42 && rec.quiesce == 3 && rec.values[0] == 120);
     assert(trace.read(snap.first + 1, snap.trace.session, rec));
     assert(rec.event == Event::CameraExecuteBegin && rec.frame == frame && rec.object == reinterpret_cast<std::uintptr_t>(&camera));
     assert(trace.read(snap.first + 2, snap.trace.session, rec) && rec.event == Event::CameraColliderBegin);
@@ -81,4 +83,16 @@ int main() {
     trace.end(&other, 1, 16, frame);
     trace.stop();
     trace.sphereResult(reinterpret_cast<const void*>(1), 1, 17, 42);
+
+    assert(trace.arm(&stage));
+    frame = trace.begin(&stage, 1, 18, 100, 5);
+    trace.cameraPose(&camera, center, center, center, &radius, &radius, &radius, &radius, true, 1, 19);
+    trace.end(&stage, 1, 20, frame, true);
+    snap = trace.snapshot();
+    assert(!snap.trace.armed && snap.trace.next - snap.first == 6);
+    assert(trace.read(snap.first + 1, snap.trace.session, rec) && rec.event == Event::CameraPosePosition);
+    assert(!std::memcmp(rec.values, originalBits, sizeof(center)) && rec.values[3] == 1);
+    assert(trace.read(snap.first + 4, snap.trace.session, rec) && rec.event == Event::CameraPoseProjection);
+    assert(rec.values[0] == originalBits[3] && rec.values[3] == originalBits[3] && rec.quiesce == 1);
+    assert(trace.read(snap.first + 5, snap.trace.session, rec) && rec.event == Event::PhaseMovementEnd);
 }

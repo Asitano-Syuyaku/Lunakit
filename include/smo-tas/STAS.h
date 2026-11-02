@@ -63,6 +63,7 @@ public:
     s64 getEntryCount() const { return mEntryCount; };
 
     s64 getCurFrame() const { return mCurFrame; };
+    bool isEndPending() const { return mIsEndPending; }
 
     u32 getFrameCount() const { return mScript ? mScript->getFrames() : 0; };
 

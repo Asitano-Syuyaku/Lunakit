@@ -21,6 +21,7 @@ public:
         PhaseMovementBegin, PhaseMovementEnd, CameraExecuteBegin, CameraExecuteEnd,
         CollisionExecuteBegin, CollisionExecuteEnd,
         CameraSearchSphere, CameraSearchResult, CameraColliderBegin, CameraColliderInputB, CameraColliderEnd,
+        CameraPosePosition, CameraPoseTarget, CameraPoseUp, CameraPoseProjection,
     };
     struct Record {
         std::uint64_t sequence = 0;

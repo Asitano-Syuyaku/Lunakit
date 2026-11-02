@@ -37,7 +37,9 @@ public:
     void stop() { mTrace.stop(); }
     bool armed() const { return mTrace.armed(); }
 
-    std::uint64_t begin(const void* scene, std::uintptr_t thread, std::uint64_t tick) {
+    // tasFrame is STAS::getCurFrame() after runTas; -1 means no running TAS.
+    std::uint64_t begin(const void* scene, std::uintptr_t thread, std::uint64_t tick,
+                        std::int64_t tasFrame = -1, std::uint8_t tasFlags = 0, std::uint32_t tasTotal = 0) {
         if (!thread || !mTrace.armed() || mTarget.load(std::memory_order_relaxed) != reinterpret_cast<std::uintptr_t>(scene))
             return 0;
         if (mGate.test_and_set(std::memory_order_acquire)) {
@@ -55,12 +57,15 @@ public:
         }
         mFrame.store(frame, std::memory_order_relaxed);
         mOwner.store(thread, std::memory_order_release);
-        mTrace.record(Event::PhaseMovementBegin, scene, thread, tick, false, 0, 0, frame);
+        std::uint64_t rawFrame = 0;
+        std::memcpy(&rawFrame, &tasFrame, sizeof(rawFrame));
+        const std::uint32_t values[4] = {tasTotal, 0, 0, 0};
+        mTrace.record(Event::PhaseMovementBegin, scene, thread, tick, false, rawFrame, tasFlags, frame, 0, values);
         return frame;
     }
-    void end(const void* scene, std::uintptr_t thread, std::uint64_t tick, std::uint64_t frame) {
+    void end(const void* scene, std::uintptr_t thread, std::uint64_t tick, std::uint64_t frame, bool stopAfter = false) {
         if (!frame) return;
-        mTrace.record(Event::PhaseMovementEnd, scene, thread, tick, false, 0, 0, frame);
+        mTrace.record(Event::PhaseMovementEnd, scene, thread, tick, stopAfter, 0, 0, frame);
         mOwner.store(0, std::memory_order_release);
         mGate.clear(std::memory_order_release);
     }
@@ -73,6 +78,33 @@ public:
         const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
         const auto frame = mFrame.load(std::memory_order_relaxed);
         mTrace.record(event, scene, thread, tick, false, 0, 0, frame, reinterpret_cast<std::uintptr_t>(object));
+    }
+    bool observing(std::uintptr_t thread) const {
+        return thread && mTrace.armed() && mOwner.load(std::memory_order_acquire) == thread;
+    }
+    // Position/target/up are read from a live updater on its execute thread;
+    // only copied bits enter the trace and no reference survives the call.
+    void cameraPose(const void* director, const void* position, const void* target, const void* up,
+                    const float* nearClip, const float* farClip, const float* aspect, const float* fovy,
+                    bool mainView, std::uintptr_t thread, std::uint64_t tick) {
+        if (!observing(thread) || !director || !position || !target || !up ||
+            !nearClip || !farClip || !aspect || !fovy) return;
+        const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
+        const auto frame = mFrame.load(std::memory_order_relaxed);
+        const void* vectors[] = {position, target, up};
+        const Event events[] = {Event::CameraPosePosition, Event::CameraPoseTarget, Event::CameraPoseUp};
+        for (unsigned i = 0; i < 3; ++i) {
+            std::uint32_t bits[4]{};
+            std::memcpy(bits, vectors[i], 3 * sizeof(float));
+            bits[3] = mainView ? 1u : 0u;
+            mTrace.record(events[i], scene, thread, tick, false, 0, 0, frame,
+                          reinterpret_cast<std::uintptr_t>(director), bits);
+        }
+        const float* projection[] = {nearClip, farClip, aspect, fovy};
+        std::uint32_t bits[4]{};
+        for (unsigned i = 0; i < 4; ++i) std::memcpy(&bits[i], projection[i], sizeof(float));
+        mTrace.record(Event::CameraPoseProjection, scene, thread, tick, false, 0,
+                      mainView ? 1 : 0, frame, reinterpret_cast<std::uintptr_t>(director), bits);
     }
     // These input vectors are consumed unconditionally by the native update.
     // The object and inputs are only read while this invocation is live.

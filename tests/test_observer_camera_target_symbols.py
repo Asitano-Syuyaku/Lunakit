@@ -223,6 +223,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                       'ObserverPhaseTrace trace;\n'
                       'void update(void* s,void* p,const float* c,float r,std::uintptr_t t,std::uint64_t tick) {'
                       'auto f=trace.begin(s,t,tick); '
+                      'trace.cameraPose(p,c,c,c,c,c,c,c,true,t,tick); '
                       'auto u=trace.colliderBegin(p,c,c,t,tick); '
                       'trace.director(ObserverPhaseTrace::Event::CameraExecuteBegin,p,t,tick); '
                       'auto q=trace.sphere(p,c,r,t,tick); trace.sphereResult(p,t,tick,q); '

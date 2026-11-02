@@ -113,6 +113,10 @@ const char* sceneTraceEventText(ObserverCameraResearch::SceneTrace::Event event)
     case Event::CameraColliderBegin: return "camera collider update begin";
     case Event::CameraColliderInputB: return "camera collider input B";
     case Event::CameraColliderEnd: return "camera collider update end";
+    case Event::CameraPosePosition: return "camera pose position";
+    case Event::CameraPoseTarget: return "camera pose target";
+    case Event::CameraPoseUp: return "camera pose up";
+    case Event::CameraPoseProjection: return "camera projection";
     }
     return "unknown";
 }
@@ -165,11 +169,19 @@ bool ObserverCameraResearch::traceSceneEnabled() { return sObserverSceneTrace.ar
 
 std::uint64_t ObserverCameraResearch::beginPhaseFrame(const void* scene) {
     if (!sObserverPhaseTrace.armed()) return 0;
-    return sObserverPhaseTrace.begin(scene, currentThreadToken(), hk::svc::getSystemTick());
+    auto* tas = STAS::instance();
+    const bool running = tas && tas->isRunning();
+    const auto frame = running ? tas->getCurFrame() : -1;
+    const auto flags = static_cast<std::uint8_t>((running ? 1 : 0) |
+        (tas && tas->mIsUseAbsJoystick ? 2 : 0) | (tas && tas->isEndPending() ? 4 : 0));
+    const auto total = running ? tas->getFrameCount() : 0;
+    return sObserverPhaseTrace.begin(scene, currentThreadToken(), hk::svc::getSystemTick(), frame, flags, total);
 }
 
 void ObserverCameraResearch::endPhaseFrame(const void* scene, std::uint64_t frame) {
-    if (frame) sObserverPhaseTrace.end(scene, currentThreadToken(), hk::svc::getSystemTick(), frame);
+    if (!frame) return;
+    const auto* tas = STAS::instance();
+    sObserverPhaseTrace.end(scene, currentThreadToken(), hk::svc::getSystemTick(), frame, tas && tas->isEndPending());
 }
 
 static void recordObserverTrace(ObserverCameraResearch::SceneTrace::Event event, const void* scene,
@@ -788,7 +800,7 @@ bool WindowTASTools::tryUpdateWinDisplay() {
         }
         ImGui::Separator();
         ImGui::TextWrapped("Phase trace: records native camera and collision execution inside a stage update. "
-                           "Stop before writing to the log.");
+                           "Stops automatically at TAS end; otherwise stop before writing to the log.");
         const auto phase = sObserverPhaseTrace.snapshot();
         const bool phaseReady = sObserverPhaseHooksReady.load(std::memory_order_acquire);
         ImGui::BeginDisabled(!phaseReady || !scene || !isInStageScene(scene) || tas->isRunning() ||
@@ -823,7 +835,32 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 const bool earlier = record.tick < baseTick;
                 const auto delta = earlier ? baseTick - record.tick : record.tick - baseTick;
                 const auto micros = frequency ? (delta / frequency) * 1000000 + (delta % frequency) * 1000000 / frequency : 0;
-                if (record.event == ObserverPhaseTrace::Event::CameraSearchSphere)
+                if (record.event == ObserverPhaseTrace::Event::PhaseMovementBegin) {
+                    std::int64_t tasFrame = -1;
+                    std::memcpy(&tasFrame, &record.diagnostic, sizeof(tasFrame));
+                    Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx native movement begin tas_frame %lld tas_flags %u tas_total %u\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                                static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                                static_cast<long long>(tasFrame), static_cast<unsigned>(record.quiesce), record.values[0]);
+                }
+                else if (record.event == ObserverPhaseTrace::Event::CameraPoseProjection)
+                    Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx camera projection bits %08x %08x %08x %08x main %u\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                                static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                                static_cast<unsigned long long>(record.object), record.values[0], record.values[1],
+                                record.values[2], record.values[3], static_cast<unsigned>(record.quiesce));
+                else if (record.event == ObserverPhaseTrace::Event::CameraPosePosition ||
+                         record.event == ObserverPhaseTrace::Event::CameraPoseTarget ||
+                         record.event == ObserverPhaseTrace::Event::CameraPoseUp)
+                    Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx %s bits %08x %08x %08x main %u\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                                static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                                static_cast<unsigned long long>(record.object), sceneTraceEventText(record.event),
+                                record.values[0], record.values[1], record.values[2], record.values[3]);
+                else if (record.event == ObserverPhaseTrace::Event::CameraSearchSphere)
                     Logger::log("  #%llu frame %llu search %llu %s%lluus thread %llx scene %llx collision-user %llx sphere-bits %08x %08x %08x radius-bits %08x\n",
                                 static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
                                 static_cast<unsigned long long>(record.correlation),
@@ -991,8 +1028,35 @@ auto observerE3DestroyStateCallback = [](TrampolineStatic(), void* sequence) -> 
 HkTrampoline observerE3DestroyStateHook = observerE3DestroyStateCallback;
 
 auto observerCameraExecuteCallback = [](TrampolineStatic(), void* director) -> void {
-    if (sObserverPhaseTrace.armed())
-        sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CameraExecuteBegin, director, currentThreadToken(), hk::svc::getSystemTick());
+    if (sObserverPhaseTrace.armed()) {
+        const auto thread = currentThreadToken();
+        sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CameraExecuteBegin, director, thread, hk::svc::getSystemTick());
+        if (sObserverPhaseTrace.observing(thread) && director) {
+            static_assert(__builtin_offsetof(al::CameraDirector, mCountCameraPoseUpdaters) == 0x08);
+            static_assert(__builtin_offsetof(al::CameraDirector, mPoseUpdaters) == 0x20);
+            static_assert(__builtin_offsetof(al::CameraPoseUpdater, mIsMainView) == 0x38);
+            static_assert(__builtin_offsetof(al::CameraPoseUpdater, mLookAtCamera) == 0x40);
+            static_assert(__builtin_offsetof(al::CameraPoseUpdater, mNearClipDistance) == 0xb8);
+            static_assert(__builtin_offsetof(al::CameraPoseUpdater, mFarClipDistance) == 0xbc);
+            static_assert(__builtin_offsetof(al::CameraPoseUpdater, mAspect) == 0xc0);
+            static_assert(__builtin_offsetof(al::CameraPoseUpdater, mFovyDegree) == 0xc4);
+            static_assert(__builtin_offsetof(sead::LookAtCamera, mPos) == 0x38);
+            static_assert(__builtin_offsetof(sead::LookAtCamera, mAt) == 0x44);
+            static_assert(__builtin_offsetof(sead::LookAtCamera, mUp) == 0x50);
+            const auto* native = static_cast<const al::CameraDirector*>(director);
+            if (native->mCountCameraPoseUpdaters > 0 && native->mCountCameraPoseUpdaters <= 2 && native->mPoseUpdaters) {
+                const auto* updater = native->mPoseUpdaters[0];
+                if (updater) {
+                    static_assert(sizeof(sead::Vector3f) == 3 * sizeof(float));
+                    const auto& camera = updater->mLookAtCamera;
+                    sObserverPhaseTrace.cameraPose(director, &camera.mPos, &camera.mAt, &camera.mUp,
+                                                   &updater->mNearClipDistance, &updater->mFarClipDistance,
+                                                   &updater->mAspect, &updater->mFovyDegree,
+                                                   updater->mIsMainView, thread, hk::svc::getSystemTick());
+                }
+            }
+        }
+    }
     orig(director);
     if (sObserverPhaseTrace.armed())
         sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CameraExecuteEnd, director, currentThreadToken(), hk::svc::getSystemTick());

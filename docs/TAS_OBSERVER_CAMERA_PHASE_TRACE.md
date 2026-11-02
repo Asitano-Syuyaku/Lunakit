@@ -169,3 +169,55 @@ and ring overwrite limit interpretation; a midpoint mismatch is evidence to
 investigate rather than proof of a game bug. Capacity reached signals possible
 saturation, not necessarily truncation. The parser recognizes older sphere
 records without search IDs as legacy rather than claiming they were paired.
+
+### Yuzu observation after `8667ed3`
+
+The user completed the combined trace. The exported session contains 11,748
+events with 11,620 overwritten, 0 dropped, 0 active writers, 0 skipped
+updates and 0 outside events; thus only the last 128 records are available.
+There are 12 paired searches, 11 of which match a unique complete collider
+update with both inputs. All 11 checked centers match the native float32
+midpoint bits, and all 11 radii satisfy the tolerant center-to-B lower bound.
+The radius in the paired sample is approximately 1017.157, with two retained
+native candidates out of capacity 128. All 11 complete simple phase frames
+show camera execute ending before collision execute begins. No sampled entry
+flag was nonzero. Search entry-to-result durations in this instrumented Yuzu
+sample range from 7 to 34 microseconds; collider entry-to-exit durations are
+70 to 240 microseconds. These include tracing overhead, use emulator timing,
+and do not establish uninstrumented performance or any deterministic result.
+One search starts before the retained collider entry; its missing pairing is
+consistent with ring overwrite and is not evidence of an invalid collider.
+The user reported completing the test but did not separately report game
+health for this run.
+
+### TAS frame and camera snapshot comparison
+
+While phase tracing is active, each movement begin also records the raw STAS
+frame after `runTas`, the running, absolute-joystick and end-pending flags,
+and the script frame count. A movement ending with the TAS end pending stops
+the trace automatically before `STAS::finishFrame`; if the TAS is interrupted
+or never reaches that point, stop the trace manually before writing it.
+
+Immediately before native `CameraDirector::execute`, the active trace reads
+updater 0's position, target, up, near/far clip, aspect, fovy and main-view
+flag. These values precede the current camera execute and can therefore
+represent its previous result. The native 1.0.0 constructor and dispatch
+instructions and target structure offsets were checked, but the validity and
+lifetime of these reads still need runtime confirmation. Only bit copies are
+retained; observation and existing hooks can change scheduling.
+
+For two exported traces in the same log, use:
+
+```
+python3 scripts/compare_observer_tas_camera.py yuzu_log.txt yuzu_log.txt --baseline-index -2 --candidate-index -1
+```
+
+The comparator matches raw STAS frame and end-pending status and compares
+exact bits of a single complete main-view pose and projection, joystick mode,
+and frame count. Missing, ambiguous, unpaired or outside events result in an
+inconclusive status. Both runs must use the same script bytes, game state,
+stage and configuration; equal frame counts do not establish these conditions.
+The fixed 128-record ring retains only a short tail, so even a successful
+comparison covers only retained samples. It does not check TAS inputs, RNG,
+gameplay, other views, camera output after execute or uninstrumented behavior.
+The observer camera itself is not yet enabled.
