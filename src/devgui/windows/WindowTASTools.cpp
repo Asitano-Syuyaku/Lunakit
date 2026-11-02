@@ -31,6 +31,7 @@
 #include "camera/ObserverDrawSite.h"
 #include "camera/ObserverPrivateClone.h"
 #include "camera/ObserverPreparedClone.h"
+#include "camera/ObserverPrivateColliderCheck.h"
 #include "camera/ObserverPrivateCollision.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
@@ -51,6 +52,13 @@ ObserverCloneRequest sObserverPrivateCollisionCloneRequest;
 ObserverPreparedClone sObserverClone;
 ObserverPreparedClone sObserverPrivateClone;
 ObserverPreparedClone sObserverPrivateCollisionClone;
+
+bool isObserverSceneHeapRange(void* context, const void* address, std::size_t size) {
+    auto* heap = static_cast<sead::Heap*>(context);
+    const auto start = reinterpret_cast<std::uintptr_t>(address);
+    return heap && address && size && start <= UINTPTR_MAX - (size - 1) &&
+        heap->isInclude(address) && heap->isInclude(reinterpret_cast<const void*>(start + size - 1));
+}
 }
 
 bool ObserverCameraResearch::requestCloneTest(const al::Scene* scene) {
@@ -363,6 +371,10 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
     if (collision.status == ObserverPrivateCollisionStatus::Created)
         clone = createObserverPrivateClone(director, cameraNative, allocateObserverSceneMemory, heap,
                                            logPrivateCloneProgress, collision.collision);
+    auto colliderStatus = ObserverPrivateColliderStatus::MissingData;
+    if (clone.status == ObserverPrivateCloneStatus::Created && clone.ticket)
+        colliderStatus = checkObserverPrivateCollider(clone.ticket->mPoser, collision.collision,
+            reinterpret_cast<std::uintptr_t>(code), isObserverSceneHeapRange, heap);
     const auto after = checkObserverCameraPreflight(director, true);
     const auto& camera = director->mPoseUpdaters[0]->mLookAtCamera;
     const bool primaryUnchanged = after == ObserverCameraPreflight::Ready && director->mInputHolder == originalHolder &&
@@ -385,10 +397,11 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
         originalCollision->mStrikeDiskHitInfos == originalDisk;
     const bool prepared = collision.status == ObserverPrivateCollisionStatus::Created &&
         clone.status == ObserverPrivateCloneStatus::Created && clone.ticket && primaryUnchanged &&
+        colliderStatus == ObserverPrivateColliderStatus::Matched &&
         sObserverPrivateCollisionClone.publish(scene, clone.ticket, generation, sObserverPrivateCollisionCloneRequest);
-    Logger::log("Observer collision clone test: collision=%d; clone=%d; input=%d; camera=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no geometry, query, or camera start\n",
+    Logger::log("Observer collision clone test: collision=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no geometry, query, or camera start\n",
                 static_cast<int>(collision.status), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
-                static_cast<int>(clone.cloneStatus), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
+                static_cast<int>(clone.cloneStatus), static_cast<int>(colliderStatus), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
 static const char* observerPreflightText(ObserverCameraPreflight status) {

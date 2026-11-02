@@ -118,6 +118,8 @@ def verify(path):
         0x831F60: "002c40f973010014082c40f9010100f9",
         0x831F74: "082c40f9080540f901d922f8c0035fd6",
         0x831860: "ffc301d1fa6702a9f85f03a9f65704a9",
+        0x0C7640: "f44fbea9fd7b01a9fd430091a1dd00d0",
+        0x97215C: "f50f1df8f44f01a9fd7b02a9fd830091",
     }
     for address, expected in private_prefixes.items():
         if text[address:address + 16].hex() != expected:

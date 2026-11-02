@@ -34,7 +34,7 @@ program = r'''
 #include <cstdarg>
 #include <cstring>
 #include <vector>
-namespace al {struct CameraTicket {};}
+namespace al {struct CameraTicket {void* mPoser=nullptr;};}
 struct Vector {int x=0,y=0,z=0;};
 struct Matrix {int value=0;};
 struct Camera {Vector mPos,mAt,mUp;Matrix matrix;const Matrix& getMatrix()const{return matrix;}};
@@ -99,6 +99,11 @@ struct PrivateCollisionResult {ObserverPrivateCollisionStatus status;Collision* 
 PrivateCollisionResult createObserverPrivateCollision(Collision* original,const ObserverPrivateCollisionNativeFunctions&,void*(*alloc)(void*,std::size_t,std::size_t),void* context,void(*progress)(ObserverPrivateCollisionStage)){
  assert(sead::activeHeap==&al::heap && context==&al::heap && alloc(context,16,8) && progress);++collisionCalls;
  if(modifyCollision)original->mTriangleFilterBase=original;return {ObserverPrivateCollisionStatus::Created,&fakePrivateCollision};}
+enum class ObserverPrivateColliderStatus {Matched,MissingData,Failed};
+bool colliderMatches=true;
+bool isObserverSceneHeapRange(void*,const void*,std::size_t){return true;}
+ObserverPrivateColliderStatus checkObserverPrivateCollider(const void*,const void* director,std::uintptr_t, bool(*)(void*,const void*,std::size_t),void*){
+ assert(director==&fakePrivateCollision);return colliderMatches?ObserverPrivateColliderStatus::Matched:ObserverPrivateColliderStatus::Failed;}
 ObserverCloneRequest sObserverCloneRequest;
 ObserverCloneRequest sObserverPrivateCloneRequest;
 ObserverCloneRequest sObserverPrivateCollisionCloneRequest;
@@ -154,8 +159,10 @@ int main(){
  al::heap.free=2*1024*1024;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);al::heap.free=3*1024*1024;
  modifyCollision=true;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
  assert(collisionCalls==1 && !ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));modifyCollision=false;originalCollision.mTriangleFilterBase=nullptr;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
+ colliderMatches=false;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
+ assert(collisionCalls==2 && !ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));colliderMatches=true;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
  assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
- assert(collisionCalls==2 && ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene)==&fakePrivateClone && !sObserverPrivateCollisionCloneRequest.request(&scene));
+ assert(collisionCalls==3 && ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene)==&fakePrivateClone && !sObserverPrivateCollisionCloneRequest.request(&scene));
  ObserverCameraResearch::resetForScene(&scene);assert(!ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
 }
 '''
