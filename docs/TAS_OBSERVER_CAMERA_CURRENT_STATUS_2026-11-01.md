@@ -29,6 +29,14 @@
 
 この追記は**研究成果の更新のみ**で、C++・ゲーム実行・Yuzu実行を行っていない。
 
+### 2026-11-02 追加解析：Codexを消費せず解決した静的仕様
+
+- [純正CameraArrowCollider候補検索・一時keeper切替監査](TAS_OBSERVER_CAMERA_NATIVE_CANDIDATE_SWEEP_KEEPER_SCOPE_AUDIT.md)：`CameraArrowCollider::update`の検索範囲は**2点の中点・両点の半距離・4補助点までの最大距離**で決まる。元の`IUseCollision`→`CollisionDirector`を使って球範囲検索し、`getCollisionPartsPtrArray`で旧状態取得→`validate`で現在の候補配列を一時有効化→Nerve計算→以前のPtrArrayを`validate`し直す／存在しなければ`invalidate`。**純正にもこのスコープ付きパターンが実在**。ただし`invalidate`はkeeperに残るborrowed array pointerまで消さないので所有期間を守る。
+- [AsyncFunctorThread完了フラグとpre-delete停止点監査](TAS_OBSERVER_CAMERA_WORKER_COMPLETION_PREDELETE_GATE_AUDIT.md)：`HakoniwaStateDeleteScene::exeDeleteScene`はfirst stepにworkerを起動し、`AsyncFunctorThread+0x18`の完了byteで次のSequence状態へ進む。ただし**native collision readerの完了ではない**。`exePrepare`はbase`Sequence+0x78`のScene参照を先にnullにするが、workerは別`state+0x20`のScene ptrを保持。E3は別経路で直接破棄可能。
+- **次にCodexへ渡す最小単位**：**地形ポインタを一切使わないG1b**（`observerReaderCount`、`epoch`、`Active/Quiescing/Retired`の診断用状態と、`exePrepare／worker start前／E3破棄入口／StageScene deleting destructor`での非ブロッキング記録）。**destructor内でjoin/Mutex/Event.waitは禁止**。観測した全経路でreader=0と停止順を確認するまで、native地形検索・query・観賞用カメラ開始は解禁しない。
+
+本追補は**実NSOの命令照合とGitHubの静的解析のみ**。追加のYuzu/実機試験・C++変更を実施した意味ではない。
+
 ## 1. 目的を一文で
 
 **TASが使うカメラ・入力・プレイヤーの移動方向・物理・ゲーム進行はそのままに、物理コントローラーで操作できるマリオ追従の観賞用視点を画面に表示する。** 壁への衝突、角度・距離制限、ステージごとのレール／水中／2D／演出制限は、可能な限りSMOの純正カメラ処理を使いたい。
