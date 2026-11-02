@@ -251,6 +251,33 @@ CHECKS = {
         0x513D5C: 0x2A1F03E3,  # other direct call passes w3=0
         0x513DCC: 0x2A1F03E3,  # other direct call passes w3=0
     },
+    "Hakoniwa intermediate native parameter propagation": {
+        0x5102EC: 0x94006C44,  # value-only trace of w1=0/75/native fan-out
+        0x5102F0: 0x7200001F,  # value-only trace of w1=0/75/native fan-out
+        0x5102F4: 0x52800968,  # value-only trace of w1=0/75/native fan-out
+        0x5102F8: 0x1A8813E4,  # value-only trace of w1=0/75/native fan-out
+        0x52B3FC: 0xF9401008,  # value-only trace of w1=0/75/native fan-out
+        0x52B400: 0x3967F900,  # value-only trace of w1=0/75/native fan-out
+        0x511A34: 0xB9403661,  # value-only trace of w1=0/75/native fan-out
+        0x9D0F5C: 0xB4000080,  # value-only trace of w1=0/75/native fan-out
+        0x9D0F60: 0xF9406000,  # value-only trace of w1=0/75/native fan-out
+        0x9D0F68: 0x140044BE,  # value-only trace of w1=0/75/native fan-out
+        0x9E2260: 0xF9400808,  # value-only trace of w1=0/75/native fan-out
+        0x9E2264: 0xB40000C8,  # value-only trace of w1=0/75/native fan-out
+        0x9E2268: 0xF9400100,  # value-only trace of w1=0/75/native fan-out
+        0x9E2278: 0x14002DE8,  # value-only trace of w1=0/75/native fan-out
+        0x9EDA44: 0x2A0103F6,  # value-only trace of w1=0/75/native fan-out
+        0x9EDA80: 0x2A1603E1,  # value-only trace of w1=0/75/native fan-out
+        0x9EDA8C: 0x94025777,  # value-only trace of w1=0/75/native fan-out
+        0x9EDAB0: 0x2A1603E1,  # value-only trace of w1=0/75/native fan-out
+        0x9EDABC: 0x9402576B,  # value-only trace of w1=0/75/native fan-out
+        0xA83884: 0x2A0103F4,  # value-only trace of w1=0/75/native fan-out
+        0xA83900: 0x2A1403E1,  # value-only trace of w1=0/75/native fan-out
+        0xA83908: 0x94004A15,  # value-only trace of w1=0/75/native fan-out
+        0xA96174: 0x2A0103F3,  # value-only trace of w1=0/75/native fan-out
+        0xA961B8: 0x2A1303E1,  # value-only trace of w1=0/75/native fan-out
+        0xA961BC: 0x940005F4,  # value-only trace of w1=0/75/native fan-out
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper

@@ -52,6 +52,8 @@ Prepare `0x511ABC`の`state+0x31`がゼロなら直接Delete Nerve `0x511AEC`へ
 
 中間Nerveは`Scene+0xC0`を参照し、`0x80C130/0x80C178`で元ゲーム側の初期化/更新を行う。ready判定`0x80C1BC`は関連`+0x68`がnullならtrue、non-nullなら`+0x40`フラグで判定し、満たせなければreturn。中間状態を選んでも固定時間待つとは限らない。**Observer側はQuiescing後の借用だけを停止し、原ゲームのScene処理を凍結しない**。C++・Yuzuは今回変更/実行していない。
 
+**同監査の追加追跡**：削除state`+0x34`へは通常経路で0/75が入り、Wait Nerveのready後`0x511A38→0x9D0F5C→0x9E2260→0x9EDA18→0xA83868→0xA9615C`と下位処理に渡される。厳密な単位は未確定で、**75をworker開始までの固定安全猶予と見なさない**。Observer側の停止で元ゲームのWait Nerve呼出しを止めない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

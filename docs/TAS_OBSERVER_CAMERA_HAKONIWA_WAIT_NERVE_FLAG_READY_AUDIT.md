@@ -102,6 +102,28 @@
 
 したがって、**Wait Nerveを選んだこと＝必ず一定フレーム待機すること、ではない**。観察すべきイベントはNerve選択／入口／ready到達／worker起動であり、既存Yuzuで観測された約622.768msのreader解放→worker入口差を待機時間と同一視しない。[Y/I]
 
+## 4.1 ready後の`state+0x34`は0/75のゲーム処理パラメータであり安全な猶予ではない [B/I]
+
+通常`0x5101BC`の初期化経路では、条件次第で`w4=0`にする分岐と、`0x5102E8–0x5102F8`で`w4=0`または`75 (0x4B)`を選ぶ分岐がある。前者は複数のNerve/ゲーム状態を検査して`w4=0`へ進み、後者は`0x52B3FC`で`[context+0x20]+0x9FE`のbyteフラグを読み、そのbit0が0のとき`75`を選択する。
+
+~~~asm
+5102ec: bl 0x52b3fc
+5102f0: tst w0,#1
+5102f4: mov w8,#0x4b           ; 75
+5102f8: csel w4,wzr,w8,ne     ; byte bit0 != 0: 0、それ以外: 75
+...
+5119b8: str w4,[state,#0x34]
+...
+511a34: ldr w1,[state,#0x34]  ; 中間Nerve ready後だけ参照
+511a38: bl 0x9d0f5c
+~~~
+
+`0x9D0F5C`はScene null/`Scene+0xC0` nullなら何もせず、non-nullなら`0x9E2260`へtail branchする。後者は`+0x10`の関連一覧が存在すると`0x9EDA18`へ進み、複数要素に対する`0xA83868`（`0x9EDA8C/0x9EDABC`）を実行する。その下流の`0xA9615C→0xA9798C`へも**w1値は引き継がれる**。[B]
+
+このことは、`75`が**中間Nerveでの待機フレーム数や、workerを遅らせるミリ秒値だと断定できない**ことを意味する。下流の実装全体から厳密な単位／意味は未同定。Observerがこの値を変えたり、`Quiescing`以降の純正ゲーム用処理を省略したりする設計はTAS非干渉条件と両立しない。[I]
+
+診断は必要なら`state+0x34`を**値だけ**記録できるが、これをクールダウン時間やStage削除タイムアウトとして使用しない。[I]
+
 ## 5. G1bの費用最小な次の試験 [I]
 
 - **修正すべき既存hookは変更なし**：Hakoniwa Prepare `0x511ABC`、Delete `0x511AEC`。新callbackのNerve ABI `(Nerve*,NerveKeeper*)`と`state=*(void**)keeper`を維持。trace-only、native terrain borrowなし、deleting destructor内のblock waitなし。

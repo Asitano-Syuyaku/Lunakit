@@ -8,7 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
-| [TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md) | **通常Hakoniwaは中間Nerveを選ぶ** | +0xF0 state初期化でw3=1→+0x31=1、他9 direct callersは0。Wait NerveのScene+0xC0処理、ready=+0x68/+0x40、即時Delete条件 |
+| [TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md) | **通常Hakoniwaは中間Nerveを選ぶ** | +0xF0 state初期化でw3=1→+0x31=1、他9 direct callersは0。Wait NerveのScene+0xC0処理、ready=+0x68/+0x40、即時Delete条件、+0x34の0/75はゲーム処理引数 |
 | [TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md) | **Sequenceから削除stateの実Nerveへ至る呼出し連鎖** | +0xF0 stateをSequence Nerve表に登録→selected state virtual+0x30→0x9597D4→Prepare/Delete。通常base update内ならmovement後、+0x31で中間待機Nerveへ分岐 |
 | [TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md) | **Nerve callbackのstate由来と更新順、停止後movementの検証** | state=*(NerveKeeper**)x1・state+0x20はworker同一Scene欄、Sequence+0x408と削除state+0xF0は別物、+0x80 pending Scene再公開、traceのQuiescing後movement抑制盲点、E3 direct caller |
 | [TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) | **b8f7a27のYuzu事前イベント欠落の根本原因** | Hakoniwaのhook 0x5119C4/0x511A60と実Nerve vtable entry 0x511ABC/0x511AECが異なる。Nerve ABI x1→state、G1b最小修正と再試験ゲート |
