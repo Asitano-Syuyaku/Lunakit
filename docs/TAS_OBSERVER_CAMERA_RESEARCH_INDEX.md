@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md](TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md) | **4補助点の専用48B領域・再計算とG2a取得位置** | +0x480配列のctor確保→update時の4点生成/正規化、早期終了/検索skipの分離、0x972D7Cでfloat bitsを値のみ記録する案 |
 | [TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md) | **元地形を移動させない借用PtrArray** | 元Octreeの範囲列挙→専用PtrArray、Octreeへの再登録は元リストを書換、invalidate後も配列参照が残る、native queryは禁止 |
 | [TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md) | **scene世代と本物のポインタ寿命** | Request/PreparedCloneのatomic世代管理、借用地形・ticketのTOCTOU、stage切替で全読者終了待ちが必要 |
 | [TAS_OBSERVER_CAMERA_EXECUTE_TABLE_COLLISION_PHASE_AUDIT.md](TAS_OBSERVER_CAMERA_EXECUTE_TABLE_COLLISION_PHASE_AUDIT.md) | **カメラ→地形→CollisionDirector→プレイヤーの更新順** | OdysseyDecomp更新テーブル順序と実NSO登録名を照合。純正カメラ候補とpost-Octree観賞用候補は同フレームでも参照世代が異なり得る |
@@ -55,6 +56,9 @@
 | [TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md) | **衝突副作用の条件** | `IsInvalidSearchCollisionParts` とCollider `+0x48D`、Director`+0x08/+0x10/+0x18`の書き込みと復帰 |
 | [TAS_OBSERVER_CAMERA_PARAMETER_MAP.md](TAS_OBSERVER_CAMERA_PARAMETER_MAP.md) | **純正カメラ制限のキー** | FollowLimitの30個、CameraAngleVerticalCtrlの7個、キー文字列VAと読み取り命令 |
 | [TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md) | **2D専用処理** | `CameraVerticalAbsorber2DGalaxy`の生成→start→update→applyLimitとtarget依存 |
+
+
+- **2026-11-02 / 4補助点の動的生成（追加）**：[4offset・skip分岐・G2a観測監査](TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md)で、CameraArrowCollider+0x480の48B領域はconstructor時に確保され、4点は同update内で作成・再スケールされることを確認。skipフラグが立ってもNerve更新は走る。**G2aは0x972D7C直前の検索球float32生ビットだけ記録**し、入口skip/早期終了を区別する。G1b→PhaseTraceの先行条件は維持。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
