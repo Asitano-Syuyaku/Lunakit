@@ -68,7 +68,7 @@ nativeの検索直前`0x972D7C`は次のレジスタを備える:
 - `x0=this+0x10`：`IUseCollision*`（**read-only診断でこれを公開・後でdereferenceしない**）。
 - `x1=sp+0x20`：スタック上の**検索球中心float3**。
 - `s0`：4補助点を反映した**検索半径float32**。
-- `x2=sp`：スタック上のcallback情報、`x3=this内部filter context+8`（`0x972D64`）。本段階で追跡・実行しない。
+- `x2=sp`：スタック上のcallback情報、`x3=静的camera collision context+8`（`0x9725B4/0x9725B8`で`x21=0x2476DB0`をADRP+ADDで構築し、`0x972D64`で`x3=x21+8`）。**これはthisのフィールドではなく静的領域のポインタ**。本段階でその領域を変更・再初期化しない。
 
 `0x84DAF0`は`x1/x2/x3`と`s0`を保存してvirtual `getCollisionDirector`経由で`0x84758C`へ委譲、後者は`[sp]`に中心/フィルタ、`[sp+0x18]`に半径を設定したうえでbase keeperのsearchを呼ぶ（`0x84DB14/0x84DB38/0x84DB40`、`0x847598/0x8475A0/0x8475A4`）。[B]
 
