@@ -85,9 +85,13 @@ def verify(path):
     # The future callsite guard checks the complete StageScene::drawMain body,
     # not just its entry point. This digest detects changes; it is not a
     # cryptographic authenticity check.
-    digest = 14695981039346656037
-    for value in text[0x4CCAF8:0x4CCAF8 + 0xA7C]:
-        digest = ((digest ^ value) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    def fnv64(data):
+        digest = 14695981039346656037
+        for value in data:
+            digest = ((digest ^ value) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+        return digest
+
+    digest = fnv64(text[0x4CCAF8:0x4CCAF8 + 0xA7C])
     if digest != 0x9541537896B1D989:
         raise ValueError("StageScene::drawMain digest mismatch")
     if text[0x9C0060:0x9C0070].hex() != "ec0f1bfcebab006df51700f9e9a3016d" or \
@@ -105,6 +109,16 @@ def verify(path):
         if text[address:address + 16].hex() != expected:
             raise ValueError(f"private camera helper mismatch at {address:#x}")
     print("PASS: private camera native function prefixes")
+    collision_functions = (
+        (0x846950, 0x790, 0xA3C38C53196A370D),
+        (0x891158, 0x024, 0x4B93666CBB03DD7D),
+        (0x893A04, 0x010, 0x67634D62E6C1989F),
+        (0x891698, 0x094, 0x4F9C2A2AA5C136E3),
+    )
+    for address, size, expected in collision_functions:
+        if fnv64(text[address:address + size]) != expected:
+            raise ValueError(f"private collision helper mismatch at {address:#x}")
+    print("PASS: private collision constructor and executor code digests")
     for label, checks in CHECKS.items():
         for address, expected in checks.items():
             actual = struct.unpack_from("<I", text, address)[0]

@@ -130,6 +130,23 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if symbols.strip():
         raise SystemExit("unexpected prepared clone handoff dependency: " + symbols.strip())
+    source.write_text('#include "camera/ObserverPrivateCollisionNative.h"\n#include <cstddef>\n'
+                      'static_assert(sizeof(al::CollisionDirector)==0x58);\n'
+                      'static_assert(sizeof(al::ExecuteDirector)==0x30);\n'
+                      'static_assert(__builtin_offsetof(al::CollisionDirector,mActivePartsKeeper)==0x8);\n'
+                      'static_assert(__builtin_offsetof(al::CollisionDirector,mStrikeArrowHitInfos)==0x30);\n'
+                      'static_assert(__builtin_offsetof(al::ExecuteDirector,mUpdateTableCount)==0xc);\n'
+                      'static_assert(__builtin_offsetof(al::ExecuteDirector,mDrawTableCount)==0x18);\n'
+                      'ObserverPrivateCollisionNativeStatus check(const unsigned char* id,const unsigned char* text, '
+                      'std::size_t len, ObserverPrivateCollisionNativeFunctions& f) '
+                      '{ return ObserverPrivateCollisionNative::resolve(id,16,true,text,len,f); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memcmp"]
+    if unexpected:
+        raise SystemExit("unexpected private collision resolver dependency: " + ", ".join(unexpected))
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
