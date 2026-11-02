@@ -278,6 +278,64 @@ CHECKS = {
         0xA961B8: 0x2A1303E1,  # value-only trace of w1=0/75/native fan-out
         0xA961BC: 0x940005F4,  # value-only trace of w1=0/75/native fan-out
     },
+    "E3 helper workers started-after-delete and Nerve dispatch aliases": {
+        0x50A340: 0xD101C3FF,  # E3 helper/worker/ready path
+        0x50A3E0: 0x941485AC,  # E3 helper/worker/ready path
+        0x50A3E8: 0xF9000674,  # E3 helper/worker/ready path
+        0x50A424: 0x9414859B,  # E3 helper/worker/ready path
+        0x50A42C: 0xF9000A74,  # E3 helper/worker/ready path
+        0x50A9D0: 0xF81E0FF3,  # E3 helper/worker/ready path
+        0x50A9E0: 0xF9400A60,  # E3 helper/worker/ready path
+        0x50A9E4: 0x941484A8,  # E3 helper/worker/ready path
+        0x50A9E8: 0x360000A0,  # E3 helper/worker/ready path
+        0x50A9EC: 0xF9400660,  # E3 helper/worker/ready path
+        0x50A9F8: 0x141484A3,  # E3 helper/worker/ready path
+        0x50B2A4: 0x321A03E0,  # E3 helper/worker/ready path
+        0x50B2B0: 0x97FFFC24,  # E3 helper/worker/ready path
+        0x50B2B8: 0xF900F275,  # E3 helper/worker/ready path
+        0x50D13C: 0xF81D0FF5,  # E3 helper/worker/ready path
+        0x50D16C: 0xF9405A60,  # E3 helper/worker/ready path
+        0x50D174: 0x94130F7A,  # E3 helper/worker/ready path
+        0x50D180: 0xF9406114,  # E3 helper/worker/ready path
+        0x50D188: 0xAA1403E0,  # E3 helper/worker/ready path
+        0x50D18C: 0x940BFBE9,  # E3 helper/worker/ready path
+        0x50D1EC: 0x94000051,  # E3 helper/worker/ready path
+        0x50D330: 0xA9BE4FF4,  # E3 helper/worker/ready path
+        0x50D340: 0x9402C9A6,  # E3 helper/worker/ready path
+        0x50D350: 0x390CAA7F,  # E3 helper/worker/ready path
+        0x50D358: 0xF9003E7F,  # E3 helper/worker/ready path
+        0x50D368: 0xF9405A68,  # E3 helper/worker/ready path
+        0x50D370: 0xF9406114,  # E3 helper/worker/ready path
+        0x50D37C: 0x940BFB7F,  # E3 helper/worker/ready path
+        0x50D384: 0x940BFB8E,  # E3 helper/worker/ready path
+        0x50D38C: 0x320003E8,  # E3 helper/worker/ready path
+        0x50D390: 0x390D0268,  # E3 helper/worker/ready path
+        0x50D394: 0x14000005,  # E3 helper/worker/ready path
+        0x50D398: 0x2A1F03E8,  # E3 helper/worker/ready path
+        0x50D3A0: 0x394D0268,  # E3 helper/worker/ready path
+        0x50D3A8: 0x394CAA68,  # E3 helper/worker/ready path
+        0x50D3B4: 0x94147A26,  # E3 helper/worker/ready path
+        0x50D3BC: 0x390CAA68,  # E3 helper/worker/ready path
+        0x50D3C0: 0xF940F260,  # E3 helper/worker/ready path
+        0x50D3C4: 0x97FFF583,  # E3 helper/worker/ready path
+        0x50D3C8: 0x360000A0,  # E3 helper/worker/ready path
+        0x50D3CC: 0xF940EA60,  # E3 helper/worker/ready path
+        0x50D3D0: 0x94147A2D,  # E3 helper/worker/ready path
+        0x50D3D4: 0x52000008,  # E3 helper/worker/ready path
+        0x50D3D8: 0x14000002,  # E3 helper/worker/ready path
+        0x50D3DC: 0x320003E8,  # E3 helper/worker/ready path
+        0x50D3E4: 0x12000100,  # E3 helper/worker/ready path
+        0x50DE74: 0xF9400020,  # E3 helper/worker/ready path
+        0x50DE78: 0x17FFFCB1,  # E3 helper/worker/ready path
+        0x50DE7C: 0xF9400020,  # E3 helper/worker/ready path
+        0x50DE80: 0x17FFFCAF,  # E3 helper/worker/ready path
+        0x50DE84: 0xF9400020,  # E3 helper/worker/ready path
+        0x50DE88: 0x17FFFCAD,  # E3 helper/worker/ready path
+        0x50DE8C: 0xF9400020,  # E3 helper/worker/ready path
+        0x50DE90: 0x17FFFCAB,  # E3 helper/worker/ready path
+        0x50DE94: 0xF9400020,  # E3 helper/worker/ready path
+        0x50DE98: 0x17FFFCA9,  # E3 helper/worker/ready path
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -516,6 +574,11 @@ def verify(path):
         0x1D97B98: 0x511B4C,  # intermediate Nerve entry
         0x1E54E00: 0x1D97A78,  # HakoniwaStateDeleteScene vtable origin
         0x1D97AB8: 0x9597D4,  # state virtual +0x30
+        0x1D96CE8: 0x50DE74,  # E3 Nerve common-entry wrapper
+        0x1D96D28: 0x50DE7C,  # E3 Nerve common-entry wrapper
+        0x1D96D68: 0x50DE84,  # E3 Nerve common-entry wrapper
+        0x1D96DA8: 0x50DE8C,  # E3 Nerve common-entry wrapper
+        0x1D96DE8: 0x50DE94,  # E3 Nerve common-entry wrapper
         0x1D97B18: 0x511ABC,  # Hakoniwa prepare Nerve actual execute slot
         0x1D97B58: 0x511AEC,  # Hakoniwa delete Nerve actual execute slot
         0x1D97BD8: 0x511B54,  # delete-scene functor call operator
@@ -604,6 +667,28 @@ def verify(path):
     if found_calls != setter_calls:
         raise ValueError(f"delete-state setup direct caller set changed: {found_calls}")
     print("PASS: 10 native direct B/BL callers of delete-state configuration")
+    # E3 caller graph: 5 E3 Nerves share early 0x50D13C;
+    # E3 delete handler 0x50D330 and helper-finished 0x50A9D0 have one direct caller.
+    e3_expected_callers = {
+        0x50D13C: {0x50DE78, 0x50DE80, 0x50DE88, 0x50DE90, 0x50DE98},
+        0x50D330: {0x50D1EC},
+        0x50A9D0: {0x50D3C4},
+    }
+    e3_found_callers = {key: set() for key in e3_expected_callers}
+    for pc in range(0, len(text) - 3, 4):
+        word = struct.unpack_from("<I", text, pc)[0]
+        if (word & 0xFC000000) not in (0x14000000, 0x94000000):
+            continue
+        displacement = word & 0x3FFFFFF
+        if displacement & 0x2000000:
+            displacement -= 0x4000000
+        dest = pc + 4 * displacement
+        if dest in e3_found_callers:
+            e3_found_callers[dest].add(pc)
+    if e3_found_callers != e3_expected_callers:
+        raise ValueError(f"E3 worker/Nerve direct caller graph mismatch: {e3_found_callers}")
+    print("PASS: E3 5 shared Nerve and 2 helper/delete direct callsite sets")
+
 
     # Standalone methods 0x5119C4/0x511A60 are not Nerve vtable dispatch targets.
     # Check the full inlined Nerve entries as well as their .data vptr values.

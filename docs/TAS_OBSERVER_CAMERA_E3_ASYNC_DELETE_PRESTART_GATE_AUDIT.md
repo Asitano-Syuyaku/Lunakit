@@ -106,6 +106,12 @@ E3の削除状態 handler 0x50D330
 - [未確定] E3の全stage/全分岐で必ずこのstate handlerを通ること、OS thread間のhappens-beforeとobserver readerとの契約、対象partsの個別寿命。
 - [結論] **E3 delete entryは遅すぎるという従来の制約は維持**しつつ、より前のE3停止観測点を`0x50D330/0x50D3B4`に絞った。C++機能実装はまだ行わず、G1bを第一優先とする。
 
+## 5.1 E3補助helperと戻り値の追加監査（2026-11-02追補）
+
+[追加詳細](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md)。`E3Sequence+0x1E0`には`0x50A340`で作られる**独立した2 worker（helper+0x8/+0x10）**があり、E3 handlerでは**`0x50D3B4`削除worker起動後**に`0x50D3C4 BL 0x50A9D0`で両方の完了を確認する。これは削除前の安全barrierではない。E3 handler`0x50D330`がfalseを返すのは削除worker完了時だけでなくStageScene pointer null／Scene+0xC0 null時も含む。
+
+さらに`0x50D13C`のcaller側では、`0x50D330`より先に`Scene+0xC0`関連のゲーム処理が行われ得る。ただし`0x50D13C`は5つのE3 Nerveから共通利用されるので、**その入口で無条件にObserver Quiesceを発動しない**。当面のE3 hookは診断に限定し、将来の実地形借用許可の前に早期副作用／識別ゲートを別途確認する。
+
 ## 6. 再現（read-only）
 
 ~~~bash

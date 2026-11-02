@@ -54,6 +54,12 @@ Prepare `0x511ABC`の`state+0x31`がゼロなら直接Delete Nerve `0x511AEC`へ
 
 **同監査の追加追跡**：削除state`+0x34`へは通常経路で0/75が入り、Wait Nerveのready後`0x511A38→0x9D0F5C→0x9E2260→0x9EDA18→0xA83868→0xA9615C`と下位処理に渡される。厳密な単位は未確定で、**75をworker開始までの固定安全猶予と見なさない**。Observer側の停止で元ゲームのWait Nerve呼出しを止めない。
 
+### 2026-11-02 / E3補助worker二重完了・返値・早期Nerve入口の注意
+
+[新規実命令監査](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md)：E3+0x1E0は内部+0x8/+0x10の別AsyncFunctorThreadを持つhelperで、`0x50D3B4`で**Stage削除worker +0x1D0を先にstart**してから`0x50D3C4`で2本の完了を検査、続いて削除worker自身のfinishedを見る。補助worker完了は削除開始を抑止するbarrierではない。また`0x50D330`のreturn falseは`E3+0xB0 Scene==null`、`Scene+0xC0==null`、worker finishedで発生し、削除完了の証拠に使えない。
+
+現E3DeleteState hook`0x50D330`はworker前だが、caller`0x50D13C`ではそれより先に`0x9D0F5C/0x80C130`のScene関連処理があり得る。早期関数`0x50D13C`は**5つのE3 Nerve entryから共用**されるため入口で無条件にQuiescingへ移す設計は不適切。今回もC++変更／Yuzu実行なし、native借用は禁止継続。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

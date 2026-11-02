@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md) | **E3削除workerより先に補助worker完了を待つとは限らない** | +0x1E0 helper内部2 workerはStage削除worker start後に完了確認。E3 handler falseはScene/inner nullでも起こる。0x50D13Cの5 Nerve共用入口では無条件quiesce禁止 |
 | [TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md) | **通常Hakoniwaは中間Nerveを選ぶ** | +0xF0 state初期化でw3=1→+0x31=1、他9 direct callersは0。Wait NerveのScene+0xC0処理、ready=+0x68/+0x40、即時Delete条件、+0x34の0/75はゲーム処理引数 |
 | [TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md) | **Sequenceから削除stateの実Nerveへ至る呼出し連鎖** | +0xF0 stateをSequence Nerve表に登録→selected state virtual+0x30→0x9597D4→Prepare/Delete。通常base update内ならmovement後、+0x31で中間待機Nerveへ分岐 |
 | [TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md) | **Nerve callbackのstate由来と更新順、停止後movementの検証** | state=*(NerveKeeper**)x1・state+0x20はworker同一Scene欄、Sequence+0x408と削除state+0xF0は別物、+0x80 pending Scene再公開、traceのQuiescing後movement抑制盲点、E3 direct caller |
@@ -80,6 +81,8 @@
 - **2026-11-02 / G1b通常経路の未解決リンクを接続**：[Hakoniwa削除stateへのSequence Nerve登録・中間待機監査](TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md)で、+0xF0 stateは0x50ED40/0x50ED58等でSequence Nerve表へ登録、0x95B1F0→0x959968のselected state virtual+0x30→0x9597D4→state updateNerveを実データで連結。**base Sequence::updateのこの経路ならScene movementから戻った後にPrepare/Delete**。+0x408別Executorの誤同一視は不要。Prepareの+0x31で直接Deleteと0x511B4C中間待機に分岐、workerまでの間隔を固定しない。G1bはpre-quiesceとpost-quiesce movementを観測。
 
 - **2026-11-02 / Prepare後の中間Nerveを絞り込み**：[Hakoniwa Wait Nerveのflag・ready監査](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md)で、通常+0xF0削除stateの初期化0x510310はw3=1→state+0x31=1、ほか9件の直接0x5119A8 callersはw3=0と実NSO全走査で確認。この通常経路はPrepare後に**中間Nerve 0x511B4Cを選ぶ**が、Scene+0xC0とその+0x68がnull等の場合はすぐDeleteへ進み得る。中間Nerveは純正Scene関連処理を実行するため、ObserverだけQuiescingしてもゲームSceneはまだ使用中。静的調査、G1b未再試験。
+
+- **2026-11-02 / E3補助workerとpre-worker hookの限界**：[E3二重helper完了・false返値・早期共通Nerve監査](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md)で、E3+0x1E0 helperの内部2本は`0x50D3B4` **Stage削除worker起動後**の`0x50D3C4`で完了検査されることを確認。E3 handler falseはScene/Scene+0xC0 null時にも起こり、削除完了の証拠にできない。さらに0x50D13Cは5つのE3 Nerve実entryが共用し、0x50D330より前にScene側初期化/更新がある。E3の早期停止位置は削除専用状態の弁別が必要、直近はHakoniwa G1b再試験が先。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
