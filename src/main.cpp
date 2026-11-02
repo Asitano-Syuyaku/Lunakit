@@ -116,7 +116,9 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     ObserverCameraResearch::runCloneTest(scene);
     ObserverCameraResearch::runPrivateCloneTest(scene);
     ObserverCameraResearch::runPrivateCollisionCloneTest(scene);
+    const auto phaseFrame = ObserverCameraResearch::beginPhaseFrame(scene);
     orig(scene);
+    ObserverCameraResearch::endPhaseFrame(scene, phaseFrame);
     if (auto* tas = STAS::instance())
         tas->finishFrame();
     ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementEnd, scene);

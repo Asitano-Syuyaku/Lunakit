@@ -38,6 +38,8 @@
 #include "camera/ObserverPrivateCollision.h"
 #include "camera/ObserverSceneTraceSite.h"
 #include "camera/ObserverSceneTraceFilter.h"
+#include "camera/ObserverPhaseTrace.h"
+#include "camera/ObserverPhaseTraceSite.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -58,6 +60,8 @@ ObserverPreparedClone sObserverClone;
 ObserverPreparedClone sObserverPrivateClone;
 ObserverPreparedClone sObserverPrivateCollisionClone;
 ObserverCameraResearch::SceneTrace sObserverSceneTrace;
+ObserverPhaseTrace sObserverPhaseTrace;
+std::atomic<bool> sObserverPhaseHooksReady{false};
 ObserverDiagnosticLease sObserverDiagnosticLease;
 ObserverSceneTraceFilter sObserverSceneTraceFilter;
 std::atomic<std::uintptr_t> sObserverDiagnosticTarget{0};
@@ -93,6 +97,12 @@ const char* sceneTraceEventText(ObserverCameraResearch::SceneTrace::Event event)
     case Event::HakoniwaSequenceDestructor: return "Hakoniwa Sequence destructor entry";
     case Event::StageNormalDestructor: return "StageScene normal destructor entry";
     case Event::E3DestroyState: return "E3 Destroy state entry";
+    case Event::PhaseMovementBegin: return "native movement begin";
+    case Event::PhaseMovementEnd: return "native movement end";
+    case Event::CameraExecuteBegin: return "camera execute begin";
+    case Event::CameraExecuteEnd: return "camera execute end";
+    case Event::CollisionExecuteBegin: return "collision execute begin";
+    case Event::CollisionExecuteEnd: return "collision execute end";
     }
     return "unknown";
 }
@@ -142,6 +152,15 @@ al::CameraTicket* ObserverCameraResearch::getPreparedClone(al::Scene* scene) {
 }
 
 bool ObserverCameraResearch::traceSceneEnabled() { return sObserverSceneTrace.armed(); }
+
+std::uint64_t ObserverCameraResearch::beginPhaseFrame(const void* scene) {
+    if (!sObserverPhaseTrace.armed()) return 0;
+    return sObserverPhaseTrace.begin(scene, currentThreadToken(), hk::svc::getSystemTick());
+}
+
+void ObserverCameraResearch::endPhaseFrame(const void* scene, std::uint64_t frame) {
+    if (frame) sObserverPhaseTrace.end(scene, currentThreadToken(), hk::svc::getSystemTick(), frame);
+}
 
 static void recordObserverTrace(ObserverCameraResearch::SceneTrace::Event event, const void* scene,
                                 bool stopAfter = false, bool quiesceFailed = false,
@@ -702,7 +721,7 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                            "After moving, stop the trace before writing it to the log.");
         const auto trace = sObserverSceneTrace.snapshot();
         const bool traceHooksReady = sObserverSceneTraceHooksReady.load(std::memory_order_acquire);
-        ImGui::BeginDisabled(!traceHooksReady || !scene || !isInStageScene(scene) || tas->isRunning() || trace.armed);
+        ImGui::BeginDisabled(!traceHooksReady || !scene || !isInStageScene(scene) || tas->isRunning() || trace.armed || sObserverPhaseTrace.armed());
         if (ImGui::Button("Start teardown trace") && !startObserverTrace(scene))
             Logger::log("Observer teardown trace: cannot start (previous readers or state transition pending)\n");
         ImGui::EndDisabled();
@@ -756,6 +775,49 @@ bool WindowTASTools::tryUpdateWinDisplay() {
             if (unread)
                 Logger::log("  %llu records unavailable (overwritten, busy or from an older session)\n",
                             static_cast<unsigned long long>(unread));
+        }
+        ImGui::Separator();
+        ImGui::TextWrapped("Phase trace: records native camera and collision execution inside a stage update. "
+                           "Stop before writing to the log.");
+        const auto phase = sObserverPhaseTrace.snapshot();
+        const bool phaseReady = sObserverPhaseHooksReady.load(std::memory_order_acquire);
+        ImGui::BeginDisabled(!phaseReady || !scene || !isInStageScene(scene) || tas->isRunning() ||
+                             phase.trace.armed || trace.armed);
+        if (ImGui::Button("Start phase trace") && !sObserverPhaseTrace.arm(scene))
+            Logger::log("Observer phase trace: cannot start (previous update still active)\n");
+        ImGui::EndDisabled();
+        if (!phaseReady) ImGui::TextUnformatted("Phase trace unavailable: game build or hooks did not match.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!phase.trace.armed);
+        if (ImGui::Button("Stop phase trace")) sObserverPhaseTrace.stop();
+        ImGui::EndDisabled();
+        if (ImGui::Button("Write phase trace to log")) {
+            const auto latest = sObserverPhaseTrace.snapshot();
+            const auto count = latest.trace.next - latest.first;
+            const auto overwritten = count > ObserverPhaseTrace::Trace::capacity() ? count - ObserverPhaseTrace::Trace::capacity() : 0;
+            const auto first = latest.first + overwritten;
+            const auto frequency = hk::svc::getSystemTickFrequency();
+            std::uint64_t baseTick = 0, unread = 0;
+            Logger::log("Observer phase trace: session %llu events %llu overwritten %llu dropped %llu writers %u skipped updates %llu outside events %llu %s\n",
+                        static_cast<unsigned long long>(latest.trace.session), static_cast<unsigned long long>(count),
+                        static_cast<unsigned long long>(overwritten),
+                        static_cast<unsigned long long>(latest.trace.dropped - latest.droppedAtStart), latest.trace.writers,
+                        static_cast<unsigned long long>(latest.skippedFrames), static_cast<unsigned long long>(latest.outsideCalls),
+                        latest.trace.armed ? "recording" : "stopped");
+            for (auto sequence = first; sequence < latest.trace.next; ++sequence) {
+                ObserverPhaseTrace::Trace::Record record;
+                if (!sObserverPhaseTrace.read(sequence, latest.trace.session, record)) { ++unread; continue; }
+                if (!baseTick) baseTick = record.tick;
+                const bool earlier = record.tick < baseTick;
+                const auto delta = earlier ? baseTick - record.tick : record.tick - baseTick;
+                const auto micros = frequency ? (delta / frequency) * 1000000 + (delta % frequency) * 1000000 / frequency : 0;
+                Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx %s\n",
+                            static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                            earlier ? "-" : "+", static_cast<unsigned long long>(micros),
+                            static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
+                            static_cast<unsigned long long>(record.object), sceneTraceEventText(record.event));
+            }
+            if (unread) Logger::log("  %llu records unavailable (busy or session changed)\n", static_cast<unsigned long long>(unread));
         }
     }
     return true;
@@ -886,12 +948,60 @@ auto observerE3DestroyStateCallback = [](TrampolineStatic(), void* sequence) -> 
 };
 HkTrampoline observerE3DestroyStateHook = observerE3DestroyStateCallback;
 
+auto observerCameraExecuteCallback = [](TrampolineStatic(), void* director) -> void {
+    if (sObserverPhaseTrace.armed())
+        sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CameraExecuteBegin, director, currentThreadToken(), hk::svc::getSystemTick());
+    orig(director);
+    if (sObserverPhaseTrace.armed())
+        sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CameraExecuteEnd, director, currentThreadToken(), hk::svc::getSystemTick());
+};
+HkTrampoline observerCameraExecuteHook = observerCameraExecuteCallback;
+
+auto observerCollisionExecuteCallback = [](TrampolineStatic(), void* director) -> void {
+    if (sObserverPhaseTrace.armed())
+        sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CollisionExecuteBegin, director, currentThreadToken(), hk::svc::getSystemTick());
+    orig(director);
+    if (sObserverPhaseTrace.armed())
+        sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CollisionExecuteEnd, director, currentThreadToken(), hk::svc::getSystemTick());
+};
+HkTrampoline observerCollisionExecuteHook = observerCollisionExecuteCallback;
+
 template <typename Callback>
 static ObserverSceneTraceSite::Target observerTraceTarget() {
     using hk::hook::detail::TrampolineFunc;
     using hk::hook::detail::TrampolineStaticBackup;
     return {reinterpret_cast<std::uintptr_t>(&TrampolineFunc<Callback>::invoke),
             reinterpret_cast<std::uintptr_t>(&TrampolineStaticBackup<Callback>::orig)};
+}
+
+static void installObserverPhaseTraceHooks() {
+    const auto* module = hk::ro::getMainModule();
+    if (!module) return;
+    const auto code = module->text();
+    const auto data = module->data();
+    if (data.start() < code.start()) return;
+    const auto camera = observerTraceTarget<decltype(observerCameraExecuteCallback)>();
+    const auto collision = observerTraceTarget<decltype(observerCollisionExecuteCallback)>();
+    const ObserverPhaseTraceSite::Target targets[] = {{camera.hook, camera.trampoline},
+                                                     {collision.hook, collision.trampoline}};
+    const auto status = ObserverPhaseTraceSite::check(module->getBuildId(), 16, module->isVersion("100"),
+        reinterpret_cast<const std::uint8_t*>(code.start()), code.size(),
+        reinterpret_cast<const std::uint8_t*>(data.start()), data.size(), data.start() - code.start(), targets);
+    if (status != ObserverPhaseTraceSite::Status::Ready) {
+        Logger::log("Observer phase trace disabled: site check %d\n", static_cast<int>(status));
+        return;
+    }
+    if (observerCameraExecuteHook.installAtOffset(module, ObserverPhaseTraceSite::sites[0].offset).failed()) {
+        Logger::log("Observer phase trace: camera hook installation failed\n");
+        return;
+    }
+    if (observerCollisionExecuteHook.installAtOffset(module, ObserverPhaseTraceSite::sites[1].offset).failed()) {
+        Logger::log("Observer phase trace: collision hook installation failed\n");
+        if (observerCameraExecuteHook.uninstall().failed())
+            Logger::log("Observer phase trace: camera hook rollback failed\n");
+        return;
+    }
+    sObserverPhaseHooksReady.store(true, std::memory_order_release);
 }
 
 static void installObserverSceneTraceHooks() {
@@ -961,4 +1071,5 @@ void DevGuiHooks::setupTasHooks() {
     hk::hook::writeBranchLinkAtSym<"$getMofumofuTargetHook">(getMofumofuTarget);
     getPlayerViewMtxHook.installAtSym<"_ZN14PlayerFunction16getPlayerViewMtxEPKN2al9LiveActorE">();
     installObserverSceneTraceHooks();
+    installObserverPhaseTraceHooks();
 }

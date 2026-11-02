@@ -27,4 +27,6 @@ void traceScene(SceneTrace::Event event, const void* scene, bool stopAfter = fal
 // Diagnostic only; returns zero if no dummy reader was acquired.
 std::uint32_t beginDummyReader(const void* scene);
 void endDummyReader(const void* scene, std::uint32_t epoch);
+std::uint64_t beginPhaseFrame(const void* scene);
+void endPhaseFrame(const void* scene, std::uint64_t frame);
 }

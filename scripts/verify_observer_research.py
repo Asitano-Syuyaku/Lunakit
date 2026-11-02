@@ -724,6 +724,8 @@ def verify(path):
     for address, expected in {
         0x1D8BB90: 0x4C85F8,  # StageScene primary vptr+0x10: deleting destructor
         0x1D8BBB0: 0x9CE604,  # StageScene primary vptr+0x30: movement
+        0x1DD8218: 0x831990,  # CameraDirector execute dispatch slot
+        0x1DD9448: 0x847574,  # CollisionDirector execute dispatch slot
         0x1D97808: 0x1D97288,  # Sequence Nerve key for delete state #1
         0x1D97288: 0x510D7C,  # Sequence Nerve execute #1
         0x1D97810: 0x1D972C8,  # Sequence Nerve key #2
@@ -823,6 +825,11 @@ def verify(path):
         if fnv64(text[address:address + size]) != expected:
             raise ValueError(f"scene trace site mismatch at {address:#x}")
     print("PASS: complete scene trace hook site digests")
+    for address, size, expected in ((0x831990, 8, 0x6348A66CF3573563),
+                                    (0x847574, 0x18, 0x9C655480927F6869)):
+        if fnv64(text[address:address + size]) != expected:
+            raise ValueError(f"phase trace site mismatch at {address:#x}")
+    print("PASS: camera/collision phase trace hook site digests and dispatch slots")
     # Direct B/BL callers of the delete-state setter: only the Sequence+0xf0
     # callsite configures w3=1; all other direct callsites configure w3=0.
     setter_target = 0x5119A8

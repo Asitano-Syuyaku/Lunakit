@@ -1,0 +1,87 @@
+#pragma once
+
+#include "camera/ObserverSceneTrace.h"
+#include <atomic>
+#include <cstdint>
+
+// Value-only diagnostic. The context is held only around the native movement
+// call; no scene/director object is dereferenced or kept for use by this class.
+// Overlapping or nested movements are skipped instead of waiting. Director
+// calls on other threads/outside that context are counted, not attributed.
+class ObserverPhaseTrace {
+public:
+    using Trace = ObserverSceneTrace<128>;
+    using Event = Trace::Event;
+    struct Snapshot {
+        Trace::Snapshot trace;
+        std::uint64_t first, droppedAtStart, skippedFrames, outsideCalls;
+    };
+
+    bool arm(const void* scene) {
+        if (!scene || mGate.test_and_set(std::memory_order_acquire)) return false;
+        bool ok = false;
+        if (!mTrace.armed()) {
+            const auto before = mTrace.snapshot();
+            mTarget.store(reinterpret_cast<std::uintptr_t>(scene), std::memory_order_relaxed);
+            mFirst.store(before.next, std::memory_order_relaxed);
+            mDroppedAtStart.store(before.dropped, std::memory_order_relaxed);
+            mSkipped.store(0, std::memory_order_relaxed);
+            mOutside.store(0, std::memory_order_relaxed);
+            ok = mTrace.arm(scene);
+        }
+        mGate.clear(std::memory_order_release);
+        return ok;
+    }
+    void stop() { mTrace.stop(); }
+    bool armed() const { return mTrace.armed(); }
+
+    std::uint64_t begin(const void* scene, std::uintptr_t thread, std::uint64_t tick) {
+        if (!thread || !mTrace.armed() || mTarget.load(std::memory_order_relaxed) != reinterpret_cast<std::uintptr_t>(scene))
+            return 0;
+        if (mGate.test_and_set(std::memory_order_acquire)) {
+            mSkipped.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        if (!mTrace.armed() || mTarget.load(std::memory_order_relaxed) != reinterpret_cast<std::uintptr_t>(scene)) {
+            mGate.clear(std::memory_order_release);
+            return 0;
+        }
+        const auto frame = mNextFrame.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (!frame) {
+            mGate.clear(std::memory_order_release);
+            return 0;
+        }
+        mFrame.store(frame, std::memory_order_relaxed);
+        mOwner.store(thread, std::memory_order_release);
+        mTrace.record(Event::PhaseMovementBegin, scene, thread, tick, false, 0, 0, frame);
+        return frame;
+    }
+    void end(const void* scene, std::uintptr_t thread, std::uint64_t tick, std::uint64_t frame) {
+        if (!frame) return;
+        mTrace.record(Event::PhaseMovementEnd, scene, thread, tick, false, 0, 0, frame);
+        mOwner.store(0, std::memory_order_release);
+        mGate.clear(std::memory_order_release);
+    }
+    void director(Event event, const void* object, std::uintptr_t thread, std::uint64_t tick) {
+        if (!mTrace.armed()) return;
+        if (!thread || mOwner.load(std::memory_order_acquire) != thread) {
+            mOutside.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
+        const auto frame = mFrame.load(std::memory_order_relaxed);
+        mTrace.record(event, scene, thread, tick, false, 0, 0, frame, reinterpret_cast<std::uintptr_t>(object));
+    }
+    Snapshot snapshot() const {
+        return {mTrace.snapshot(), mFirst.load(std::memory_order_relaxed),
+                mDroppedAtStart.load(std::memory_order_relaxed), mSkipped.load(std::memory_order_relaxed),
+                mOutside.load(std::memory_order_relaxed)};
+    }
+    bool read(std::uint64_t seq, std::uint64_t session, Trace::Record& out) { return mTrace.read(seq, session, out); }
+
+private:
+    Trace mTrace;
+    std::atomic_flag mGate = ATOMIC_FLAG_INIT;
+    std::atomic<std::uintptr_t> mTarget{0}, mOwner{0};
+    std::atomic<std::uint64_t> mNextFrame{0}, mFrame{0}, mFirst{0}, mDroppedAtStart{0}, mSkipped{0}, mOutside{0};
+};

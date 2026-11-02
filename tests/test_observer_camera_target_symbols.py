@@ -207,6 +207,30 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memcmp"]
     if unexpected:
         raise SystemExit("unexpected scene trace site dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverPhaseTraceSite.h"\n'
+                      'ObserverPhaseTraceSite::Status check(const unsigned char* id,const unsigned char* text, '
+                      'std::size_t n,const unsigned char* data,std::size_t dn,std::size_t off, '
+                      'const ObserverPhaseTraceSite::Target* targets) '
+                      '{ return ObserverPhaseTraceSite::check(id,16,true,text,n,data,dn,off,targets); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memcmp"]
+    if unexpected:
+        raise SystemExit("unexpected phase trace site dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverPhaseTrace.h"\n'
+                      'ObserverPhaseTrace trace;\n'
+                      'void update(void* s,void* p,std::uintptr_t t,std::uint64_t tick) {'
+                      'auto f=trace.begin(s,t,tick); '
+                      'trace.director(ObserverPhaseTrace::Event::CameraExecuteBegin,p,t,tick); '
+                      'trace.end(s,t,tick,f); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected phase trace dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverSceneTrace.h"\n'
                       'using T=ObserverSceneTrace<128>; T trace;\n'
                       'void put(void* scene,std::uintptr_t thread,std::uint64_t tick) '
