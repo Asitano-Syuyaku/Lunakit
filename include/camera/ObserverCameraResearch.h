@@ -7,7 +7,7 @@ namespace ObserverCameraResearch {
 bool requestCloneTest(const al::Scene* scene);
 bool requestPrivateCloneTest(const al::Scene* scene);
 // Scene update thread only.
-void resetForScene();
+void resetForScene(al::Scene* scene);
 void runCloneTest(al::Scene* scene);
 void runPrivateCloneTest(al::Scene* scene);
 // Call only with the current live scene on its update thread, after scene initialization.

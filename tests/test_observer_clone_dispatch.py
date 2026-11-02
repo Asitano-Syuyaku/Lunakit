@@ -25,6 +25,7 @@ functions = "\n".join(extract_function(signature) for signature in (
 ))
 program = r'''
 #include "camera/ObserverCloneRequest.h"
+#include "camera/ObserverPreparedClone.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -86,9 +87,9 @@ PrivateResult createObserverPrivateClone(Director* d,const ObserverPrivateNative
  if(modifyPrivateInput)++d->mInputHolder->slots[0];return {ObserverPrivateCloneStatus::Created,ObserverPrivateInputStatus::Installed,ObserverCameraCloneStatus::Created,&fakePrivateClone};}
 ObserverCloneRequest sObserverCloneRequest;
 ObserverCloneRequest sObserverPrivateCloneRequest;
-const al::Scene* sObserverCloneScene=nullptr;al::CameraTicket* sObserverCloneTicket=nullptr;
-const al::Scene* sObserverPrivateCloneScene=nullptr;al::CameraTicket* sObserverPrivateCloneTicket=nullptr;
-namespace ObserverCameraResearch {void resetForScene();al::CameraTicket* getPreparedClone(al::Scene*);al::CameraTicket* getPreparedPrivateClone(al::Scene*);
+ObserverPreparedClone sObserverClone;
+ObserverPreparedClone sObserverPrivateClone;
+namespace ObserverCameraResearch {void resetForScene(al::Scene*);al::CameraTicket* getPreparedClone(al::Scene*);al::CameraTicket* getPreparedPrivateClone(al::Scene*);
  void runCloneTest(al::Scene*);void runPrivateCloneTest(al::Scene*);}
 '''
 program += functions + "\n"
@@ -100,6 +101,7 @@ int main(){
  std::memcpy(text.data()+offset,expected,sizeof(expected));hk::ro::module.range={reinterpret_cast<std::uintptr_t>(text.data()),text.size()};
  al::CameraTicket ticket;Updater updater;updater.mTicket=&ticket;Updater* updaters[]{&updater};TicketHolder holder{3,&ticket};
  InputHolder inputs;int sceneInfo=0;Director director{updaters,&holder,&inputs,&sceneInfo};al::Kit kit{&director};al::Scene scene{true,&kit};currentScene=&scene;
+ ObserverCameraResearch::resetForScene(&scene);
  STAS::instance()->running=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);
  STAS::instance()->running=false;hk::ro::module.supported=false;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);hk::ro::module.supported=true;
  DevGuiManager::instance()->camera.mEnabled=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);DevGuiManager::instance()->camera.mEnabled=false;
@@ -109,26 +111,25 @@ int main(){
  al::heap.max=1;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);al::heap.max=200*1024;
  readiness=ObserverCameraPreflight::Failed;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);readiness=ObserverCameraPreflight::Ready;
  modifyRegistry=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);
- assert(cloneCalls==1 && sObserverCloneTicket==nullptr);modifyRegistry=false;holder.mNumTickets=3;sObserverCloneRequest.resetForScene();
+ assert(cloneCalls==1 && !ObserverCameraResearch::getPreparedClone(&scene));modifyRegistry=false;holder.mNumTickets=3;sObserverCloneRequest.resetForScene(&scene);
  assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);
  assert(cloneCalls==2 && sead::activeHeap==nullptr && !sObserverCloneRequest.request(&scene));
- assert(sObserverCloneScene==&scene && sObserverCloneTicket==&fakeClone);
  assert(ObserverCameraResearch::getPreparedClone(&scene)==&fakeClone);
  scene.mIsAlive=false;assert(!ObserverCameraResearch::getPreparedClone(&scene));scene.mIsAlive=true;
  currentScene=nullptr;assert(!ObserverCameraResearch::getPreparedClone(&scene));currentScene=&scene;
  inStage=false;assert(!ObserverCameraResearch::getPreparedClone(&scene));inStage=true;
- ObserverCameraResearch::resetForScene();assert(!ObserverCameraResearch::getPreparedClone(&scene));
+ ObserverCameraResearch::resetForScene(&scene);assert(!ObserverCameraResearch::getPreparedClone(&scene));
  assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==3);
  STAS::instance()->running=true;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);
  STAS::instance()->running=false;nativeReady=false;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);nativeReady=true;
  DevGuiManager::instance()->camera.mEnabled=true;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);DevGuiManager::instance()->camera.mEnabled=false;
  al::heap.free=1;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);al::heap.free=3*1024*1024;
  modifyPrivateInput=true;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);
- assert(privateCalls==1 && !ObserverCameraResearch::getPreparedPrivateClone(&scene));modifyPrivateInput=false;inputs.slots[0]=0;sObserverPrivateCloneRequest.resetForScene();
+ assert(privateCalls==1 && !ObserverCameraResearch::getPreparedPrivateClone(&scene));modifyPrivateInput=false;inputs.slots[0]=0;sObserverPrivateCloneRequest.resetForScene(&scene);
  assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);
  assert(privateCalls==2 && ObserverCameraResearch::getPreparedPrivateClone(&scene)==&fakePrivateClone && !sObserverPrivateCloneRequest.request(&scene));
  currentScene=nullptr;assert(!ObserverCameraResearch::getPreparedPrivateClone(&scene));currentScene=&scene;
- ObserverCameraResearch::resetForScene();assert(!ObserverCameraResearch::getPreparedPrivateClone(&scene));
+ ObserverCameraResearch::resetForScene(&scene);assert(!ObserverCameraResearch::getPreparedPrivateClone(&scene));
 }
 '''
 with tempfile.TemporaryDirectory(prefix="lunakit-clone-dispatch-") as directory:

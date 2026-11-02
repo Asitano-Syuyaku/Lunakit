@@ -119,6 +119,17 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     defined = {line.split()[-1] for line in final_symbols.splitlines() if line.split()}
     if not rtti <= defined:
         raise SystemExit("C++ RTTI vtables are not defined in the built module")
+    source.write_text('#include "camera/ObserverPreparedClone.h"\n'
+                      'bool put(ObserverPreparedClone& s, const al::Scene* scene, al::CameraTicket* t, '
+                      'std::uint64_t g, const ObserverCloneRequest& r) { return s.publish(scene,t,g,r); }\n'
+                      'al::CameraTicket* get(ObserverPreparedClone& s, const al::Scene* scene, '
+                      'const ObserverCloneRequest& r) { return s.get(scene,r); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected prepared clone handoff dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
@@ -161,8 +172,8 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     if unexpected:
         raise SystemExit("unexpected native-camera clone dependency: " + ", ".join(unexpected))
     source.write_text('#include "camera/ObserverCloneRequest.h"\nObserverCloneRequest request;\n'
-                      'void check() { request.resetForScene(); request.request(&request); '
-                      'request.consume(&request); request.markAttempted(); }\n')
+                      'void check() { request.resetForScene(&request); request.request(&request); '
+                      'std::uint64_t g=0; request.consume(&request,&g); request.markAttempted(&request,g); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
     symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,

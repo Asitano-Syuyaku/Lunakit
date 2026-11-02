@@ -92,7 +92,7 @@ python3 scripts/compare_tas_replays.py baseline.replay candidate.replay
 
 `include/camera/ObserverCameraClone.h` は、検査を通過した通常の追従カメラから、同じ設定IDで未登録・未開始の別カメラを生成するための部品。診断用の生成テストに接続している。1.0.0の生成関数とシーンヒープを呼び出し側で安全に用意する必要がある。専用Directorと入力を渡す経路では、それらが元の入力と共有されていないことを再確認したうえで、native初期化に専用scene infoを渡す。この専用Directorを使う経路は模擬テストのみで、ゲーム未接続。いずれの経路も衝突サービス等は共有され得るため、このままでは更新してはならない。`tests/test_observer_camera_clone.py` は登録フラグ、元カメラの情報、拒否条件を模擬環境で検証する。Yuzuで元の共有scene infoを使う未開始cloneの生成と保持は確認済みで、シーン破棄時の詳細なメモリ管理は未検証。
 
-`include/camera/ObserverCloneRequest.h` は、UIからの実験要求をシーン更新スレッドに渡す部品。シーン初期化で世代を進め、古いシーンの要求を破棄し、シーンごとの生成試行を一度に制限する。`tests/test_observer_clone_request.cpp` でシーン遷移・同じアドレスの再利用・重複要求を検証する。実ゲームでのスレッド動作は未検証。
+`include/camera/ObserverCloneRequest.h` は、UIからの実験要求をシーン更新スレッドに渡す部品。ステージ初期化で世代と対象シーンを更新し、古いシーンからの要求や遅れて届いた生成試行を拒否する。`include/camera/ObserverPreparedClone.h` は生成結果の参照をatomicな世代付きで保持し、古いシーンの参照が復活しないようにする。1.0.0の `HakoniwaSequence::exeLoadStage` は初期化スレッドを使う経路を呼ぶため、初期化と更新が同一スレッドとは仮定しない。`tests/test_observer_clone_request.cpp` と `tests/test_observer_prepared_clone.cpp` でシーン遷移・同じアドレスの再利用・並行する古い書き込みを検証する。ただしチェックとnative生成の実行中にシーンが破棄されないことや、取得した参照の寿命は、この部品だけでは保証しない。実ゲームでのスレッド動作は未検証。
 
 TAS Tools の実験ボタン `Test inactive camera creation` は、TASとFreecamが停止中の1.0.0通常ステージで、上記の未登録カメラを1シーンにつき最大1回作る。UIから要求を渡し、シーン更新中に再検査して実行する。native関数の先頭バイト、シーンヒープの空き容量と連続空き領域を検査し、シーンヒープを現在の割当先に設定する。作ったカメラは開始・更新・表示せず、生成後の検査に成功した場合のみシーン更新スレッドで参照を保持し、次のステージ初期化時に破棄する。生成後の事前検査、元のカメラ姿勢とチケット数・デフォルトチケットを比較し、結果をYuzuなどのデバッグログに出す。生成にはメモリを使い、ゲーム本体への副作用が完全にない保証はまだない。`tests/test_observer_clone_dispatch.py` は拒否条件・関数の識別・ヒープ選択・1シーン1回の制限を模擬環境で検証する。
 
@@ -132,7 +132,9 @@ TAS Tools の `Check native draw code` ボタンはこの照合を実行し、�
 
 `include/camera/ObserverPrivateNative.h` は、1.0.0のbuild IDと実命令の先頭を照合してから、専用Director・入力ホルダーのnativeコンストラクタ、入力のsetter/getter、カメラ生成関数を取得する。異なる版や書換を検出したら全関数ポインタを空にして拒否する。`tests/test_observer_private_native.py` は異常条件を、`scripts/verify_observer_research.py` は手元の1.0.0本体を検査する。未開始カメラの生成試験にのみ接続しており、コンストラクタ呼出し時のABI・メモリ所有・副作用はゲーム上で別途検証する必要がある。
 
-`include/camera/ObserverPrivateClone.h` と TAS Tools の `Test private input camera creation` は、専用Director・入力ホルダー・scene info・入力オブジェクトと未登録・未開始カメラをシーンヒープ内に作る試験。TAS停止、Freecam無効、1.0.0のbuild ID・native命令、事前検査、ヒープ空き領域を確認し、実行はシーン更新スレッド・1ステージ1回に限る。専用の2入力枠がテスト値を返すことと、生成後も元カメラの姿勢、チケット、入力枠が変わらないことを確認する。成功した参照は次のステージ初期化まで保持する。`tests/test_observer_private_clone.py` と `tests/test_observer_clone_dispatch.py` で割当失敗・共有・検査失敗などを模擬し、Switch向けリンクで新たな未解決シンボルが生じないことを確認した。**この新しい試験はまだYuzu・実機で未実行**で、native初期化による全ての副作用やシーン破棄時の完全な安全性は不明。カメラは開始・更新・表示せず、衝突やtargetサービスも共有されるため、TASへの非干渉が証明されたわけではない。
+`include/camera/ObserverPrivateClone.h` と TAS Tools の `Test private input camera creation` は、専用Director・入力ホルダー・scene info・入力オブジェクトと未登録・未開始カメラをシーンヒープ内に作る試験。TAS停止、Freecam無効、1.0.0のbuild ID・native命令、事前検査、ヒープ空き領域を確認し、実行はシーン更新スレッド・1ステージ1回に限る。専用の2入力枠がテスト値を返すことと、生成後も元カメラの姿勢、チケット、入力枠が変わらないことを確認する。成功した参照は次のステージ初期化まで保持する。`tests/test_observer_private_clone.py` と `tests/test_observer_clone_dispatch.py` で割当失敗・共有・検査失敗などを模擬し、Switch向けリンクで新たな未解決シンボルが生じないことを確認した。native初期化による全ての副作用やシーン破棄時の完全な安全性は不明。カメラは開始・更新・表示せず、衝突やtargetサービスも共有されるため、TASへの非干渉が証明されたわけではない。
+
+2026-11-02、ユーザーのYuzuでこの試験を実行した。すべての進捗ログが出て、`creation=0; input=0; clone=0; subsequent preflight=0; primary unchanged=1; prepared=1; camera not started` を確認。ユーザーからも試験後にゲーム画面とマリオが動いているとの報告を得た。実機、カメラの開始・更新、ステージ切替時やTAS実行時の影響は未検証。
 
 ゲーム画面だけが停止し、Yuzu本体は操作できる場合も想定して、割当・各コンストラクタ・入力設定・入力検査・カメラ生成の**直前**に進捗をデバッグ出力する。ソケットを経由しない。ただしフリーズ時のログ出力・書き出しは保証できない。停止時は再起動前のログと、その時点でゲーム画面が動いているかを確認する。
 

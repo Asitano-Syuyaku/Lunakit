@@ -30,6 +30,7 @@
 #include "camera/ObserverCloneRequest.h"
 #include "camera/ObserverDrawSite.h"
 #include "camera/ObserverPrivateClone.h"
+#include "camera/ObserverPreparedClone.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -45,11 +46,8 @@ WindowTASTools::WindowTASTools(DevGuiManager* parent, const char* winName, bool 
 namespace {
 ObserverCloneRequest sObserverCloneRequest;
 ObserverCloneRequest sObserverPrivateCloneRequest;
-// Only accessed on the scene update thread; memory belongs to the scene heap.
-const al::Scene* sObserverCloneScene = nullptr;
-al::CameraTicket* sObserverCloneTicket = nullptr;
-const al::Scene* sObserverPrivateCloneScene = nullptr;
-al::CameraTicket* sObserverPrivateCloneTicket = nullptr;
+ObserverPreparedClone sObserverClone;
+ObserverPreparedClone sObserverPrivateClone;
 }
 
 bool ObserverCameraResearch::requestCloneTest(const al::Scene* scene) {
@@ -60,27 +58,26 @@ bool ObserverCameraResearch::requestPrivateCloneTest(const al::Scene* scene) {
     return sObserverPrivateCloneRequest.request(scene);
 }
 
-void ObserverCameraResearch::resetForScene() {
-    sObserverCloneRequest.resetForScene();
-    sObserverPrivateCloneRequest.resetForScene();
-    sObserverCloneScene = nullptr;
-    sObserverCloneTicket = nullptr;
-    sObserverPrivateCloneScene = nullptr;
-    sObserverPrivateCloneTicket = nullptr;
+void ObserverCameraResearch::resetForScene(al::Scene* scene) {
+    sObserverCloneRequest.resetForScene(scene);
+    sObserverPrivateCloneRequest.resetForScene(scene);
+    sObserverClone.invalidate();
+    sObserverPrivateClone.invalidate();
 }
 
 al::CameraTicket* ObserverCameraResearch::getPreparedPrivateClone(al::Scene* scene) {
-    return scene && scene == sObserverPrivateCloneScene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
-               ? sObserverPrivateCloneTicket : nullptr;
+    return scene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
+               ? sObserverPrivateClone.get(scene, sObserverPrivateCloneRequest) : nullptr;
 }
 
 al::CameraTicket* ObserverCameraResearch::getPreparedClone(al::Scene* scene) {
-    return scene && scene == sObserverCloneScene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
-               ? sObserverCloneTicket : nullptr;
+    return scene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
+               ? sObserverClone.get(scene, sObserverCloneRequest) : nullptr;
 }
 
 void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
-    if (!sObserverCloneRequest.consume(scene))
+    std::uint64_t generation = 0;
+    if (!sObserverCloneRequest.consume(scene, &generation))
         return;
 
     auto* tas = STAS::instance();
@@ -135,7 +132,10 @@ void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
     const auto originalMatrix = director->mPoseUpdaters[0]->mLookAtCamera.getMatrix();
     const auto originalCount = director->mTicketHolder->mNumTickets;
     const auto* originalDefault = director->mTicketHolder->mDefaultTicket;
-    sObserverCloneRequest.markAttempted();
+    if (!sObserverCloneRequest.markAttempted(scene, generation)) {
+        Logger::log("Observer clone test: rejected (stage changed)\n");
+        return;
+    }
     sead::ScopedCurrentHeapSetter heapSetter(heap);
     auto create = reinterpret_cast<ObserverNativeCameraCreate>(module->text().start() + createOffset);
     const auto result = createObserverCameraClone(director, true, create);
@@ -149,11 +149,8 @@ void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
                                   director->mTicketHolder->mNumTickets == originalCount &&
                                   director->mTicketHolder->mDefaultTicket == originalDefault;
     const bool prepared = result.status == ObserverCameraCloneStatus::Created && result.ticket &&
-                          after == ObserverCameraPreflight::Ready && primaryUnchanged;
-    if (prepared) {
-        sObserverCloneScene = scene;
-        sObserverCloneTicket = result.ticket;
-    }
+                          after == ObserverCameraPreflight::Ready && primaryUnchanged &&
+                          sObserverClone.publish(scene, result.ticket, generation, sObserverCloneRequest);
     Logger::log("Observer clone test: creation=%d; subsequent preflight=%d; primary pose/registry unchanged=%d; prepared=%d; camera not started\n",
                 static_cast<int>(result.status), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
@@ -180,7 +177,8 @@ static void logPrivateCloneProgress(ObserverPrivateCloneStage stage) {
 }
 
 void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
-    if (!sObserverPrivateCloneRequest.consume(scene))
+    std::uint64_t generation = 0;
+    if (!sObserverPrivateCloneRequest.consume(scene, &generation))
         return;
 
     auto* tas = STAS::instance();
@@ -231,7 +229,10 @@ void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
     const auto originalCount = director->mTicketHolder->mNumTickets;
     const auto* originalDefaultTicket = director->mTicketHolder->mDefaultTicket;
 
-    sObserverPrivateCloneRequest.markAttempted();
+    if (!sObserverPrivateCloneRequest.markAttempted(scene, generation)) {
+        Logger::log("Observer private clone test: rejected (stage changed)\n");
+        return;
+    }
     sead::ScopedCurrentHeapSetter heapSetter(heap);
     const auto result = createObserverPrivateClone(director, native, allocateObserverSceneMemory, heap, logPrivateCloneProgress);
     const auto after = checkObserverCameraPreflight(director, true);
@@ -247,11 +248,8 @@ void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
         std::memcmp(&camera.getMatrix(), &originalMatrix, sizeof(originalMatrix)) == 0 &&
         director->mTicketHolder->mNumTickets == originalCount &&
         director->mTicketHolder->mDefaultTicket == originalDefaultTicket;
-    const bool prepared = result.status == ObserverPrivateCloneStatus::Created && result.ticket && primaryUnchanged;
-    if (prepared) {
-        sObserverPrivateCloneScene = scene;
-        sObserverPrivateCloneTicket = result.ticket;
-    }
+    const bool prepared = result.status == ObserverPrivateCloneStatus::Created && result.ticket && primaryUnchanged &&
+        sObserverPrivateClone.publish(scene, result.ticket, generation, sObserverPrivateCloneRequest);
     Logger::log("Observer private clone test: creation=%d; input=%d; clone=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; camera not started\n",
                 static_cast<int>(result.status), static_cast<int>(result.inputStatus), static_cast<int>(result.cloneStatus),
                 static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
