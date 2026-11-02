@@ -36,20 +36,28 @@
 
 ただし当該stateが実行中のsceneと一致するかは実測条件で検査すべきであり、pointer値が一致してもScene/CollisionPartsの生存・所有は証明できない。HookはNerve ABIに沿い`orig(nerve,keeper)`へ両引数をそのまま通し、`x0`を誤ってstateと見なさない。[I]
 
-## 2. 既存更新フレームでの順序：Hakoniwa NerveがScene movementより先 [B]
+## 2. 新しく確認した区別：+0x408と削除state+0xF0は**別のオブジェクト** [B]
 
-`HakoniwaSequence::update(0x50F030)`:
+前節のNerve owner追跡に加えて、`HakoniwaSequence`の実コンストラクタを照合した。
+
+| Sequenceの格納先 | 確保・生成（NSO命令） | 意味 |
+| --- | --- | --- |
+| `+0x408` | `0x50E984` 24B確保 → `0x50E994 BL 0x1EE714` → `0x50E998 STR` | `HakoniwaSequence::update`で先に更新される**別のNerveExecutor** |
+| **`+0xF0`** | `0x50EB98` 64B確保 → `0x50EBAC BL 0x5117EC` → `0x50EBB4 STR` | **今回の`HakoniwaStateDeleteScene`の実体**。自身のNerveKeeperを持つ |
 
 ~~~asm
-50f040: ldr x0,[x19,#0x408] ; Hakoniwa側のNerveExecutor*
-50f044: bl 0x9595d4        ; このNerve更新
+50f040: ldr x0,[x19,#0x408]   ; 24B側
+50f044: bl 0x9595d4         ; +0x408のNerve更新
 50f048: mov x0,x19
-50f04c: bl 0x9f2060        ; base al::Sequence::update
+50f04c: bl 0x9f2060         ; base Sequence::update
+...
+9f2098: blr x8              ; 条件付きScene::movement
+9f20ac: bl 0x9595d4        ; base Sequence側の別Nerve更新
 ~~~
 
-base `Sequence::update(0x9F2060)`では`0x9F2098`にScene::movement virtual call、`0x9F20AC`にbase Sequence側の別Nerve更新がある。[B] **両Nerve更新を混同しない**。今回のHakoniwa削除状態の実Nerve entryは前者の更新で到達し得る。[B/I]
+**重要な訂正**：`+0x408`のNerveがScene movementより前に更新されるのは実命令で確定。しかし`+0x408`は`+0xF0`の削除stateとは別物であり、**削除stateのPrepare/Delete NerveがScene movementより前に動くことは、この順序だけでは証明できない**。削除stateの呼出し元を別途追跡し、実G1bのepoch/thread/tick traceで相対順序を確認する必要がある。[B/I]
 
-`0x511ABC`は`0x511AC4`で`state->Sequence+0x78`をnull化してからNerveを切り替える。`0x511AEC`では`0x511B00`のfirst-step条件で`0x511B0C BL AsyncFunctorThread::start`、`0x511B14 BL isFinished`。**二つのNerve entryの入口はいずれも、通常この関数で行う削除worker startより前に記録できる**。Prepare側の`changeNerve`が同一のNerve::execute呼出しの最後にpendingへ反映される場合、次のExecute呼出しでDelete側が走る（NerveKeeper `0x9596A4–0x9596D8`参照）。一方、実フレーム数や全遷移網羅は断定しない。[B/I]
+削除state内部の確定事項は維持する。`0x511ABC`のPrepare Nerveは`0x511AC4`でbase Sceneポインタをnull化し、次状態へ切り替える。`0x511AEC`のDelete Nerveは`0x511B0C`でworker start、`0x511B14`で完了判定を行う。両entryの先頭Hookは**当該entry内部の副作用より前**に入れるが、全thread・全Scene更新との前後はまだ未証明。NerveKeeperの`0x9596A4–0x9596D8`はpending Nerve反映の命令を含むが、具体的な実フレーム間隔の証明にはならない。[B/I]
 
 ## 3. 新しい注意点：base +0x78をnull化しても、保留+0x80から再公開され得る [B/I]
 

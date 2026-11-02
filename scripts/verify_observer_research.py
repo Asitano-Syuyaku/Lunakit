@@ -150,7 +150,13 @@ CHECKS = {
         0x511AC4: 0xF9003D1F,  # prepare Nerve clears Sequence+0x78
         0x511AF8: 0xF9400033,  # delete Nerve state from keeper
         0x511B0C: 0x94146850,  # delete Nerve starts worker
-        0x50F040: 0xF9420660,  # Hakoniwa own NerveExecutor
+        0x50E984: 0x321D07E0,  # 24B NerveExecutor allocation
+        0x50E994: 0x97F37F60,  # +0x408 object constructor (not delete state)
+        0x50E998: 0xF9020675,  # Sequence+0x408 stored
+        0x50EB98: 0x321A03E0,  # 64B delete state allocation
+        0x50EBAC: 0x94000B10,  # HakoniwaStateDeleteScene constructor
+        0x50EBB4: 0xF9007A77,  # Sequence+0xF0 stored
+        0x50F040: 0xF9420660,  # separate +0x408 NerveExecutor
         0x50F044: 0x94112964,  # first Hakoniwa Nerve update
         0x50F048: 0xAA1303E0,  # same sequence
         0x50F04C: 0x94138C05,  # then base Sequence::update
