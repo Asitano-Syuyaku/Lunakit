@@ -149,7 +149,7 @@ t=Path('/tmp/observer-nso-audit/text.bin').read_bytes()
 assert sha256(t).hexdigest()=='ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d'
 for a,w in {
   0x5119C4:0xF9400C08,0x5119C8:0xF9003D1F,
-  0x511A7C:0x94146574,0x511A84:0x94146580,
+  0x511A7C:0x94146874,0x511A84:0x94146880,
   0x5118D4:0xF9401260,0x5118E4:0xD63F0100,
   0x5118F8:0x1410965C,0xA2BBD4:0x39006268,
   0xA2BC74:0x3900627F,0xA2BC84:0x39406000,
@@ -160,4 +160,4 @@ for a,w in {
 print('PASS worker completion flag and pre-delete state schedule')
 ~~~
 
-**限定結論**：更新内完結borrowが一番安価。worker isFinished・Scene pointer null・trace writer0は**observer readerが停止した証明ではない**。削除worker起動前とE3入口でreader0を保証できる同期設計をG1bで確認してから地形を参照する。
+上の14命令ワードは本NSOの展開.textから再照合済み。\n\n**限定結論**：更新内完結borrowが一番安価。worker isFinished・Scene pointer null・trace writer0は**observer readerが停止した証明ではない**。削除worker起動前とE3入口でreader0を保証できる同期設計をG1bで確認してから地形を参照する。
