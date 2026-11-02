@@ -361,3 +361,42 @@ PY
 ```
 
 **適用範囲**：この条件付き到達と直接call graphはSMO 1.0.0の確認済みNSOの静的事実。Yuzu/実機の具体的スケジュール、unknown dither/filter virtual target、個別地形の実free時刻、GPU→CPU feedback、全TASフレーム非干渉は実行時の証拠が必要であり、完了済みと記載しない。
+
+## 10. 追補：KCollisionServerはKCLを所有コピーしない — source資源寿命の別ゲート（2026-11-03）
+
+`main-100`実ARM64 `0x847608–0x847710`、`0x851DE4–0x851F4C`を逆アセンブル。NSO/text SHAは§9と同じ値に一致。動的symtabで `CollisionParts::CollisionParts`、`KCollisionServer::KCollisionServer`、`initKCollisionServer`、`setData` を識別。[B]実命令、[D][OdysseyDecomp KCollisionServer.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Collision/KCollisionServer.h)、[I]設計上の含意。実Native queryは未実行。
+
+### 10.1 partsが生成するserverの所有するもの・借用するもの [B/D]
+
+- `CollisionParts::CollisionParts(0x847608)` は `0x84763C mov w0,#0x50` → `0x847694 BL operator new` で **0x50BのKCollisionServerオブジェクト**を確保する。`0x84769C BL 0x851DE4` でserverを初期化し、`0x8476AC str x23,[parts,#0x130]` でpointerをpartsへ格納。`0x8476B0 BL 0x851E14` に元のKCL data pointerとattribute pointerを渡す。operator newの個別free・heap owner・Scene破棄順は、このconstructorだけでは分からない。
+- `KCollisionServer::initKCollisionServer(0x851E14)` は `0x851E2C BL 0x851E5C` で `setData` を実行し、attribute pointerがnonnullなら `0x851E34–0x851E48` で16Bの `ByamlIter` 用領域を確保して `server+0x18` に持たせる。**attribute byte列そのものが独立コピーされたことは、このallocationでは示されない**。
+- `KCollisionServer::setData(0x851E5C)` は `0x851E6C str x1,[x19,#0x10]` で渡された**KCLデータ先頭へのraw pointer**を保存する。`0x851E70–0x851E78` はそのデータの相対offset `[x1+8]` を `x1` に足して `server+0x20` へ保存、`0x851E7C–0x851E84` は `[x1+4]` の相対offsetを足して `server+0x28` へ保存する。`0x851ED4` はKCLのcount/offset情報を読み、`0x851EE0` でserver内部のpointer arrayへ容量を与え、`0x851EF8–0x851F3C` のループは元KCL内の相対offsetから**元KCLを指す各header pointer**を生成する。
+
+つまり **`CollisionParts*` → `KCollisionServer*` → 元KCL buffer/header/prism** の所有/借用連鎖がある。`KCollisionServer*` を別メモリへ `memcpy` したとしても、`+0x10` / `+0x20` / `+0x28` と内部PtrArray要素は元KCLのアドレスを参照する。独立したgeometry snapshotにはならない。[B/I]
+
+### 10.2 以前のholder/ring問題と結びつけた最終的な生存契約 [B/C/I]
+
+共有ringの`KCHitInfo`はKCL header/prism raw pointerを格納する（§8）。`Triangle::fillData` はこれらと `CollisionParts*` をHitInfoへ保存し、その後normal・位置を求める。標準CameraTriangleFilterはさらにActor/model/ditherを参照する（§9）。そのためNative問い合わせの間、単に `CollisionParts` メモリがまだfreeされていないだけでは不十分で、**serverが指すKCL buffer、attributes、Actor状態、matrix、Octree集合、filter引数が一貫した同一更新世代でlive**である必要がある。
+
+所有者寿命を満たす選択肢は、(A) 完全なReader admission/drainおよび元Actor/Octree更新との排他を確立した**短時間の元地形借用**、(B) byte列・header/prism offset・相対/絶対pointer・属性・matrix・動的更新条件を独立再構築したprivate KCL snapshot、のいずれか。後者は単純な`KCollisionServer`コピーでは成立せず、snapshot作成時のsource側同期も必要。元gameの生ポインタをUI/描画workerへ持ち出す設計は引き続き不採用。
+
+**静的解析で確定したこと**は「server自身はKCLの所有コピーではない」。**未証明**は、実行中のActor/StageでそのKCL byte列が最終的にいつどのheapから解放されるか、および別thread deleteとの時間的な排他。現行の観賞用cameraに安全にqueryを接続したという意味ではない。
+
+### 10.3 再確認した代表命令 [B]
+
+```text
+84763C 52800A00   allocate 0x50B KCollisionServer
+847694 97FB9551   BL operator new
+84769C 940029D2   BL KCollisionServer ctor
+8476AC F9009A77   parts+0x130 = KCollisionServer*
+8476B0 940029D9   BL initKCollisionServer
+851E2C 9400000C   BL setData
+851E48 F9000E75   server+0x18 = ByamlIter*
+851E6C F9000A61   server+0x10 = original KCL pointer
+851E78 F9001268   server+0x20 = KCL-relative address
+851E84 F9001668   server+0x28 = KCL-relative address
+851EE0 97FB70D3   inner header pointer buffer setup
+851F1C F82A6968   save pointer to data-derived header
+```
+
+※`0x50B`は**0x50 bytes**を表す日本語表記（0x50バイト）であり、0x50Bという別の16進数サイズではない。出力ビット列はSMO 1.0.0の固定NSOについての証拠で、全ゲームバージョン・実時刻を網羅しない。

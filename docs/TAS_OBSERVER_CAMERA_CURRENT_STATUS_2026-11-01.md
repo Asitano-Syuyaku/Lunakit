@@ -6,6 +6,8 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
+2026-11-03: [KCollisionServerのsource KCL借用関係 (§10)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#10-追補kcollisionserverはkclを所有コピーしない--source資源寿命の別ゲート2026-11-03)を実NSOで確定。CollisionParts+0x130のserverは0x50B確保されるが、server+0x10に元KCL先頭を保存し、+0x20/+0x28および内部PtrArrayに元KCL内の参照を保持する。serverの浅いコピーは独立geometryではなく、KCL byte列の実寿命は別条件。コード変更なし。
+
 2026-11-03: [Arrow filterの直接calleeと満杯holderの条件付き不安全経路 (§9)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#9-追補純正trianglefilterの実call-graphとholder満杯時の条件付き危険経路2026-11-03)を実NSOから新たに確認。標準CameraTriangleFilterはTriangle→Actor model/ditherを参照し、仮想dispatchも含む。holder残容量0でもlower Arrow queryが必ず即終了する保証はなく、KCL hit次第で上位null result itemへ進み得る。実機クラッシュの観測ではない。observer側は容量不足を「衝突無し」とせずfail-closed。Markdown以外の変更なし。
 
 2026-11-03: [Arrow結果の追加監査§8](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#8-追補512件holderの完全な初期化ring内の生ポインタ段階的な安全契約2026-11-03)で、holderの512×0xA0=0x14000 Bプールと512×8=0x1000 Bのpointer tableが一連の確保に収まること、ring内のKCL header/prism参照、filter前後の結果生成順を実命令で照合。非blocking Quiesceだけでnative地形借用を安全にする案は採用しない。後段の実機検証は未実施。コードへの変更なし。
