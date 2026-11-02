@@ -128,6 +128,6 @@ llvm-objdump -d --start-address=0x5119f0 --stop-address=0x511b54 text.o
 llvm-objdump -d --start-address=0x9f2060 --stop-address=0x9f20b0 text.o
 ~~~
 
-`scripts/verify_observer_research.py`に**36命令ワードと9個の.data参照**を新規ガードとして追加。確認済みの分岐targetとregister/field関係を組み合わせて解釈する。静的ガードは実行時の全スケジュール保証ではない。
+`scripts/verify_observer_research.py`に**37命令ワードと9個の.data参照**を新規ガードとして追加。確認済みの分岐targetとregister/field関係を組み合わせて解釈する。静的ガードは実行時の全スケジュール保証ではない。
 
 **結論**：削除stateへの標準的なSeq Nerve登録・virtual update経路を実証でき、**通常base update経路ではmovement後にPrepare/Deleteが実行され得る**ことを限定付きで確定した。中間待機Nerve・pending Scene・他thread/別pathはなおG1bの反証対象。
