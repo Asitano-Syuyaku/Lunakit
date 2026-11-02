@@ -6,7 +6,9 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
-2026-11-03: [KCollisionServerのsource KCL借用関係 (§10)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#10-追補kcollisionserverはkclを所有コピーしない--source資源寿命の別ゲート2026-11-03)を実NSOで確定。CollisionParts+0x130のserverは0x50B確保されるが、server+0x10に元KCL先頭を保存し、+0x20/+0x28および内部PtrArrayに元KCL内の参照を保持する。serverの浅いコピーは独立geometryではなく、KCL byte列の実寿命は別条件。コード変更なし。
+2026-11-03: [KCL供給源の2系統 (§11)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#11-追補actor-collisionの2つのkcl供給源までbackward-slice2026-11-03)を実NSOで追跡。`initActorCollisionWithResource`のKCLは`Resource::tryGetKcl`戻りから、`WithFilePtr`は呼出元ポインタをそのまま`CollisionParts`へ渡し、下位serverが元アドレスを保持する。元KCL byte列の独立寿命を保障せず、Stage世代チェックだけでは不十分。Markdownのみ更新。
+
+2026-11-03: [KCollisionServerのsource KCL借用関係 (§10)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#10-追補kcollisionserverはkclを所有コピーしない--source資源寿命の別ゲート2026-11-03)を実NSOで確定。CollisionParts+0x130のserverは0x50バイト確保されるが、server+0x10に元KCL先頭を保存し、+0x20/+0x28および内部PtrArrayに元KCL内の参照を保持する。serverの浅いコピーは独立geometryではなく、KCL byte列の実寿命は別条件。コード変更なし。
 
 2026-11-03: [Arrow filterの直接calleeと満杯holderの条件付き不安全経路 (§9)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#9-追補純正trianglefilterの実call-graphとholder満杯時の条件付き危険経路2026-11-03)を実NSOから新たに確認。標準CameraTriangleFilterはTriangle→Actor model/ditherを参照し、仮想dispatchも含む。holder残容量0でもlower Arrow queryが必ず即終了する保証はなく、KCL hit次第で上位null result itemへ進み得る。実機クラッシュの観測ではない。observer側は容量不足を「衝突無し」とせずfail-closed。Markdown以外の変更なし。
 

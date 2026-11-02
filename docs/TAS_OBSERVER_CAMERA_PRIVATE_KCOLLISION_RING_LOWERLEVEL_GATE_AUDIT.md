@@ -368,7 +368,7 @@ PY
 
 ### 10.1 partsが生成するserverの所有するもの・借用するもの [B/D]
 
-- `CollisionParts::CollisionParts(0x847608)` は `0x84763C mov w0,#0x50` → `0x847694 BL operator new` で **0x50BのKCollisionServerオブジェクト**を確保する。`0x84769C BL 0x851DE4` でserverを初期化し、`0x8476AC str x23,[parts,#0x130]` でpointerをpartsへ格納。`0x8476B0 BL 0x851E14` に元のKCL data pointerとattribute pointerを渡す。operator newの個別free・heap owner・Scene破棄順は、このconstructorだけでは分からない。
+- `CollisionParts::CollisionParts(0x847608)` は `0x84763C mov w0,#0x50` → `0x847694 BL operator new` で **0x50バイトのKCollisionServerオブジェクト**を確保する。`0x84769C BL 0x851DE4` でserverを初期化し、`0x8476AC str x23,[parts,#0x130]` でpointerをpartsへ格納。`0x8476B0 BL 0x851E14` に元のKCL data pointerとattribute pointerを渡す。operator newの個別free・heap owner・Scene破棄順は、このconstructorだけでは分からない。
 - `KCollisionServer::initKCollisionServer(0x851E14)` は `0x851E2C BL 0x851E5C` で `setData` を実行し、attribute pointerがnonnullなら `0x851E34–0x851E48` で16Bの `ByamlIter` 用領域を確保して `server+0x18` に持たせる。**attribute byte列そのものが独立コピーされたことは、このallocationでは示されない**。
 - `KCollisionServer::setData(0x851E5C)` は `0x851E6C str x1,[x19,#0x10]` で渡された**KCLデータ先頭へのraw pointer**を保存する。`0x851E70–0x851E78` はそのデータの相対offset `[x1+8]` を `x1` に足して `server+0x20` へ保存、`0x851E7C–0x851E84` は `[x1+4]` の相対offsetを足して `server+0x28` へ保存する。`0x851ED4` はKCLのcount/offset情報を読み、`0x851EE0` でserver内部のpointer arrayへ容量を与え、`0x851EF8–0x851F3C` のループは元KCL内の相対offsetから**元KCLを指す各header pointer**を生成する。
 
@@ -385,7 +385,7 @@ PY
 ### 10.3 再確認した代表命令 [B]
 
 ```text
-84763C 52800A00   allocate 0x50B KCollisionServer
+84763C 52800A00   allocate 0x50-byte KCollisionServer
 847694 97FB9551   BL operator new
 84769C 940029D2   BL KCollisionServer ctor
 8476AC F9009A77   parts+0x130 = KCollisionServer*
@@ -399,4 +399,21 @@ PY
 851F1C F82A6968   save pointer to data-derived header
 ```
 
-※`0x50B`は**0x50 bytes**を表す日本語表記（0x50バイト）であり、0x50Bという別の16進数サイズではない。出力ビット列はSMO 1.0.0の固定NSOについての証拠で、全ゲームバージョン・実時刻を網羅しない。
+出力ビット列はSMO 1.0.0の固定NSOについての証拠で、全ゲームバージョン・実時刻を網羅しない。
+
+## 11. 追補：Actor collisionの2つのKCL供給源までbackward slice（2026-11-03）
+
+NSO `main-100`（SHAは前節と同じ）で`CollisionParts::CollisionParts(0x847608)`の2直接callsite `0x8DB59C / 0x8DB6C8` の引数を逆方向へ追い、実シンボルと一致させた。[B]実命令・dynamic symbols、[I]寿命契約。
+
+| 生成入口 | KCLデータ引数x1 | 属性引数x2 |
+| --- | --- | --- |
+| `al::initActorCollisionWithResource(0x8DB2B4)` | `0x8DB4E0 x0=Resource*, x1=resource path` → `0x8DB4E8 BL 0x9CAD78 al::Resource::tryGetKcl` → `0x8DB4EC mov x24,x0` → `0x8DB590 mov x1,x24` | `0x8DB4F4–0x8DB4FC` で `Resource::tryGetByml(0x9CA8A8)` → `x25` → `0x8DB594 mov x2,x25` |
+| `al::initActorCollisionWithFilePtr(0x8DB674)` | 呼出時の`x1`を`0x8DB6B4`で`x25`へ保存し、そのまま`0x8DB6BC mov x1,x25` | 呼出時の`x2`を`0x8DB6B0`で`x24`へ保存し、`0x8DB6C0 mov x2,x24` |
+
+両方が `0x847608` へBLし、そこで新しい`KCollisionServer`を生成するが、実`setData(0x851E5C)`が`server+0x10`に**受け取ったKCL pointerを直接保存**することは§10で確定している。よってActor collisionのKCLは、**(a) Resource APIが返したbyte列か(b) file-pointer callerが渡したbyte列に由来**する。Actor+0x80の`CollisionParts`と、そのserverを保持できても、供給側のResourceまたは任意callerが元byte列をいつ破棄・再利用するか分からない限り、参照安全性を閉じられない。
+
+`Resource::tryGetKcl`の戻りは`Resource`に永続所属する所有バッファと確認したわけではない。API内部はファイル探索・virtual dispatchを含むため、**「Resource*がliveなら戻りKCLも同時にlive」とは断定できない**。一方、`WithFilePtr` はsource memoryを呼出元が指定するので、Scene heapの世代だけで全KCLの寿命を代替できないことが明瞭。
+
+**設計への確定制約**：native borrow方式なら `CollisionParts* / KCollisionServer* / source KCL bytes / source attrs` の4層の参照期間をそれぞれ追い、scene actor updateとの排他も必要。独立snapshot方式では供給元から自前KCL byte列へdeep copyし、全内部offset/pointerを再構築してから利用する。ただし採取中の同期と動的地形の更新を解決することが別の必須条件。いずれの方式も現行の未実装observer cameraが既に安全だという意味ではない。
+
+再現箇所（実textをread-onlyで逆アセンブル）：`0x8DB4E0–0x8DB500`、`0x8DB584–0x8DB5A0`、`0x8DB6B0–0x8DB6D0`、`0x84763C–0x8476B4`、`0x851E68–0x851E84`。KCL供給源の2系統は今回の直接callsiteの範囲で確定したのであって、外部モジュールの全参照者や全リソース解放経路の閉集合証明ではない。
