@@ -84,3 +84,7 @@ llvm-objdump -d --start-address=0x9d0f5c --stop-address=0x9d0f70 text.o
 ```
 
 今回の独立チェッカー（元NSOをLZ4展開しMOD0動的シンボルを読む）は**14個の実シンボル、35命令、21 B/BLターゲット**の一致を確認しPASS。静的同定は有効だが、Yuzu/実機の動的生存期間やTAS非干渉を実証したものではない。
+
+### 2026-11-02: E3 Destroy共通入口の全9直接callを追加分類
+
+[0x50D13C first-step前段監査](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md)により、旧E3 hook 0x50D330より前の全9直接BLはfirst-step/GameData/isNerveとAudio/SE/BGM/restartであると確認。rs::procForRestartも8件のAudio/BgmSituation/AudioDucking系直接callを持つ。この範囲に**native CollisionParts/Stageの直接delete呼出しは見つからない**。これを他スレッドやSequence本体destructor経由まで含めた全terrain lifetime保証には拡張しない。

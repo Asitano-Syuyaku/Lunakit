@@ -86,6 +86,10 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 削除state+0x34の0/75は`al::stopAllSe(Scene const*,unsigned int)`の引数へ渡され、`SePlayerGroupKeeper/SePlayer/SeRequest`の停止操作に伝播する。したがって75は観賞用カメラの安全待機フレームではない。実NSO再検証は14シンボル・35命令・21分岐一致。C++変更/Yuzu実行なし。
 
+### 2026-11-02 / E3 DeleteStateより前の処理を実シンボルで完全列挙
+
+[新規0x50D13C前段監査](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md)で旧E3 hook 0x50D330より前（0x50D13C〜0x50D1E8）の直接BLを全列挙。9本の実ターゲットはfirst-step、WorldWarp、stopAllSe、AudioDirector finalize開始、isNerve(3本)、stopAllBgm、rs::procForRestart。restart処理内の8直接B/BLもAudio/BGM/Ducking系。**この直接call範囲からSceneやCollisionPartsの直接破棄へは進まない**。音声終了フラグは地形生存の同期ではないのでG1b独立検証は継続。Stageを直接破棄するSequence destructor 0x50AF7C/0x50E428の迂回経路は残る。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

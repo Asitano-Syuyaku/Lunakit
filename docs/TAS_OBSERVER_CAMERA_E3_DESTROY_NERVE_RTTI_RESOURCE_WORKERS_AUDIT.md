@@ -69,3 +69,7 @@
 ### 2026-11-02: Destroy Nerveとは独立のSequenceデストラクタに注意
 
 [本体デストラクタによる直接Stage破棄の新監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)で、E3Sequence::~ `0x50AF7C`がE3+0xB0 Sceneを`0x50AFF8`から仮想削除するパスを確認。これは共通Destroy Nerve `0x50D13C`、削除worker `0x50D3B4`を通過しない。HakoniwaSequence::~にも`0x50E428→0x50E4AC`の同形がある。さらにE3には6番目のDestroy名`DestroyToRebootEnd`があるが、これは`0x50DEA4→0x50D3F0`の別ルーチンに進む。**5つの共通Destroy Nerveが全E3 Nerve/全破棄経路を網羅するという解釈を禁止**。G1bにはSequence destructorの別観測が必要。
+
+### 2026-11-02: 削除handlerに入る前の直接呼出し集合を確定
+
+[前段のB/BL全列挙監査](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md)で、0x50D13C→0x50D330の間はfirst-step/WorldWarp/isNerve/Audio stop・finalize開始・Bgm stop/restartの9直接BL。rs::procForRestart自体も8直接B/BLがAudio/BGM/Ducking系と一致。**早期0x50D13Cを選ぶ理由は監査しやすい前段ゲートであり、この既知直接経路で地形破棄が先行するという新事実ではない**。Sequence本体destructorは別ルートでStageをdeleteし得る。

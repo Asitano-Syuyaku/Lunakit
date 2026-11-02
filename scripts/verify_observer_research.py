@@ -1023,6 +1023,73 @@ def verify(path):
             raise ValueError(f"Audio native call target mismatch at {pc:#x}")
     print("PASS: 14 Audio/SE symbols and 21 native audio finalization/stopAllSe branch targets")
 
+    # Complete direct B/BL callgraph for the E3 Destroy prelude, plus
+    # rs::procForRestart(AudioDirector*, AudioDirector*, bool).
+    e3_destroy_prelude_calls = {
+        0x50D150: 0x959CC8,
+        0x50D15C: 0x52B3E8,
+        0x50D174: 0x9D0F5C,
+        0x50D18C: 0x80C130,
+        0x50D1A4: 0x959C58,
+        0x50D1B4: 0x959C58,
+        0x50D1C4: 0x959C58,
+        0x50D1D4: 0x8257A0,
+        0x50D1E4: 0x7258,
+    }
+    audio_restart_calls = {
+        0x7284: 0x809DA0,
+        0x728C: 0x809EE8,
+        0x72A0: 0x82CFC0,
+        0x72AC: 0x82F954,
+        0x72BC: 0x812020,
+        0x72C4: 0x8120E8,
+        0x72D8: 0x812020,
+        0x72EC: 0x8120E8,
+    }
+    for start, end, expected in ((0x50D13C, 0x50D1EC, e3_destroy_prelude_calls),
+                                 (0x7258, 0x72F0, audio_restart_calls)):
+        actual = {}
+        for pc in range(start, end, 4):
+            word = struct.unpack_from("<I", text, pc)[0]
+            if word & 0xFC000000 not in (0x14000000, 0x94000000):
+                continue
+            disp = word & 0x3FFFFFF
+            if disp & 0x2000000:
+                disp -= 0x4000000
+            actual[pc] = pc + 4*disp
+        if actual != expected:
+            raise ValueError(f"E3 pre-handler audio/restart direct-callgraph mismatch at {start:#x}: {actual}")
+    expected_prelude_symbols = {
+        0x959CC8: "_ZN2al11isFirstStepEPKNS_9IUseNerveE",
+        0x52B3E8: "_ZN16GameDataFunction19isPlayDemoWorldWarpE22GameDataHolderAccessor",
+        0x959C58: "_ZN2al7isNerveEPKNS_9IUseNerveEPKNS_5NerveE",
+        0x8257A0: "_ZN2al10stopAllBgmEPKNS_15IUseAudioKeeperEi",
+        0x7258: "_ZN2rs14procForRestartEPKN2al13AudioDirectorES3_b",
+        0x809DA0: "_ZN21alAudioSystemFunction12stopAllSoundEPKN2al13AudioDirectorEib",
+        0x809EE8: "_ZN21alAudioSystemFunction28clearBgmDataForStepOverSceneEPKN2al13AudioDirectorE",
+        0x82CFC0: "_ZN2al20BgmSituationDirector5clearEv",
+        0x82F954: "_ZN2al21Bgm3DParamsController7start3DEv",
+        0x812020: "_ZN2al20AudioDuckingDirector8finalizeEv",
+        0x8120E8: "_ZN2al20AudioDuckingDirector12startDuckingEv",
+    }
+    for addr, name in expected_prelude_symbols.items():
+        if name in found.get(addr, set()):
+            continue
+        # The earlier symbol pass kept only Audio symbols; check the same
+        # already decoded MOD0 dynamic symbol table for the extra target.
+        matches = set()
+        for i in range(count):
+            name_offset, info, other, section, address, size = struct.unpack_from(
+                "<IBBHQQ", symbol_table, i*24)
+            if address != addr or not name_offset:
+                continue
+            end = names_table.find(b"\x00", name_offset)
+            matches.add(names_table[name_offset:end].decode("utf-8"))
+        if name not in matches:
+            raise ValueError(f"E3 pre-handler native symbol mismatch at {addr:#x}: {name}")
+    print("PASS: E3 pre-DeleteState 9 B/BL and restart 8 B/BL with 11 target symbols")
+
+
 
 
 

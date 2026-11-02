@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md) | **E3 0x50D330より前の全9 BLを分類** | isFirstStep/WorldWarp/stopAllSe/AudioDirector/isNerve/stopAllBgm/procForRestart。restart側8 B/BLも音声・BGM系と実シンボル照合、地形破棄への直接callなし |
 | [TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md) | **Scene+0xC0の正体：AudioDirector** | 0x80C130/178/1BCは音声並列終了、+0x68のAudioEffectController+0x40は音声完了。0/75はstopAllSe引数で地形借用の安全猶予ではない |
 | [TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md) | **Actor生死が個別CollisionPartsのvalidityを変更** | 0x170B生成、Actor+0x80格納、makeActorAlive/Dead→system validate/invalidate→Octree接続変更、Stage寿命とは別のG2b coherence gate |
 | [TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md](TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md) | **G1bとG2bの検証合否・静的カバレッジ** | Hakoniwa/E3 Nerve＋Sequence本体destructorの4先行ゲート、Stage通常/deleting destructor差、ABA/CASフィルタ/ringの誤判定条件、Native借用解禁条件 |
@@ -96,6 +97,8 @@
 - **2026-11-02 / 追加P0・個別CollisionPartsの有効性とG1b誤判定**：[Actor生死・parts生存監査](TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md)で、partsはActor側0x170B生成・Actor+0x80保存され、makeActorDeadでsystem invalidateされOctree所属にも影響。Scene自体がまだliveでもborrowしたcandidate集合が失効し得る。[G1b合否マトリクス](TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md)に、4種の早期破棄ゲートと現traceのABA・Quiesce CAS結果曖昧さ・停止後Movement/Reject抑制・ring session上書きを整理。Native地形borrowは未解禁。
 
 - **2026-11-02 / Scene+0xC0をAudioDirectorと特定**：[Audio finalize・stopAllSe実シンボル監査](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md)で、al::Scene::~→AudioDirector::finalize、Hakoniwa中間/E3 handler/両Sequence destructorのreadyはAudioEffectController非同期終了であることを実命令から確定。削除state+0x34の0/75はstopAllSe(Scene,unsigned int)引数で安全待機時間でない。14シンボル・35命令・21分岐を実NSOで再検証PASS。**Audio終了とborrowed terrainの生存・有効性は独立**。
+
+- **2026-11-02 / E3 0x50D13C前段の全直接callを確認**：[E3第一段音声/WorldWarp監査](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md)で旧hook 0x50D330より前の9直接BLを列挙。GameData/first-step/Nerve判定のほかはstopAllSe・Audio finalize・stopAllBgm・procForRestartに接続。後者の8直接B/BLもAudio/BGM/Ducking系と実NSOシンボル一致。**前段でCollisionPartsやStage Sceneを直接deleteする実命令はない**。間接call・別経路は別立証。E3 Sequence destructor直deleteは引き続き独立ゲート。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
