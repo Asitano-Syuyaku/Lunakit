@@ -37,6 +37,7 @@
 #include "camera/ObserverPrivateColliderCheck.h"
 #include "camera/ObserverPrivateCollision.h"
 #include "camera/ObserverSceneTraceSite.h"
+#include "camera/ObserverSceneTraceFilter.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -58,6 +59,7 @@ ObserverPreparedClone sObserverPrivateClone;
 ObserverPreparedClone sObserverPrivateCollisionClone;
 ObserverCameraResearch::SceneTrace sObserverSceneTrace;
 ObserverDiagnosticLease sObserverDiagnosticLease;
+ObserverSceneTraceFilter sObserverSceneTraceFilter;
 std::atomic<std::uintptr_t> sObserverDiagnosticTarget{0};
 std::atomic<bool> sObserverSceneTraceHooksReady{false};
 
@@ -135,13 +137,20 @@ al::CameraTicket* ObserverCameraResearch::getPreparedClone(al::Scene* scene) {
 
 bool ObserverCameraResearch::traceSceneEnabled() { return sObserverSceneTrace.armed(); }
 
+static void recordObserverTrace(ObserverCameraResearch::SceneTrace::Event event, const void* scene,
+                                bool stopAfter = false, bool quiesceFailed = false) {
+    if (!sObserverSceneTrace.armed() ||
+        sObserverDiagnosticTarget.load(std::memory_order_acquire) != reinterpret_cast<std::uintptr_t>(scene))
+        return;
+    const auto state = sObserverDiagnosticLease.snapshot();
+    if (!sObserverSceneTraceFilter.accept(event, state.phase, quiesceFailed)) return;
+    const auto diagnostic = (std::uint64_t{state.epoch} << 32) |
+        (std::uint64_t{static_cast<std::uint32_t>(state.phase)} << 30) | state.readers;
+    sObserverSceneTrace.record(event, scene, currentThreadToken(), hk::svc::getSystemTick(), stopAfter, diagnostic);
+}
+
 void ObserverCameraResearch::traceScene(SceneTrace::Event event, const void* scene, bool stopAfter) {
-    if (sObserverSceneTrace.armed()) {
-        const auto state = sObserverDiagnosticLease.snapshot();
-        const auto diagnostic = (std::uint64_t{state.epoch} << 32) |
-            (std::uint64_t{static_cast<std::uint32_t>(state.phase)} << 30) | state.readers;
-        sObserverSceneTrace.record(event, scene, currentThreadToken(), hk::svc::getSystemTick(), stopAfter, diagnostic);
-    }
+    recordObserverTrace(event, scene, stopAfter);
 }
 
 std::uint32_t ObserverCameraResearch::beginDummyReader(const void* scene) {
@@ -166,9 +175,10 @@ static void observerQuiesce(const void* scene, ObserverCameraResearch::SceneTrac
         sObserverDiagnosticTarget.load(std::memory_order_acquire) != reinterpret_cast<std::uintptr_t>(scene))
         return;
     const auto state = sObserverDiagnosticLease.snapshot();
-    if (state.phase == ObserverDiagnosticLease::Phase::Active && !sObserverDiagnosticLease.tryQuiesce(state.epoch))
+    const bool failed = state.phase == ObserverDiagnosticLease::Phase::Active && !sObserverDiagnosticLease.tryQuiesce(state.epoch);
+    if (failed)
         ObserverCameraResearch::traceScene(Trace::Event::QuiesceFailed, scene);
-    ObserverCameraResearch::traceScene(event, scene);
+    recordObserverTrace(event, scene, false, failed);
 }
 
 static bool startObserverTrace(const void* scene) {
@@ -181,6 +191,7 @@ static bool startObserverTrace(const void* scene) {
         return false;
     if (sObserverDiagnosticLease.snapshot().phase != ObserverDiagnosticLease::Phase::Retired)
         return false;
+    sObserverSceneTraceFilter.reset();
     sObserverDiagnosticTarget.store(reinterpret_cast<std::uintptr_t>(scene), std::memory_order_release);
     std::uint32_t epoch = 0;
     if (!sObserverDiagnosticLease.tryStart(epoch)) return false;
@@ -699,6 +710,8 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                         static_cast<unsigned long long>(latest.session), static_cast<unsigned long long>(latest.next),
                         static_cast<unsigned long long>(latest.dropped), latest.writers,
                         latest.armed ? "recording" : "stopped");
+            Logger::log("  repetitive records suppressed %llu\n",
+                        static_cast<unsigned long long>(sObserverSceneTraceFilter.suppressed()));
             for (auto sequence = first; sequence < latest.next; ++sequence) {
                 Trace::Record record;
                 if (!sObserverSceneTrace.read(sequence, latest.session, record)) {

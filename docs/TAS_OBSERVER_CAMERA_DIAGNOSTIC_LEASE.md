@@ -81,3 +81,21 @@ unrecorded event counts. Preserve observation of a reader exit after destructor
 entry, keep all hooks nonblocking with respect to the game, and independently
 review the resulting trace before drawing lifetime conclusions. A repeated
 Yuzu test is useful only after this recording limitation is addressed.
+
+### Follow-up: suppress repetitive records
+
+The trace now suppresses movement begin/end and rejected dummy admissions
+after the observed phase ceases to be Active, and records only the first
+successful observation of each pre-delete state entry. Failed quiescing
+attempts are still recorded and do not suppress a later successful entry.
+Worker entry, destructor entry and dummy-reader release remain recordable,
+including a release after destructor entry. The log reports how many repetitive
+events were suppressed. An isolated test simulates 6,000 repetitions and
+confirms that transition, failure, worker, destructor and reader-release
+records remain in the 128-slot ring.
+
+This reduces the observed overwrite pattern; it does not guarantee retention
+of every important event if many critical events occur or writes contend. The
+first state-entry marker is selected before inserting into the trace: if its
+insertion is dropped due to contention, the dropped count must be considered.
+The new filter and hook integration have not yet been tested in Yuzu.
