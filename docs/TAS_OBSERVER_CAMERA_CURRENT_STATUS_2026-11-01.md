@@ -14,6 +14,19 @@
 
 追加で分岐を追うと、`StageScene::drawMain` の `0x4CCE10` は条件によって `drawView` を飛ばして `0x4CCEF8` へ進み、別の条件が成立すればChromakey描画だけが後続する。そのため `drawView` の呼び出しだけをフックしてローカルカメラを差し替える方法では、その分岐を覆えない。実際にこの組み合わせへ到達する場面と表示影響は未確認。また終了経路では `0x4CD1AC/0x4CD1B4` でローカルProjection/Cameraを破棄する。描画側がポインタを保持する点と合わせ、破棄後に読まれないことの証明が引き続き必要。
 
+## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
+
+この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。調査対象コミット`388fb921df8c9b60e0693acad8f0ed13ce8f372f`では、**未登録・未開始cloneと空の専用CollisionDirectorを構築**している。ユーザー報告では専用入力・空Director使用の未開始カメラをYuzuで生成でき、その後もゲーム画面とマリオは動作した。一方、`ObserverPrivateColliderCheck`の新規内部参照確認は**まだYuzu/実機で未実行**。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
+
+**2026-11-02の新しいP0**：
+
+1. [既存地形のborrowed PtrArray / Octree範囲収集監査](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md)：実NSOで**元`CollisionParts*`を別Octreeへ登録すると、元所属リストを動かす命令**を確認。代わりに`CollisionDirector::searchCollisionPartsWithSphere(0x84758C)`で元Octreeを範囲列挙し、観賞用だけが所有する`PtrArray<CollisionParts>`に**非所有のポインタを収集**する候補を導いた。`validateCollisionPartsPtrArray`は専用keeperへ借用配列ptrを設定するが、`invalidate`しても借用ptrは残る。初手は**地形参照だけ収集、native衝突queryなし**。
+2. [Stage世代と借用ポインタ寿命の監査](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md)：`ObserverCloneRequest`/`ObserverPreparedClone`のatomic世代管理は古い公開結果を拒否できる一方、`get`で返した`CameraTicket*`や借用`CollisionParts*`が破棄までliveである保証にはならない。Scene破棄に先立ち新規要求を止め、参照する処理を終了・待機し、同Stage所有の配列/Directorを安全に退役させる必要がある。
+
+**直近の検証順**：①新しい`ObserverPrivateColliderCheck`が`Matched`を返すか、②固定地形を範囲列挙して元Director/list/parts所属が変わらないか（まだnative queryしない）、③Stage出入りで借用参照を正しく失効させられるか、④**その後**に`KCollision`共有scratchの非再入/スレッド同期を確認して最小衝突query。観賞用描画のGPUフィードバックは別P0で、単一pass行列差替え方式が研究候補のまま。
+
+この追記は**研究成果の更新のみ**で、C++・ゲーム実行・Yuzu実行を行っていない。
+
 ## 1. 目的を一文で
 
 **TASが使うカメラ・入力・プレイヤーの移動方向・物理・ゲーム進行はそのままに、物理コントローラーで操作できるマリオ追従の観賞用視点を画面に表示する。** 壁への衝突、角度・距離制限、ステージごとのレール／水中／2D／演出制限は、可能な限りSMOの純正カメラ処理を使いたい。
