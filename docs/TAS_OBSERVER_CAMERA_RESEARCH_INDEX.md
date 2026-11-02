@@ -1,6 +1,6 @@
 # TAS観賞用カメラ — 逆解析資料インデックス／Codex引継ぎ
 
-最終更新: 2026-11-01。対象: LunaKit `feature/tas-observer-camera`、SMO 1.0.0 `main-100`（build ID `3ca12dfaaf9c82da064d1698df79cda1`）。**このフォルダの逆解析資料はユーザー保有ゲーム実行ファイルと公開OdysseyDecompの比較に基づく静的調査結果であり、TAS非干渉の完成証明ではない。**
+最終更新: 2026-11-02。対象: LunaKit `feature/tas-observer-camera`、SMO 1.0.0 `main-100`（build ID `3ca12dfaaf9c82da064d1698df79cda1`）。**このフォルダの逆解析資料はユーザー保有ゲーム実行ファイルと公開OdysseyDecompの比較に基づく静的調査結果であり、TAS非干渉の完成証明ではない。**
 
 ## 最初に読む順番
 
@@ -8,6 +8,8 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md) | **元地形を移動させない借用PtrArray** | 元Octreeの範囲列挙→専用PtrArray、Octreeへの再登録は元リストを書換、invalidate後も配列参照が残る、native queryは禁止 |
+| [TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md) | **scene世代と本物のポインタ寿命** | Request/PreparedCloneのatomic世代管理、借用地形・ticketのTOCTOU、stage切替で全読者終了待ちが必要 |
 | [TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md](TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md) | **まず読む・現状総まとめ** | 目的／現在の第一候補（主描画1回の行列差替え）／確定した危険／未解決P0／次の作業順 |
 | [TAS_OBSERVER_CAMERA_PLAN.md](TAS_OBSERVER_CAMERA_PLAN.md) | **最終目的と完了条件** | TAS内部カメラを変えず、観賞用は独立入力で純正のマリオ追従制約を可能な限り使用 |
 | [TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md) | **全体の実装設計判断** | 不採用候補・主要NSO関数・共有状態の危険 |
@@ -48,6 +50,10 @@
 | [TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md) | **2D専用処理** | `CameraVerticalAbsorber2DGalaxy`の生成→start→update→applyLimitとtarget依存 |
 
 ## 1. 絶対に維持する設計境界
+
+- **2026-11-02地形取得ゲート（新規）**：実NSOでは元`CollisionParts*`を別Octreeへ登録すると`CollisionParts+0x18`の所属リストを解除・移動する。[借用PtrArray・Octree範囲列挙監査](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md)では`CollisionDirector::searchCollisionPartsWithSphere(0x84758C)`が**base keeper（Octree）を空間範囲検索し、callbackへ`CollisionParts*`を渡す**経路を特定。専用PtrArrayを作って**衝突queryなし**で参照登録を試すのが次の小さなP0。**native queryは`.data`共有ringに依存するので未解禁**。
+- **2026-11-02寿命ゲート（新規）**：[scene epochとborrowed pointer監査](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md)で`ObserverPreparedClone::get`の世代照合は生ポインタを保護しないこと、`SceneEndInitHook`でのresetは破棄前のreader joinではないことを区別。**stage破棄前にborrowされた参照を退役**させるまでnative collision/view処理を有効化しない。
+
 - **新たな最優先の調査候補**：ゲーム用`SceneCameraInfo`/view0を変更せず、`StageScene::drawMain`の既存1回の`ViewRenderer::drawView(0,...Camera,Projection)`に渡す描画用行列だけを観賞用にする。[単一描画行列差替えが第一候補として有望だが安全性未証明](TAS_OBSERVER_CAMERA_SINGLE_PASS_RENDER_OVERRIDE_GATE.md)。GPU occlusion→CPU結果、画面外actorの表示欠落、FollowLimit衝突共有は別P0として残す。
 
 
@@ -125,6 +131,8 @@
 **P0（GPU occlusionの追加描画副作用）**：[3-slot/query mask監査](TAS_OBSERVER_CAMERA_OCCLUSION_TRIPLE_SLOT_VIEW_MASK_AUDIT.md)で、ModelOcclusionQueryのデフォルトview mask=0xFF、OcclusionQueryDrawer::calcでquery slotを(slot+1)%3、draw_でviewMaskを確認してcurrent slotを使用、getZPassCountでprevious slotを読むことを命令で連結。**追加view1も通常maskでGPU queryに参加し、同一queryの同一slotを使い得る**。GPU queryを2回発行したときのGPU側結果resolve/上書き/加算は未解析。[CPU effectフィードバック監査](TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md)のModelCtrl/MoonBasementの結果利用も考慮。
 
 **P0（遠方actorのrender-only実現）**：[draw clipping gameplay監査](TAS_OBSERVER_CAMERA_DRAW_CLIPPING_GAMEPLAY_GATE_AUDIT.md)で、onDrawClipping/offDrawClippingが**movement executor・hit sensor・effect**を更新し、LiveActor::movementがisClipped=trueでもisDrawClipped=trueなら続行する実命令を確定。**描画復帰用にこのAPIを使う方式は不採用**。[async clipping監査](TAS_OBSERVER_CAMERA_CULLING_ASYNC_STREAMING_AUDIT.md)に示した有効viewのfrustum unionもgameplayへ波及する。[非同期ModelDrawBuffer/display list監査](TAS_OBSERVER_CAMERA_DRAWBUFFER_ASYNC_DISPLAYLIST_AUDIT.md)では、`ModelDrawBufferUpdater::executeUpdateAsync`が共有`ExecuteDirector::draw("モデル描画バッファ更新")`を専用workerで実行し`Event::setSignal`、`ModelDisplayListController::update`が`ModelGroup`各`ModelCtrl::recreateDisplayList`へ波及することを確認。**draw-buffer更新やdisplay list生成の二度呼びは不採用**。[ModelCtrl描画バッファ実mutation監査](TAS_OBSERVER_CAMERA_MODELCTRL_DRAWBUFFER_MUTATION_AUDIT.md)では共有3-buffer counter→ModelCtrl::updateModelDrawBuffer→G3D Calculate*・UBO/cache flush・+0x15C減算まで確認。+0x15CはModelCtrl::calcや[calcView状態監査](TAS_OBSERVER_CAMERA_MODELCTRL_CALCVIEW_STATE_FEEDBACK_AUDIT.md)のcalcViewで+0x158から再設定される。**calcViewはGPU occlusion/LOD/display list失効に触れるため、observer用の二度呼びも不採用**。次はread-onlyな既存GPUバッファ/record済みdraw listの同期・所有と、表示proxyの可能性を追う。stage/world resourceのcameraPos直接先読みとTASズレの実発生は未確認。
+
+**P0（新規・元地形の安全な参照）**：[地形borrow監査](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md)で元Octreeへの`addCollisionParts`は所属リスト移動が発生すると実命令で確認、観賞用への再登録を不採用。`CollisionDirector::searchCollisionPartsWithSphere(0x84758C)`のbase Octree範囲列挙で元`CollisionParts*`を集め、私有のPtrArray keeperで**非所有参照を持つ方式**を優先する。`validateCollisionPartsPtrArray`で借用配列をセットし、`invalidate`では**配列ptr自体が消されない**のでscene寿命まで保持する。[scene epoch/借用寿命監査](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md)では既存世代チェックはreaderとStage破棄との排他・生存保証にならないと確認。最初は**固定地形、少数のポインタ、ネイティブ衝突queryなし**。主Director所属・件数・active Keeperが不変かを観察する。次にStage出入りの失効を検証し、**その後に**共有scratchとフレーム内同期を解く。
 
 **P0（衝突の共有状態）**：[keeper dispatch/固定scratch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)、[ring書込監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)、[ArrowHitInfo寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)を維持。共有directorと.data固定FixedRingBuffer<KCHitInfo,512>の再入・同期は未証明。C++は編集しない。
 
