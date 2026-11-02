@@ -238,3 +238,11 @@ the source. Its absence does not invalidate the recorded pose values, but
 script length is unknown and no full comparison should pass on that basis.
 The comparator's explicit `--allow-missing-total` option permits examining
 older records while returning an inconclusive status when length is missing.
+
+After rebuilding and replacing the mod, the user ran another sample. The new
+log records `tas_total 187`; eight complete retained TAS camera snapshots and
+their projection values match the previous run. The earlier run lacks the
+total field, so the comparator reports the result as inconclusive even though
+the recorded camera bits match. The new session also reports no dropped
+writes, active writers, skipped updates or outside events. Earlier events were
+overwritten; this still provides no full-TAS or observer-camera guarantee.
