@@ -287,3 +287,77 @@ PY
 ```
 
 上記のword照合は**このNSOの局所的・静的な同一性**に限る。異なるゲーム版でのhook使用やデータ寿命・再入・TAS非干渉の実証の代わりにはならない。
+
+## 9. 追補：純正TriangleFilterの実call graphとholder満杯時の条件付き危険経路（2026-11-03）
+
+対象は提供NSO `main-100`、全体SHA-256 `e21692d90f8fd2def2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a`、展開.text SHA-256 `ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d`。ローカルの展開.textを`llvm-objdump`で直接再逆アセンブルし、NSOの動的symtab（91,231 entry）でcallee名を確認した。出典は[B]実命令・動的symtab、[D][MonsterDruide1/OdysseyDecompの固定master `696db2f`](https://github.com/MonsterDruide1/OdysseyDecomp/tree/696db2ff5ed558b053c753de420504b8682f24b0)、[I]設計上の推論。**観測していない実機クラッシュやfilter再入を実発生と断定しない。**
+
+### 9.1 純正CameraTriangleFilterの生参照範囲と間接dispatch [B/D]
+
+`CameraTriangleFilter::isInvalidTriangle(Triangle const&)` は `0x83B710 size 0xA8`。全関数の直接BLを追うと、`0x83B72C/0x83B790` で `0x84BB88 al::isCameraCode(Triangle const&, char const*)`、`0x83B750` で `0x8477A8 CollisionParts::getConnectedHost`、`0x83B758` で `0x8DF670 isExistModel`、`0x83B764` で `0x8DF5D8 isHideModel`、`0x83B770` で `0x8E2574 isExistDitherAnimator`、`0x83B77C` で `0x8E258C isValidNearDitherAnim` に到達する。また `0x83B7AC` は `isCameraCode` へのtail branch。KCL属性だけでなく、Triangle→CollisionParts→connected host→Actor model/ditherという**元game stateの読取**が含まれる。
+
+`isCameraCode` は `0x84B9E8` でKCLの属性を`ByamlIter`に読み出して文字列比較へ進む。`isValidNearDitherAnim` の `0x8E2598–0x8E25A0` は **dither vtable+0x28へ間接分岐**する。動的symtabに存在する同名virtual実装は `0x12DF38 DitherAnimator::isValidNearClip`（0を返す）と `0x9619CC ActorDitherAnimator::isValidNearClip`（`[x0+0x29]`のbyteを返す）の2個で、これら自身は直接Native queryを呼ばない。ただし別の未記号化virtual targetや他NSOまで排除したわけではない。
+
+**限定的結論**：標準`CameraTriangleFilter`自身の直接BL/末尾branchには`CollisionDirector::checkStrikeArrow`または`CollisionParts::checkStrikeArrow`を呼ぶ場所がない。したがって既知の標準filterが直接Arrow queryを再入させるという仮説の根拠はない。一方、属性処理とdither仮想呼出しのtransitive side effects、元Actor/partsの生存、他filter実装は未閉鎖。抽象`TriangleFilterBase`への任意callbackを無条件read-onlyと扱ってはならない。[B/I]
+
+`CameraTriangleFilterOnlyCeiling` は `0x83B7B8` で別の法線条件と標準filterへ進む。 `SubjectiveCameraTriangleFilter` は `0x83B814` に別関数を持つため、通常filterについての事実を全派生先に一般化しない。[B]
+
+### 9.2 満杯holderにremaining=0を渡しても下位Arrow queryの停止保証はない [B]
+
+上位wrapper `0x848B98` は次の構造を持つ。
+
+```asm
+848d0c: ldp w8,w9,[x20]       ; holder count / capacity
+848d1c: sub w5,w9,w8          ; remaining slots
+848d20: bl 0x85357c         ; native lower checkArrow
+848d24: ldr w26,[x22,#0x10]  ; ring hit count
+848d2c: cbz w26,0x848f4c    ; ring emptyなら終了
+848d3c: ldp w8,w9,[x20]
+848d40: cmp w8,w9
+848d44: b.ge 0x848d9c       ; holder full
+848d9c: mov x25,xzr         ; capacity reached -> no result item
+...
+848e48: mov x0,x25
+848e50: bl 0x85076c        ; Triangle::fillData: [x0]へstore
+```
+
+`KCollisionServer::checkArrow(0x85357C)` の `0x8535AC` は入力`w5`をstack`+0x24`へ保存する。しかし最初に`w5==0`を調べて確実に終了する入口分岐はない。KCLで実際に最初のhitを検出した場合、`0x8539F4–0x853A44` で**ring自身**のcount/capacityを調べて1件保存でき、`0x853A5C–0x853A78` で受理hit数を1へ加算し、`cmp 1,w5; b.ne` の条件判定に進む。よって `w5=0` では`1 != 0`となり、その時点でreturnせず走査継続し得る。
+
+条件として **holderのcount=capacity=512**、当該KCollisionServerに有効なKCL hitが1件以上、共有/専用ringの容量が空いていることが揃うと、上位wrapperは `w26>0`、しかしholderはfullなので `x25=0` として `Triangle::fillData` へ渡し得る。 `0x850790` は `stp x20,x21,[x19]` で結果先へ書くため、`x19=0`なら無効storeの条件となる。**これはバイナリの分岐から構成できる条件付き反例**であり、通常ゲームで512件に達した・実際にクラッシュしたという観測ではない。
+
+観賞用のprivate queryでは、**holder残容量0の時点で次のNative part queryへ進まず、observerの衝突判定を不成立としてfail-closed**する必要がある。単に下位`w5=0`へ依存する方式は採用しない。「結果が取れない」を「衝突無し」に変換して壁越しの表示を許可してはいけない。ゲーム本体の元wrapperを任意hookで変更する提案でもない。[B/I]
+
+### 9.3 判明した排他の境界と残る検証条件 [B/C/I]
+
+- ringの占有は `0x848D10` のheader resetから、下位 `0x85357C` が戻る時点ではなく、filterを経た反復が完了する `0x848F48` まで必要。
+- holderはさらに広い範囲、`CollisionDirector::checkStrikeArrow` `0x84722C` の旧hit free-list回収から、戻り後に必要な結果を**値としてコピーし終えるまで**専有する。同一private holderへの再入時はNative呼出し前に拒否。フィルタ内の再入だけを防ぐ不完全なガードは採用しない。
+- KCHitInfo→Triangleには `CollisionParts*`、KCL prism/headerの生参照が入り、標準filterもActorの状態へ到達する。private holder/ringの所有と**元地形・Actor・KCLの所有・更新の排他**は独立したP0。個別partsのActor death/system invalidateとOctree movement、Stage破棄・Sequence直破棄が同時になるかは既存監査の結果を維持する。
+- `G1b`でのQuiesce成功はreader drainではない（既存AQDR反例）。本物のNative読者の使用区間をgame破棄前に閉じる証拠がない限りobserver native queryは解禁しない。別threadの全native利用者・全virtual callee・全破棄経路の網羅は静的調査だけで実行時に保証できない。
+- 実装方式は **(A) 安全な同期点と完全なreader drainを証明してから短期native query**、または **(B) 元ジオメトリへの参照を保持しないprivate immutable snapshot**。ただし(B)でもsnapshot採取時に元Actor/Octreeが同期している必要がある。いずれも準備できないときはobserver描画を拒否して通常カメラを残す。
+
+### 9.4 ローカル再検証済みの代表word [B]
+
+同じ.text SHAを確認した後、下記18件の実命令wordを読取り照合した。repository内のverifierは変更していない。
+
+```text
+83B710 A9BE4FF4  standard CameraTriangleFilter entry
+83B72C 94004117  BL isCameraCode
+83B750 94003016  BL getConnectedHost
+83B770 94029B81  BL isExistDitherAnimator
+83B77C 94029B84  BL isValidNearDitherAnim
+8E259C F9401501  vtable+0x28
+848D0C 29402688  holder count/capacity
+848D1C 4B080125  remaining w5
+848D3C 29402688  holder count/capacity before allocate
+848D44 540002CA  holder full branch
+848D9C AA1F03F9  result x25=null
+848E50 94001E47  BL Triangle::fillData
+8535AC B90027E5  store lower max count
+8539F4 B9401109  ring count
+853A00 5400024A  ring capacity branch
+853A74 6B08013F  acceptedCount versus max
+853A78 54000101  continue if unequal
+850790 A9005674  Triangle source pointer stores
+```
+
+**適用範囲**：この条件付き到達と直接call graphはSMO 1.0.0の確認済みNSOの静的事実。Yuzu/実機の具体的スケジュール、unknown dither/filter virtual target、個別地形の実free時刻、GPU→CPU feedback、全TASフレーム非干渉は実行時の証拠が必要であり、完了済みと記載しない。
