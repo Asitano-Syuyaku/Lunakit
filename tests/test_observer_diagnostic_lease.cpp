@@ -22,7 +22,10 @@ int main() {
         assert(gate.release(epoch));
     });
     while (!entered.load(std::memory_order_acquire)) std::this_thread::yield();
-    assert(gate.tryQuiesce(epoch));
+    Gate::Snapshot observed{};
+    assert(gate.tryQuiesceDetailed(epoch, observed) == Gate::QuiesceResult::Succeeded);
+    assert(observed.epoch == epoch && observed.phase == Gate::Phase::Quiescing && observed.readers == 1);
+    assert(gate.tryQuiesceDetailed(epoch, observed) == Gate::QuiesceResult::AlreadyQuiescing);
     auto state = gate.snapshot();
     assert(state.epoch == epoch && state.phase == Gate::Phase::Quiescing && state.readers == 1);
     assert(!gate.tryAcquire(epoch) && !gate.tryRetire(epoch));

@@ -12,6 +12,7 @@ class ObserverDiagnosticLease {
 public:
     enum class Phase : std::uint32_t { Active = 0, Quiescing = 1, Retired = 2 };
     struct Snapshot { std::uint32_t epoch; Phase phase; std::uint32_t readers; };
+    enum class QuiesceResult : std::uint8_t { None, Succeeded, AlreadyQuiescing, Contended, WrongState };
 
     ObserverDiagnosticLease() : mWord(pack(0, Phase::Retired, 0)) {}
 
@@ -56,12 +57,25 @@ public:
     }
 
     bool tryQuiesce(std::uint32_t epoch) {
+        Snapshot ignored{};
+        return tryQuiesceDetailed(epoch, ignored) == QuiesceResult::Succeeded;
+    }
+
+    QuiesceResult tryQuiesceDetailed(std::uint32_t epoch, Snapshot& observed) {
         auto old = mWord.load(std::memory_order_acquire);
         const auto state = unpack(old);
-        if (!epoch || state.epoch != epoch || state.phase != Phase::Active)
-            return false;
-        return mWord.compare_exchange_strong(old, pack(epoch, Phase::Quiescing, state.readers),
-                                             std::memory_order_acq_rel, std::memory_order_acquire);
+        if (!epoch || state.epoch != epoch || state.phase != Phase::Active) {
+            observed = state;
+            return epoch && state.epoch == epoch && state.phase == Phase::Quiescing
+                       ? QuiesceResult::AlreadyQuiescing : QuiesceResult::WrongState;
+        }
+        if (mWord.compare_exchange_strong(old, pack(epoch, Phase::Quiescing, state.readers),
+                                           std::memory_order_acq_rel, std::memory_order_acquire)) {
+            observed = {epoch, Phase::Quiescing, state.readers};
+            return QuiesceResult::Succeeded;
+        }
+        observed = unpack(old);
+        return QuiesceResult::Contended;
     }
 
     bool tryRetire(std::uint32_t epoch) {

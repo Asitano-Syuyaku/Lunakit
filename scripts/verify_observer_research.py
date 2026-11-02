@@ -811,9 +811,13 @@ def verify(path):
         (0x5118C4, 0x38, 0xB509057604737C23),
         (0x50BAFC, 0x7C, 0x53078A9531F9285E),
         (0x4C85F8, 0x24, 0xD522F60E182703A1),
-        (0x5119C4, 0x2C, 0x9D6A697FFC0C325F),
-        (0x511A60, 0x5C, 0x5093D72DEA1D8655),
+        (0x511ABC, 0x30, 0xE1D86060AC9E47F2),
+        (0x511AEC, 0x60, 0x401E99E89452EFB2),
         (0x50D330, 0xC0, 0xECF51321E0CD93B4),
+        (0x50AF7C, 0x13C, 0xB12D2CF5389E2924),
+        (0x50E428, 0x188, 0x92FA2FB290E31AED),
+        (0x4C8474, 0x184, 0xDEB411F857C40599),
+        (0x50D13C, 0x1F4, 0xFDC4A1D218D92B67),
     )
     for address, size, expected in scene_trace_sites:
         if fnv64(text[address:address + size]) != expected:

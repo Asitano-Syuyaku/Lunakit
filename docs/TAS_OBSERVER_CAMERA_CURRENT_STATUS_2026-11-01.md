@@ -6,6 +6,8 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
+2026-11-03: 最新調査を取り込み、実Nerve entryへのフックと引数を修正し、別のSequence/Stage破棄入口も診断対象に追加した。[実装と残る制限](TAS_OBSERVER_CAMERA_DIAGNOSTIC_LEASE.md#dispatch-correction-and-expanded-diagnostic-2026-11-03)を参照。静的検査とビルドは成功、Yuzuでの新しいフック動作は未検証。Quiesceは利用中readerの終了を保証しないため、地形借用は未解禁。
+
 2026-11-02更新: [G1b診断lease](TAS_OBSERVER_CAMERA_DIAGNOSTIC_LEASE.md)は既にゲーム内hookへ接続済みで、Yuzuのa0098ca/de0ad52後のtraceを取得。後者ではworker入口までQuiescingが確認できず、Hakoniwaのhook先が実Nerve entryと異なることを特定した。native地形借用・Native衝突・観賞用描画の安全性はまだ未証明。
 
 ## 資料を取り込んだ後の独立確認と判断

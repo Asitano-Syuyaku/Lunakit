@@ -26,11 +26,13 @@ int main() {
     record(Event::StageDestructorBegin, Phase::Quiescing);
     record(Event::DummyRelease, Phase::Quiescing);
     auto snap = trace.snapshot();
-    assert(snap.next == 7 && snap.dropped == 0 && filter.suppressed() == 23999);
+    assert(snap.next == 10 && snap.dropped == 0 && filter.suppressed() == 23996);
     Trace::Record item;
     assert(trace.read(2, snap.session, item) && item.event == Event::HakoniwaPrepare);
-    assert(trace.read(5, snap.session, item) && item.event == Event::StageDestructorBegin);
-    assert(trace.read(6, snap.session, item) && item.event == Event::DummyRelease);
+    assert(trace.read(3, snap.session, item) && item.event == Event::MovementBegin);
+    assert(trace.read(4, snap.session, item) && item.event == Event::DummyReject);
+    assert(trace.read(8, snap.session, item) && item.event == Event::StageDestructorBegin);
+    assert(trace.read(9, snap.session, item) && item.event == Event::DummyRelease);
     filter.reset();
     assert(filter.suppressed() == 0 && filter.accept(Event::HakoniwaPrepare, Phase::Quiescing));
 }

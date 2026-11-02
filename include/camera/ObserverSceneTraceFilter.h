@@ -16,15 +16,16 @@ public:
         mSuppressed.store(0, std::memory_order_relaxed);
     }
     bool accept(Event event, ObserverDiagnosticLease::Phase phase, bool quiesceFailed = false) {
-        if (phase != ObserverDiagnosticLease::Phase::Active &&
-            (event == Event::MovementBegin || event == Event::MovementEnd || event == Event::DummyReject)) {
-            mSuppressed.fetch_add(1, std::memory_order_relaxed);
-            return false;
-        }
         unsigned bit = 0;
+        if (phase != ObserverDiagnosticLease::Phase::Active) {
+            if (event == Event::MovementBegin) bit = 8;
+            if (event == Event::MovementEnd) bit = 16;
+            if (event == Event::DummyReject) bit = 32;
+        }
         if (event == Event::HakoniwaPrepare) bit = 1;
         if (event == Event::HakoniwaDeleteState) bit = 2;
         if (event == Event::E3DeleteState) bit = 4;
+        if (event == Event::E3DestroyState) bit = 64;
         if (bit && !quiesceFailed && (mSeen.fetch_or(bit, std::memory_order_relaxed) & bit)) {
             mSuppressed.fetch_add(1, std::memory_order_relaxed);
             return false;

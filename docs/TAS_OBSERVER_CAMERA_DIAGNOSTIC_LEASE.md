@@ -124,6 +124,41 @@ not establish whether that happened. This one run does not establish all-path
 ordering or safe native object lifetimes. The user confirmed completion, but
 did not separately describe game health.
 
+### Dispatch correction and expanded diagnostic (2026-11-03)
+
+The incoming binary audit identified that the normal Hakoniwa Nerve dispatch
+does not call the previously hooked standalone methods. The hooks now target
+`0x511ABC` and `0x511AEC`, pass both `(Nerve*, NerveKeeper*)` to the original,
+and obtain the state from the keeper. Complete function hashes and the two
+relocated Nerve vtable slots must match before any trace hook is installed.
+Counts of entry calls and matching scene pointer values are printed to help
+separate missing dispatch from a scene-value mismatch.
+
+Additional value-only diagnostic hooks cover the earlier E3 Destroy function,
+both Sequence normal destructors and the StageScene normal destructor. The
+deleting destructor can invoke the normal destructor; their two events do not
+mean two independent Stage deletions. Partial installation is rolled back.
+Native functions still proceed immediately; these are diagnostic hooks, not a
+reader-drain barrier. The first post-quiesce movement begin/end and dummy
+rejection are retained, subsequent repetitions suppressed. Address reuse can
+still make a later scene appear to match the earlier target; stop promptly.
+
+The `quiesce` field is 0 for no attempt, 1 for a successful transition, 2 if
+already quiescing, 3 for a contested CAS and 4 for an unexpected state or
+epoch. For these entries, epoch/phase/readers are copied from the atomic
+operation's observed word; the tick is sampled **after** that operation, not
+at the exact CAS instant. Other entries use a separate snapshot. Successful
+quiescing only rejects new dummy readers and does not drain an existing reader
+or protect native object lifetimes. Ring overwrite, dropped records, thread
+scheduling, unobserved destruction paths and individual parts lifetimes
+remain separate limitations.
+
+The static hook-coverage checker passes for these site addresses and the two
+Nerve callback argument counts; it does not prove actual invocation, correct
+return behavior, coverage of all paths, or TAS isolation. Full-code fingerprints
+were verified against the local 1.0.0 binary, and the diagnostic build succeeded.
+These changes require Yuzu validation before treating their events as observed.
+
 ### Static follow-up after `b8f7a27`: why pre-delete events were missing
 
 [The G1b Nerve dispatch audit](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) identifies a concrete hook-site mismatch: the Hakoniwa pre-delete hooks targeted standalone methods at `0x5119C4` and `0x511A60`, whereas the native Nerve vtables dispatch to independent inlined entries `0x511ABC` and `0x511AEC`. Those entries do not call the hooked standalone methods, and their ABI is different (`x1` points to the NerveKeeper holding the state pointer). The absence of the pre-delete records is therefore explained without assuming record drops or a scene pointer mismatch. The Yuzu run still does not demonstrate pre-worker quiescence; a corrected G1b hook and another value-only test are needed. This is static diagnosis only; no C++ hook change or additional Yuzu run is claimed here.

@@ -17,6 +17,7 @@ public:
         DeleteWorkerBegin, E3DeleteBegin, StageDestructorBegin,
         DummyAcquire, DummyReject, DummyRelease, DummyReleaseFailed,
         HakoniwaPrepare, HakoniwaDeleteState, E3DeleteState, QuiesceFailed,
+        E3SequenceDestructor, HakoniwaSequenceDestructor, StageNormalDestructor, E3DestroyState,
     };
     struct Record {
         std::uint64_t sequence = 0;
@@ -26,6 +27,7 @@ public:
         std::uint64_t tick = 0;
         Event event = Event::InitBegin;
         std::uint64_t diagnostic = 0;
+        std::uint8_t quiesce = 0;
     };
     struct Snapshot {
         std::uint64_t session = 0;
@@ -51,7 +53,7 @@ public:
     bool armed() const { return mActiveSession.load(std::memory_order_acquire) != 0; }
 
     void record(Event event, const void* scene, std::uintptr_t thread, std::uint64_t tick, bool stopAfter = false,
-                std::uint64_t diagnostic = 0) {
+                std::uint64_t diagnostic = 0, std::uint8_t quiesce = 0) {
         const auto session = mActiveSession.load(std::memory_order_acquire);
         if (!session || !scene ||
             mTarget.load(std::memory_order_relaxed) != reinterpret_cast<std::uintptr_t>(scene))
@@ -70,7 +72,7 @@ public:
             if (slot.valid && slot.record.sequence > sequence) {
                 mDropped.fetch_add(1, std::memory_order_relaxed);
             } else {
-                slot.record = {sequence, session, reinterpret_cast<std::uintptr_t>(scene), thread, tick, event, diagnostic};
+                slot.record = {sequence, session, reinterpret_cast<std::uintptr_t>(scene), thread, tick, event, diagnostic, quiesce};
                 slot.valid = true;
             }
             slot.lock.clear(std::memory_order_release);
