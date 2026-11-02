@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md) | **元地形を移動させない借用PtrArray** | 元Octreeの範囲列挙→専用PtrArray、Octreeへの再登録は元リストを書換、invalidate後も配列参照が残る、native queryは禁止 |
 | [TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md) | **scene世代と本物のポインタ寿命** | Request/PreparedCloneのatomic世代管理、借用地形・ticketのTOCTOU、stage切替で全読者終了待ちが必要 |
+| [TAS_OBSERVER_CAMERA_7073704_REVIEW.md](TAS_OBSERVER_CAMERA_7073704_REVIEW.md) | **7073704の実装レビュー・次の検証ゲート** | Stage削除worker/E3別経路とreader停止、純正CameraMoveLimitフィルタと検索valid/radius、CandidateCollectorのoverflow、G0–G6 TAS比較 | 
 | [TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md](TAS_OBSERVER_CAMERA_CURRENT_STATUS_2026-11-01.md) | **まず読む・現状総まとめ** | 目的／現在の第一候補（主描画1回の行列差替え）／確定した危険／未解決P0／次の作業順 |
 | [TAS_OBSERVER_CAMERA_PLAN.md](TAS_OBSERVER_CAMERA_PLAN.md) | **最終目的と完了条件** | TAS内部カメラを変えず、観賞用は独立入力で純正のマリオ追従制約を可能な限り使用 |
 | [TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md](TAS_OBSERVER_CAMERA_REVERSE_RESEARCH.md) | **全体の実装設計判断** | 不採用候補・主要NSO関数・共有状態の危険 |
@@ -50,6 +51,8 @@
 | [TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md](TAS_OBSERVER_CAMERA_2D_GALAXY_AUDIT.md) | **2D専用処理** | `CameraVerticalAbsorber2DGalaxy`の生成→start→update→applyLimitとtarget依存 |
 
 ## 1. 絶対に維持する設計境界
+- **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
+
 
 - **2026-11-02地形取得ゲート（新規）**：実NSOでは元`CollisionParts*`を別Octreeへ登録すると`CollisionParts+0x18`の所属リストを解除・移動する。[借用PtrArray・Octree範囲列挙監査](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md)では`CollisionDirector::searchCollisionPartsWithSphere(0x84758C)`が**base keeper（Octree）を空間範囲検索し、callbackへ`CollisionParts*`を渡す**経路を特定。専用PtrArrayを作って**衝突queryなし**で参照登録を試すのが次の小さなP0。**native queryは`.data`共有ringに依存するので未解禁**。
 - **2026-11-02寿命ゲート（新規）**：[scene epochとborrowed pointer監査](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md)で`ObserverPreparedClone::get`の世代照合は生ポインタを保護しないこと、`SceneEndInitHook`でのresetは破棄前のreader joinではないことを区別。**stage破棄前にborrowされた参照を退役**させるまでnative collision/view処理を有効化しない。
