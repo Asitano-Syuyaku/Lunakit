@@ -110,6 +110,12 @@
 
 `ExecuteDirector(0)` のnativeコンストラクタ `0x891158` は更新・描画テーブル数を0に初期化し、`registerUser 0x891698` は両数が0なら登録ループを通らず戻る。**未接続の専用ExecuteDirectorと専用CollisionDirectorを組み合わせる案**は調査候補だが、下位コンストラクタの全副作用や寿命、共有geometry、固定ring bufferは未解決。`CollisionDirector` の初期化は `0x15000` バイトの領域を3回確保し、さらに少なくとも `0x2800` バイトの配列を2回確保するため、従来の複製試験よりメモリを使う。これらは静的命令上の確認であり、まだ生成や衝突照会を試していない。
 
+#### 追加調査：固定scratchは矢印以外の衝突とも共用
+
+1.0.0 text内で `.data 0x1DD9498` を `ADRP`＋`ADD` で参照する候補を走査したところ、既知の矢印照会に加え、`CollisionParts::checkStrikeSphereCore`（`0x848910`）、`checkStrikeSphereForPlayerCore`（`0x8492A4`）、`checkStrikeDiskCore`（`0x849694`）も同じ固定領域を取得し、`+0x0C`から8バイトをゼロにして各 `KCollisionServer` 関数へ渡していた。つまり矢印どうしだけでなく、**別の種類の壁・プレイヤー衝突と同時・再入した場合にも同じ領域を使う可能性がある**。競合自体はまだ観測していない。
+
+この走査は直接の `ADRP`＋`ADD` の形に限り、間接参照や他NSOを網羅しない。矢印の呼出し箇所だけを隔離しても、観賞用更新中に球・円盤の照会が走る場合は残る共有scratchを無視できない。上記の命令は `scripts/verify_observer_research.py` で再照合できる。
+
 根拠：[初期化キャッシュ](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md)／[初回衝突の共有scratch](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md)／[keeper分岐と固定scratch](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)／[リングバッファ実書込](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)。
 
 ### D. 描画バッファやカリングの「見た目だけの解除」は存在しない

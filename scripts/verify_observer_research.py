@@ -47,6 +47,20 @@ CHECKS = {
         0x8916AC: 0xB9400EA8,  # ldr w8, [x21, #0xc]
         0x8916E8: 0xB9401AA8,  # ldr w8, [x21, #0x18]
     },
+    "other collision shapes also use the shared scratch": {
+        0x848910: 0xB000AC9B,  # sphere: shared page
+        0x84891C: 0x9112637B,  # sphere: shared ring address
+        0x84892C: 0xF800C37F,  # sphere: reset ring
+        0x848944: 0xAA1B03E3,  # sphere: pass ring
+        0x8492A4: 0x9000AC9B,  # player sphere: shared page
+        0x8492B0: 0x9112637B,  # player sphere: shared ring address
+        0x8492C0: 0xF800C37F,  # player sphere: reset ring
+        0x8492D8: 0xAA1B03E3,  # player sphere: pass ring
+        0x849694: 0x9000AC94,  # disk: shared page
+        0x8496A0: 0x91126294,  # disk: shared ring address
+        0x8496B0: 0xF800C29F,  # disk: reset ring
+        0x8496D0: 0xAA1403E4,  # disk: pass ring
+    },
     "draw and chromakey share local camera arguments": {
         0x4CCEC8: 0x910103E3,  # add x3, sp, #0x40
         0x4CCECC: 0xD10383A4,  # sub x4, x29, #0xe0
