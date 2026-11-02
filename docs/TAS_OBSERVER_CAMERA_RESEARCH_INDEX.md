@@ -8,6 +8,8 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md) | **Actor生死が個別CollisionPartsのvalidityを変更** | 0x170B生成、Actor+0x80格納、makeActorAlive/Dead→system validate/invalidate→Octree接続変更、Stage寿命とは別のG2b coherence gate |
+| [TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md](TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md) | **G1bとG2bの検証合否・静的カバレッジ** | Hakoniwa/E3 Nerve＋Sequence本体destructorの4先行ゲート、Stage通常/deleting destructor差、ABA/CASフィルタ/ringの誤判定条件、Native借用解禁条件 |
 | [TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md) | **E3/Hakoniwaの本体デストラクタもStageを直接破棄する** | 0x50AF7C・0x50E428による2つのNerve迂回破棄、E3全15種のRTTI対応、DestroyToRebootEndは別関数、StageScene通常/destructor2入口、早期G1b破棄ゲート4種 |
 | [TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md](TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md) | **E3共有5 Nerveは全てDestroy系、早期G1b候補を再評価** | 5つのRTTI→0x50D13C、2つのリソースworkerの関数・実名・再start、対象Scene限定で早期traceを試す条件 |
 | [TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md) | **E3削除workerより先に補助worker完了を待つとは限らない** | +0x1E0 helper内部2 workerはStage削除worker start後に完了確認。E3 handler falseはScene/inner nullでも起こる。0x50D13Cの5 Nerve共用入口では無条件quiesce禁止 |
@@ -89,6 +91,8 @@
 - **2026-11-02 / E3早期停止候補を更新**：[Destroy Nerve RTTI・resource helper監査](TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md)で0x50D13Cへ進む5種類がDestroyToReboot/Reset/Miss・Destroy・DestroyToReloadであることを実RTTIから確定。『5共有だから非削除状態が混入する』という先行懸念を訂正し、**target Scene限定の早期G1b観測候補**とする。E3+0x1E0 helperはホームステージ/WorldListのリソースworker、再start経路あり。worker finishedをparts lifetimeと同一視しない。
 
 - **2026-11-02 / P0: Sequence本体destructorからの直接Stage破棄**：[E3/Hakoniwa destructorとE3全15 Nerve監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)。E3+0xB0がnon-nullのままE3Sequenceを解体すると0x50AF7C→Scene virtual deleting dtor、Hakoniwaでは0x50E428→同様。**双方ともDelete Nerve/worker startフックを通る必要がない**。G1bには本体destructor入口の2追加候補と従来Hakoniwa Nerve/E3 0x50D13Cを区別した4ゲートが必要。E3 NerveはRTTIで15種、5種が0x50D13C、DestroyToRebootEndは別0x50D3F0。静的同定のみで実行時順序・native terrain寿命未証明。
+
+- **2026-11-02 / 追加P0・個別CollisionPartsの有効性とG1b誤判定**：[Actor生死・parts生存監査](TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md)で、partsはActor側0x170B生成・Actor+0x80保存され、makeActorDeadでsystem invalidateされOctree所属にも影響。Scene自体がまだliveでもborrowしたcandidate集合が失効し得る。[G1b合否マトリクス](TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md)に、4種の早期破棄ゲートと現traceのABA・Quiesce CAS結果曖昧さ・停止後Movement/Reject抑制・ring session上書きを整理。Native地形borrowは未解禁。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。

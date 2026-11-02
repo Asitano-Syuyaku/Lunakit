@@ -74,6 +74,12 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 **StageScene destructorの2入口**：vptr+0x08`0x4C8474`（通常destructor）、+0x10`0x4C85F8`（deleting destructor）。現traceは後者のみhookし、内部`0x4C8608`から通常dtorへ入る。今回のSequence dtorが用いるvirtual+0x10は捕捉するが、他virtual呼出しで通常dtorへ直接入る可能性のカバレッジは未証明。詳しくは[上記監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)。
 
+### 2026-11-02 / Actorの個別parts失効を確認・G1b合否条件を再整理
+
+[個別CollisionParts監査](TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md)で、native CollisionParts ctorの直接caller 2件がActor初期化`0x8DB59C/0x8DB6C8`と確定、0x170B確保してLiveActor+0x80に保存。`LiveActor::makeActorDead(0x90D6A8)`はこのpartsの`invalidateBySystem(0x847B4C)`を呼び、system有効flagを消してOctreeリスト更新へ進み得る。`makeActorAlive(0x90D53C)`は逆にvalidateする。**StageSceneが生存していることと個々のpartsの有効性は独立**。その場でfreeされたとは断定しない。
+
+[G1b/G2b合否マトリクス](TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md)に、Hakoniwa/E3通常の削除Nerve・Sequence本体destructorの4前停止候補と、通常Stage destructor入口は既存hookの対象外という差を記録。現traceのpointer-only ABA、`tryQuiesce`CAS成功結果をイベントに保存しない曖昧さ、Quiescing後movement/reject完全抑制、ring上書きとdropped=0の解釈も明文化。これらをG1bで検査するまではNative借用/queryを許可しない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

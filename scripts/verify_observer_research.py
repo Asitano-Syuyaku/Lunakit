@@ -391,6 +391,33 @@ CHECKS = {
         0x50D4E4: 0xF84207F3,
         0x50D4E8: 0xD65F03C0,
     },
+    "Actor-owned parts construction and death invalidate": {
+        0x8DB588: 0x52802E00,  # resource path alloc size 0x170
+        0x8DB58C: 0x97F94593,  # new collision parts allocation
+        0x8DB59C: 0x97FDB01B,  # CollisionParts constructor
+        0x8DB5F8: 0x97FDB155,  # initial system invalidation
+        0x8DB5FC: 0xF9004276,  # Actor+0x80 parts
+        0x8DB698: 0x52802E00,  # file path alloc size 0x170
+        0x8DB6B8: 0x97F94548,  # file path allocate
+        0x8DB6C8: 0x97FDAFD0,  # file path constructor
+        0x8DB724: 0x97FDB10A,  # file path initial invalidation
+        0x8DB728: 0xF900435B,  # Actor+0x80 parts
+        0x90D5A8: 0xF9404268,  # makeActorAlive parts
+        0x90D5AC: 0xB4000068,  # null guard
+        0x90D5B4: 0x97FF2A27,  # validateCollisionPartsBySystem
+        0x8D7E64: 0xF9404293,  # helper loads Actor+0x80
+        0x8D7E6C: 0x97FDBF11,  # parts validateBySystem
+        0x90D70C: 0xF9404268,  # makeActorDead parts
+        0x90D710: 0xB4000068,  # null guard
+        0x90D718: 0x97FF29E7,  # invalidateCollisionPartsBySystem
+        0x8D7EB4: 0xF9404000,  # wrapper loads Actor+0x80
+        0x8D7EB8: 0x17FDBF25,  # tail parts invalidateBySystem
+        0x847B5C: 0x3945A668,  # read system validity
+        0x847B68: 0x3905A67F,  # clear system validity
+        0x847B6C: 0x3905AA7F,  # clear dependent flag
+        0x847B94: 0xF9400E68,  # read Octree membership
+        0x847BC8: 0xD61F0040,  # tail virtual membership handler
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -857,6 +884,30 @@ def verify(path):
     if normal_dtor_callers != {0x4C8608}:
         raise ValueError(f"StageScene normal destructor direct caller mismatch: {normal_dtor_callers}")
     print("PASS: all 15 E3 Nerve RTTI/vptr mappings and StageScene destructor coverage")
+    # Actor-owned CollisionParts are constructed via two main-executable paths.
+    actor_parts_ctor_callers = set()
+    for pc in range(0, len(text) - 3, 4):
+        w = struct.unpack_from("<I", text, pc)[0]
+        if (w & 0xFC000000) not in (0x14000000, 0x94000000):
+            continue
+        d = w & 0x3FFFFFF
+        if d & 0x2000000:
+            d -= 0x4000000
+        if pc + 4*d == 0x847608:
+            actor_parts_ctor_callers.add(pc)
+    if actor_parts_ctor_callers != {0x8DB59C, 0x8DB6C8}:
+        raise ValueError(f"Actor CollisionParts ctor caller set mismatch: {actor_parts_ctor_callers}")
+    native_actor_lifetime = (
+        (0x8DB2B4, 0x36C, 0x9351574ABD10DCB8),
+        (0x8DB674, 0x0D8, 0x22C6A31B7AA28DCB),
+        (0x90D53C, 0x160, 0x8E3D605423EECC80),
+        (0x90D6A8, 0x160, 0x36C2F13016AF6DE4),
+    )
+    for start, size, expected in native_actor_lifetime:
+        if fnv64(text[start:start + size]) != expected:
+            raise ValueError(f"Actor native collision lifetime digest mismatch at {start:#x}")
+    print("PASS: 2 Actor parts ctor paths and Alive/Dead validity function digests")
+
 
 
 
