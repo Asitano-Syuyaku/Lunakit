@@ -118,6 +118,56 @@ CHECKS = {
         0x817A14: 0x540000C1,  # mismatch
         0x817A20: 0x35FFFF48,  # compare until terminating null
     },
+    "native camera candidate buffer is 128 and silently saturates": {
+        0x9721A0: 0xF8020C1F,  # this+0x20: zero PtrArray count/capacity header
+        0x9721A4: 0x9100C262,  # this+0x30: in-object candidate pointer buffer
+        0x9721A8: 0x321903E1,  # w1 = 0x80 (128 slots)
+        0x9721AC: 0x97F6F01A,  # sead::PtrArrayImpl::setBuffer(128, this+0x30)
+        0x72E214: 0x7100043F,  # setBuffer validates capacity >= 1
+        0x72E220: 0xF9000402,  # stores pointer buffer into array+0x8
+        0x72E224: 0x2900041F,  # stores count=0, capacity=w1
+        0x972DDC: 0xF9401008,  # pushBack loads packed count/capacity
+        0x972DE0: 0xD360FD09,  # upper 32 = capacity
+        0x972DE4: 0x6B09011F,  # compare count/capacity
+        0x972DE8: 0x540000EA,  # full -> return without error
+        0x972DEC: 0xF9401409,  # candidate buffer pointer
+        0x972DF4: 0xF8286921,  # store candidate
+        0x972DF8: 0xB9402008,  # load count
+        0x972DFC: 0x11000508,  # count+1
+        0x972E00: 0xB9002008,  # save count
+        0x972E04: 0xD65F03C0,  # return
+    },
+    "native camera sweep and scoped keeper restoration": {
+        0x972B40: 0x39523668,  # skip-search flag
+        0x972B44: 0x34000068,  # enter normal search if zero
+        0x972B58: 0xB8020E9F,  # reset candidate count
+        0x972B80: 0x1E260809,  # midpoint.x
+        0x972B84: 0x1E26084A,  # midpoint.y
+        0x972B88: 0x1E26088B,  # midpoint.z
+        0x972BC8: 0xF9424268,  # four 12-byte offset vectors
+        0x972C30: 0x2D418901,  # second offset
+        0x972C90: 0x2D430901,  # third offset
+        0x972CF0: 0x2D448901,  # fourth offset
+        0x972D5C: 0x1E20CD00,  # maximum envelope distance
+        0x972D7C: 0x97FB6B5D,  # native sphere search
+        0x972D84: 0x97FB6B82,  # get previous PtrArray
+        0x972D94: 0x97FB6B6C,  # activate current array
+        0x972DB4: 0x97FB6B64,  # restore previous array
+        0x972DBC: 0x97FB6B6D,  # or restore base keeper
+    },
+    "collision director executes active keeper movement": {
+        0x847574: 0xF9400400,  # active keeper
+        0x847580: 0xF9402D01,  # virtual movement
+        0x847584: 0xD61F0020,  # tail branch
+        0x84B284: 0x94000021,  # Octree recursive moving-parts refresh
+        0x84B2A4: 0x7942D048,  # CollisionParts validity flags
+        0x84B2C4: 0xF9000C5F,  # detach from previous list
+        0x84B2D4: 0xB90012E8,  # old list count
+        0x84B2E4: 0x97FFFDE6,  # loose-Octree reinsertion
+        0x84B348: 0x97FFFB02,  # CollisionParts updating
+        0x84B3D4: 0x97FFFB0A,  # move CollisionParts list
+        0x84B9D8: 0xD65F03C0,  # PtrArray keeper movement is RET
+    },
     "scene deletion and asynchronous worker ordering": {
         0x51186C: 0xF000CA0B,  # constructor loads functor target from GOT
         0x511874: 0xF947096B,
