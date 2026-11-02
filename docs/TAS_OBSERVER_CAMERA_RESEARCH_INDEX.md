@@ -114,7 +114,7 @@
 | 観賞用有効viewによるactor更新集合変更 | **ClippingJudgeが全有効viewのfrustum union、LiveActor::endClippedがmovement executorへ再登録** | Observer専用render viewによるTAS gameplay clip集合隔離 |
 | ClippingActorHolderの並列更新 | **3 worker、Event待機、ClippingRequestKeeper反映を確認** | observer書換時のdata race・スレッド更新順・frame-synchronized phase |
 | Camera依存のstage/world先行ロード | **通常stageName/scenarioNo・worldIdによる資源要求を確認。cameraPos直接トリガは未発見** | actor個別resource要求/LOD/描画遅延初期化のcaller検証 |
-| 固定KCHitInfo ringへの実書き込み | **KCollisionServer::checkArrowが+0x10件数と24-byte hit要素を書換** | 外部呼出しとの再入条件・hitからArrowInfo変換区間 |
+| 固定KCHitInfo ringへの実書き込み | **KCollisionServer::checkArrowが+0x10件数と24-byte hit要素を書換。さらに球・矢印・プレイヤー球・円盤の4経路が同じ.data 0x1DD9498を使用** | 全形状を含む衝突queryの再入・スレッド競合条件、hitからArrowInfo変換区間 |
 | 初回衝突の共有scratch | **CollisionDirectorの+0x20/+0x28フィルタと+0x30配下ヒット管理をstart経路が書く** | virtual keeper下流、他使用者・再入性、無条件復元ではない条件 |
 | Collider共有状態 | **BYML gateと3経路を特定** | フレーム内の他使用者・同期・復元前後 |
 | CameraParamTransfer callback | **24B table、二段名前一致、旧/新poserへの間接callback引数を確定** | 他NSOからの登録テーブル/実callbackのwrite set |
@@ -134,7 +134,7 @@
 
 **P0（新規・元地形の安全な参照）**：[地形borrow監査](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md)で元Octreeへの`addCollisionParts`は所属リスト移動が発生すると実命令で確認、観賞用への再登録を不採用。`CollisionDirector::searchCollisionPartsWithSphere(0x84758C)`のbase Octree範囲列挙で元`CollisionParts*`を集め、私有のPtrArray keeperで**非所有参照を持つ方式**を優先する。`validateCollisionPartsPtrArray`で借用配列をセットし、`invalidate`では**配列ptr自体が消されない**のでscene寿命まで保持する。[scene epoch/借用寿命監査](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md)では既存世代チェックはreaderとStage破棄との排他・生存保証にならないと確認。最初は**固定地形、少数のポインタ、ネイティブ衝突queryなし**。主Director所属・件数・active Keeperが不変かを観察する。次にStage出入りの失効を検証し、**その後に**共有scratchとフレーム内同期を解く。
 
-**P0（衝突の共有状態）**：[keeper dispatch/固定scratch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)、[ring書込監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)、[ArrowHitInfo寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)を維持。共有directorと.data固定FixedRingBuffer<KCHitInfo,512>の再入・同期は未証明。C++は編集しない。
+**P0（衝突の共有状態）**：[keeper dispatch/固定scratch監査](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)、[ring書込監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)、[ArrowHitInfo寿命監査](TAS_OBSERVER_CAMERA_ARROW_HIT_RESULT_LIFETIME_AUDIT.md)を維持。共有directorと.data固定FixedRingBuffer<KCHitInfo,512>の再入・同期は未証明。**2026-11-02追補でこの固定ringを球・矢印・プレイヤー球・円盤の4経路が参照する実命令を照合済み**。カメラのArrow queryだけを排他しても不十分。C++は編集しない。
 
 **P1**：`trySwitchLimitObj`の切替とAngleCtrl専有ヒープは[レール詳細監査](TAS_OBSERVER_CAMERA_RAIL_SWITCH_ANGLE_STATE_AUDIT.md)、`CameraAngleUpdateInfo`の出所・値コピーは[ABI監査](TAS_OBSERVER_CAMERA_ANGLE_UPDATE_INFO_ABI_AUDIT.md)、8つのAngleCtrl Nerveと主要4関数の直接書き込みは[副作用監査](TAS_OBSERVER_CAMERA_ANGLE_NERVE_EFFECTS_AUDIT.md)を参照。残るのはAngleCtrlの全callee、sceneInfo/targetの実共有経路。続けて`CameraAngleVerticalCtrl::update`、`FollowLimit::trySwitchLimitObj`、`CameraVerticalAbsorber2DGalaxy::exe*`、水中・キャプチャ・デモ、描画前カリング。
 
