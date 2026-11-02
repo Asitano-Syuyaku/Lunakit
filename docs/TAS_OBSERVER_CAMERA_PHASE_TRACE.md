@@ -43,4 +43,22 @@ authorize native geometry collection, collision queries or camera rendering.
 Hosted ASan/UBSan checks same-thread event association, excluded other-thread
 events, overlap rejection, session transitions, build/version/code/vtable
 guards and trampoline reach. The Switch build and local 1.0.0 NSO static
-checks pass. The phase hooks and trace need Yuzu verification.
+checks pass. The first Yuzu observation is recorded below.
+
+## Yuzu observation after `0c7756f`
+
+The exported session 1 reports 3,504 events, 3,376 overwritten by the
+128-record ring, 0 contention drops, 0 active writers, 0 skipped updates,
+and 0 director events outside the selected same-thread movement. It was
+stopped before export. The retained records include complete update frames
+580–584, each showing native movement begin → camera execute begin/end →
+collision execute begin/end → native movement end, on TLS-derived token
+`84004200`, with scene value `21ac2ac030`, camera director `21ac4863a8`, and
+collision director `21ac4391e0`. These are pointer values, not a lifetime
+guarantee; the thread token is not an OS thread ID.
+
+The trace establishes the recorded ordering for this Yuzu sample and confirms
+that both hooks were reached. Only the last 128 events survived, so it does not
+establish ordering in earlier overwritten frames, every stage or alternate
+update path, all other threads, collision object lifetime or TAS isolation.
+Game health was not separately reported with this trace.
