@@ -72,6 +72,8 @@ E3+0x1E0の2 workerは実名LoadHomeStageResourceThread/WolrdResourceThread、ca
 
 E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5種。別のDestroyToRebootEndは0x50DEA4→0x50D3F0でStage+0xB0の直接deleteは持たない。**追加G1b候補はSequence destructor入口0x50AF7C/0x50E428のtarget Scene値のみの診断**。C++変更/Yuzu実行はしていない。四つの早期ゲートで全native parts寿命を証明したわけでもない。
 
+**StageScene destructorの2入口**：vptr+0x08`0x4C8474`（通常destructor）、+0x10`0x4C85F8`（deleting destructor）。現traceは後者のみhookし、内部`0x4C8608`から通常dtorへ入る。今回のSequence dtorが用いるvirtual+0x10は捕捉するが、他virtual呼出しで通常dtorへ直接入る可能性のカバレッジは未証明。詳しくは[上記監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

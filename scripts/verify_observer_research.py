@@ -810,6 +810,54 @@ def verify(path):
         if fnv64(text[offset:offset + size]) != expected:
             raise ValueError(f"Sequence destructor/DestroyToRebootEnd hash mismatch at {offset:#x}")
     print("PASS: E3/Hakoniwa direct-delete destructor bodies and reboot-end body")
+    # Cross-check all 15 E3 Nerve RTTI names with their executable entries.
+    # Five of them dispatch to the common early Destroy handler; the
+    # DestroyToRebootEnd Nerve has its own distinct execute body.
+    all_e3_nerve_methods = (
+        ("LoadStationedResource", 0x1D96B68, 0x50DDF4),
+        ("PlayStage", 0x1D96BA8, 0x50DE4C),
+        ("EndCard", 0x1D96BE8, 0x50DE54),
+        ("StageSelect", 0x1D96C28, 0x50DE5C),
+        ("Title", 0x1D96C68, 0x50DE64),
+        ("LoadStage", 0x1D96CA8, 0x50DE6C),
+        ("DestroyToReboot", 0x1D96CE8, 0x50DE74),
+        ("DestroyToReset", 0x1D96D28, 0x50DE7C),
+        ("DestroyToMiss", 0x1D96D68, 0x50DE84),
+        ("Destroy", 0x1D96DA8, 0x50DE8C),
+        ("DestroyToReload", 0x1D96DE8, 0x50DE94),
+        ("Miss", 0x1D96E28, 0x50DE9C),
+        ("DestroyToRebootEnd", 0x1D96E68, 0x50DEA4),
+        ("MissCoinSub", 0x1D96EA8, 0x50DEAC),
+        ("MissEnd", 0x1D96EE8, 0x50DEB4),
+    )
+    for state, vptr, expected_method in all_e3_nerve_methods:
+        method = struct.unpack_from("<Q", data, vptr - data_address)[0]
+        typeinfo = struct.unpack_from("<Q", data, vptr - 8 - data_address)[0]
+        nameptr = struct.unpack_from("<Q", data, typeinfo + 8 - data_address)[0]
+        nameoff = nameptr - ro_address
+        actual_name = rodata[nameoff:rodata.index(b"\x00", nameoff)].decode("utf-8")
+        fullname = "E3SequenceNrv" + state
+        expected_name = f"N12_GLOBAL__N_1{len(fullname)}{fullname}E"
+        if method != expected_method or actual_name != expected_name:
+            raise ValueError(f"E3 {state} vptr/RTTI mismatch at {vptr:#x}")
+    # The existing Stage deleting-destructor entry hook only covers +0x10.
+    if (struct.unpack_from("<Q", data, 0x1D8BB88 - data_address)[0] != 0x4C8474 or
+        struct.unpack_from("<Q", data, 0x1D8BB90 - data_address)[0] != 0x4C85F8):
+        raise ValueError("StageScene normal/deleting destructor vtable mismatch")
+    normal_dtor_callers = set()
+    for pc in range(0, len(text) - 3, 4):
+        word = struct.unpack_from("<I", text, pc)[0]
+        if (word & 0xFC000000) not in (0x14000000, 0x94000000):
+            continue
+        d = word & 0x3FFFFFF
+        if d & 0x2000000:
+            d -= 0x4000000
+        if pc + 4*d == 0x4C8474:
+            normal_dtor_callers.add(pc)
+    if normal_dtor_callers != {0x4C8608}:
+        raise ValueError(f"StageScene normal destructor direct caller mismatch: {normal_dtor_callers}")
+    print("PASS: all 15 E3 Nerve RTTI/vptr mappings and StageScene destructor coverage")
+
 
 
 

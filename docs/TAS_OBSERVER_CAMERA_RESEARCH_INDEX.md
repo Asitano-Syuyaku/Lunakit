@@ -8,7 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
-| [TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md) | **E3/Hakoniwaの本体デストラクタもStageを直接破棄する** | 0x50AF7C・0x50E428による2つのNerve迂回破棄、E3全15種のRTTI対応、DestroyToRebootEndは別関数、早期G1b破棄ゲート4種 |
+| [TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md) | **E3/Hakoniwaの本体デストラクタもStageを直接破棄する** | 0x50AF7C・0x50E428による2つのNerve迂回破棄、E3全15種のRTTI対応、DestroyToRebootEndは別関数、StageScene通常/destructor2入口、早期G1b破棄ゲート4種 |
 | [TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md](TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md) | **E3共有5 Nerveは全てDestroy系、早期G1b候補を再評価** | 5つのRTTI→0x50D13C、2つのリソースworkerの関数・実名・再start、対象Scene限定で早期traceを試す条件 |
 | [TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md) | **E3削除workerより先に補助worker完了を待つとは限らない** | +0x1E0 helper内部2 workerはStage削除worker start後に完了確認。E3 handler falseはScene/inner nullでも起こる。0x50D13Cの5 Nerve共用入口では無条件quiesce禁止 |
 | [TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md) | **通常Hakoniwaは中間Nerveを選ぶ** | +0xF0 state初期化でw3=1→+0x31=1、他9 direct callersは0。Wait NerveのScene+0xC0処理、ready=+0x68/+0x40、即時Delete条件、+0x34の0/75はゲーム処理引数 |

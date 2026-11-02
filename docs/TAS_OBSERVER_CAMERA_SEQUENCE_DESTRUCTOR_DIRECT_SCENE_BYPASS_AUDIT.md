@@ -107,6 +107,26 @@ FNV-1a 64bit を実textから独立再計算した：
 
 全text identity/hashおよび3関数fingerprint、vptr、代表ARM64命令はoffline verifierへ追加する。**静的条件に限った完成であり、今回のYuzuがこれらSequence本体dtorを通ったと断定しない。** 実行時にはtraceと誤判定防止のepochが必要。
 
+## 5.1 StageScene本体にも通常/destruct-and-deleteの2入口があり、現在は後者だけhookされる [B/C]
+
+SMO 1.0.0 StageScene primary vptrの実データ：
+
+| ptr VA | 実値 |
+| --- | --- |
+| `0x1D8BB88` (vptr+0x08) | **`0x4C8474`** 通常destructor |
+| `0x1D8BB90` (vptr+0x10) | **`0x4C85F8`** deleting destructor |
+
+~~~asm
+4c85f8: str x19,[sp,#-0x20]!
+...
+4c8608: bl 0x4c8474         ; StageScene native destructor本体
+4c8618: b 0x72d198        ; heap delete/free
+~~~
+
+実text全域の直接B/BLターゲット`0x4C8474`は`0x4C8608`の**1件**。通常のゲーム側destroy actorがこのvirtual+0x08を直接呼ぶpathはこの直接走査だけでは除外できない。現`WindowTASTools.cpp`は`0x4C85F8`の入口をtrace hookしており、**今回のE3/Hakoniwa Sequence dtorによるvirtual+0x10破棄はそこで観測できる**。一方、直接`0x4C8474`へ進む別仮想呼出しはそのhookを通らない。[B/C]
+
+従ってG1bの実装診断は、実Scene所有者の先行4ゲートを主とし、後段の`0x4C85F8`は「deleting destructorに到達」の記録と扱う。**独立の通常destructor `0x4C8474`も将来計測できる候補**だが、二重イベントの区別と先行のquiescence成功検証なしにnative borrowを解禁しない。[I]
+
 ## 6. 残る独立証明の要件
 
 E3資源helper再起動やStageHeap内CollisionParts個別破棄が、Scene自体のデストラクタ開始より先に起こるかはこの15 Nerve列挙だけでは証明できない。ObserverがStage更新中だけ借用する場合でも、同じthreadのスコープと**他threadのScene破棄の順序関係**が必要。最初に安全性を試すのは地形を触らないdummy lease。G1bは破棄前の`readers=0`を反証可能な形式で確認し、G2b/native query/start/renderは未解禁。
