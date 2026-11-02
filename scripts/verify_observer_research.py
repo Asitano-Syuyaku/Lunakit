@@ -118,6 +118,25 @@ CHECKS = {
         0x817A14: 0x540000C1,  # mismatch
         0x817A20: 0x35FFFF48,  # compare until terminating null
     },
+    "native camera and collision director execute registration phase": {
+        0x847074: 0xF94007E1,  # CollisionDirector ctor receives ExecuteDirector*
+        0x847078: 0x90008022,  # rodata page containing Japanese list name
+        0x84707C: 0x913F5C42,  # name "コリジョンディレクター"
+        0x847080: 0xAA1303E0,  # CollisionDirector as IUseExecutor
+        0x847084: 0x94013260,  # registerExecutorUser -> 0x893A04
+        0x847574: 0xF9400400,  # execute reads active keeper
+        0x847580: 0xF9402D01,  # dispatches keeper movement
+        0x831990: 0x14000001,  # CameraDirector::execute -> update
+        0x833A30: 0x9404FA90,  # CameraPoser::movement -> CameraArrowCollider::update
+        0xCA590: 0x94229FB8,   # FollowLimit::movement -> CameraArrowCollider::update
+        0x9D0A6C: 0xF9404800,  # updateKitList gets LiveActorKit
+        0xA69AFC: 0xF9401000,  # executeUpdateList gets ExecuteDirector
+        0x891980: 0xA9BD57F6,  # ExecuteDirector::executeList entry
+        0x4D1834: 0x940F0018,  # updateNormalStateExcludeGraphics -> ExecuteDirector::execute
+        0x9105B4: 0x97FE04B8,  # LiveActorKit::update -> ExecuteDirector::execute
+        0x972D7C: 0x97FB6B5D,  # CameraArrowCollider native range search
+        0x972D94: 0x97FB6B6C,  # native PtrArray keeper activation
+    },
     "native camera candidate buffer is 128 and silently saturates": {
         0x9721A0: 0xF8020C1F,  # this+0x20: zero PtrArray count/capacity header
         0x9721A4: 0x9100C262,  # this+0x30: in-object candidate pointer buffer
