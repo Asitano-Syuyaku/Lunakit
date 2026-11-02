@@ -221,3 +221,20 @@ The fixed 128-record ring retains only a short tail, so even a successful
 comparison covers only retained samples. It does not check TAS inputs, RNG,
 gameplay, other views, camera output after execute or uninstrumented behavior.
 The observer camera itself is not yet enabled.
+
+### Two Yuzu TAS samples
+
+Two repeated runs exported sessions 2 and 3 with no dropped writes, active
+writers, skipped updates or outside events. Both retained eight complete
+main-view snapshots: raw TAS frames 181 through 187, including the distinct
+end-pending observation at 187. Camera pose and projection bits and joystick
+mode match in all eight samples. Earlier records were overwritten, and script
+identity, game state, input, RNG, other views and uninstrumented behavior were
+not recorded or proven identical. The user was instructed to use the same STAS
+and initial state for both runs.
+
+The installed build was compiled before the `tas_total` output was added to
+the source. Its absence does not invalidate the recorded pose values, but
+script length is unknown and no full comparison should pass on that basis.
+The comparator's explicit `--allow-missing-total` option permits examining
+older records while returning an inconclusive status when length is missing.

@@ -27,6 +27,13 @@ left = compare.snapshots(sample(1), -1)
 right = compare.snapshots(sample(2), -1)
 assert compare.compare(left, right)["compared"] == 1
 assert compare.compare(left, right)["differences"] == []
+legacy = sample(1).replace(" tas_total 120", "")
+assert compare.snapshots(legacy, -1)["omitted"] == 1
+legacy_snapshot = compare.snapshots(legacy, -1, allow_missing_total=True)
+legacy_result = compare.compare(legacy_snapshot, right)
+assert legacy_result["compared"] == 1 and legacy_result["missing_total"] == 1 and not legacy_result["differences"]
+different_total = compare.snapshots(sample(2).replace("tas_total 120", "tas_total 121"), -1)
+assert compare.compare(left, different_total)["differences"] == [(42, False)]
 changed = compare.snapshots(sample(2, "40000000"), -1)
 assert compare.compare(left, changed)["differences"] == [(42, False)]
 projection_changed = compare.snapshots(sample(2).replace("41f00000", "420c0000"), -1)
@@ -55,3 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
     result = subprocess.run([sys.executable, str(root / "scripts/compare_observer_tas_camera.py"), str(path), str(path),
                              "--baseline-index", "0", "--candidate-index", "-1"], capture_output=True)
     assert result.returncode == 2 and b"same trace" in result.stderr
+    path.write_text(legacy + "\n" + sample(2))
+    result = subprocess.run([sys.executable, str(root / "scripts/compare_observer_tas_camera.py"), str(path), str(path),
+                             "--baseline-index", "-2", "--allow-missing-total"], capture_output=True)
+    assert result.returncode == 2 and b"unknown script length: 1" in result.stdout
