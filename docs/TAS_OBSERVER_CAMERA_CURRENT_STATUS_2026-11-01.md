@@ -53,6 +53,14 @@
 
 **次の最小実装検証は依然G1b**（地形ポインタ無しのreader/破棄順診断）。その後は**G2a（純正が計算した検索球C/rを値として測定）→G2b（実Stageの地形更新が終わった安全地点を確認後、候補の照合のみ）**と進める。128件を超えたらnativeはsilent dropだがobserverは明示`Failed`にしてnative衝突を呼ばない。
 
+### 2026-11-02：通常更新テーブルの衝突更新順と、二種類の候補収集テスト
+
+[Execute更新テーブルと地形検索フェーズ監査](TAS_OBSERVER_CAMERA_EXECUTE_TABLE_COLLISION_PHASE_AUDIT.md)で、固定OdysseyDecompの`更新`テーブルには**カメラ→クリッピング/センサー→コリジョン地形→コリジョンディレクター→プレイヤー**という登録順序があることを確認。また実NSOの`CollisionDirector::CollisionDirector(0x846950)`から`registerExecutorUser(0x893A04)`へのBLと`"コリジョンディレクター"`というrodataが一致。`CameraDirector::execute(0x831990)`は`update(0x831994)`へ分岐し、`CameraPoser::movement`／`CameraPoserFollowLimit`は`CameraArrowCollider::update`を呼ぶ経路を持つ。
+
+**重要：観賞用の地形検索を「CollisionDirector::execute完了後」に置くと、その場のOctree更新後を参照できる可能性があるが、早い段階の純正CameraArrowColliderと同一フレームの候補を比べても、参照する地形の更新世代が違い得る。** 従って、①post-CollisionDirectorの安全・元Director不変テストと、②純正と同じSnapshot世代での候補一致テストを別々に設計する。全stageの実行順・他スレッド排他は未証明。
+
+`scripts/verify_observer_research.py`に**17命令・7 BL分岐先**の新たな機械的ガードを追加し、同一`main-100`で照合PASS。実機/Yuzuもnative地形検索も実行していない。次は**G1b（native pointerゼロのreader診断）→G2-PhaseTrace（Camera/CollisionDirectorの値のみのentry/exit trace）→G2a（検索球の値）→G2b（同一snapshotの候補収集）**を維持する。
+
 ## 1. 目的を一文で
 
 **TASが使うカメラ・入力・プレイヤーの移動方向・物理・ゲーム進行はそのままに、物理コントローラーで操作できるマリオ追従の観賞用視点を画面に表示する。** 壁への衝突、角度・距離制限、ステージごとのレール／水中／2D／演出制限は、可能な限りSMOの純正カメラ処理を使いたい。
