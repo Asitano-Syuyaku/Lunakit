@@ -130,6 +130,8 @@ TAS Tools の `Check native draw code` ボタンはこの照合を実行し、�
 
 `include/camera/ObserverPrivateScene.h` は、別途構築された未使用Directorと入力ホルダーに、元scene infoのコピーと専用入力を設定する部品。これにより後から参照先だけ差し替えるのではなく、将来のカメラ生成時に専用入力を渡せる形を用意する。collision・target等のサービスは共有ポインタのままであり、これをもってカメラを開始・更新してよいわけではない。Directorやホルダーの生成と生存期間の管理は未実装。
 
+`include/camera/ObserverPrivateNative.h` は、1.0.0のbuild IDと実命令の先頭を照合してから、専用Director・入力ホルダーのnativeコンストラクタ、入力のsetter/getter、カメラ生成関数を取得する。異なる版や書換を検出したら全関数ポインタを空にして拒否する。`tests/test_observer_private_native.py` は異常条件を、`scripts/verify_observer_research.py` は手元の1.0.0本体を検査する。実ゲームへの接続はなく、コンストラクタ呼出し時のABI・メモリ所有・副作用は別途検証する必要がある。
+
 1.0.0の `CameraInputHolder::getInput` への直接B/BLを再走査すると15箇所あり、うち1箇所は `CameraDirector::getCameraInput` のtail call、14箇所はカメラ側からのBLだった。14箇所のうち13箇所は戻り値から仮想関数を呼び、1箇所は `SnapShotCameraCtrl::update` へ `ICameraInput*` として渡す。間接呼び出し・配列への直接アクセスや他モジュールまでは網羅していないため、これだけで任意の入力実装の全経路での安全性は保証しない。
 
 TAS Tools の `Observer camera diagnostics (read-only)` には、現在のビュー数、入力スロット数、各ビューのカメラ名・有効状態・チケット優先度・衝突無効フラグ・入力種別と、観賞用カメラの事前検査結果を表示する。複数ビューが存在する場合は、view 0 と poser を共有しているかも表示する。`Write camera check to log` で事前検査結果をデバッグログに出せる。表示と記録は現在の状態を読み取るだけで、カメラや入力の更新・変更は行わない。`tests/test_observer_camera_diagnostics.py` は画面表示処理を模擬オブジェクトで検証する。事前検査結果の実ゲーム上での正しさは未検証。

@@ -81,6 +81,17 @@ def verify(path):
        text[0x75C238:0x75C248].hex() != "ed33bb6deb2b016de923026df44f03a9":
         raise ValueError("native draw helper prefix mismatch")
     print("PASS: complete StageScene::drawMain digest and native helper prefixes")
+    private_prefixes = {
+        0x830EEC: "f50f1df8f44f01a9fd7b02a9fd830091",
+        0x832478: "f44fbea9fd7b01a9fd430091f403012a",
+        0x831F60: "002c40f973010014082c40f9010100f9",
+        0x831F74: "082c40f9080540f901d922f8c0035fd6",
+        0x831860: "ffc301d1fa6702a9f85f03a9f65704a9",
+    }
+    for address, expected in private_prefixes.items():
+        if text[address:address + 16].hex() != expected:
+            raise ValueError(f"private camera helper mismatch at {address:#x}")
+    print("PASS: private camera native function prefixes")
     for label, checks in CHECKS.items():
         for address, expected in checks.items():
             actual = struct.unpack_from("<I", text, address)[0]
