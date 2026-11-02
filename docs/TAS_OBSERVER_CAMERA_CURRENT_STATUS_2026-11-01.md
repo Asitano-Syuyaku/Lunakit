@@ -8,7 +8,7 @@
 
 ## 資料を取り込んだ後の独立確認と判断
 
-手元の1.0.0 NSOの全体・textハッシュを照合し、カメラ生成時の共有scene info、viewの有効判定、衝突時の共有領域への書き込み、主描画とChromakeyの同じスタック引数、GPU query結果のeffect状態への経路を個別に逆アセンブルして確認した。選んだ命令の照合は `scripts/verify_observer_research.py /path/to/main-100`（Python `lz4` が必要）でも再実行できる。手元の1.0.0では25命令が一致し、別バージョンのNSOは同一性検査で拒否した。**これらは一部の静的証拠の確認であり、資料全体の検証や実行時の安全性の証明ではない。**
+手元の1.0.0 NSOの全体・textハッシュを照合し、カメラ生成時の共有scene info、viewの有効判定、衝突時の共有領域への書き込み、主描画とChromakeyの同じスタック引数、GPU query結果のeffect状態への経路を個別に逆アセンブルして確認した。選んだ命令の照合は `scripts/verify_observer_research.py /path/to/main-100`（Python `lz4` が必要）でも再実行できる。手元の1.0.0では対象命令が一致し、別バージョンのNSOは同一性検査で拒否した。**これらは一部の静的証拠の確認であり、資料全体の検証や実行時の安全性の証明ではない。**
 
 この根拠に基づき、観賞用viewをゲームへ有効登録する方式、共有衝突状態の対策なしに複製カメラを開始・更新する方式、描画の追加実行は現段階では採用しない。主描画のローカルCamera/Projectionを使う方式は調査候補として採用するが、GPU→CPUのフィードバック、参照寿命と他の利用者を確認するまでゲームへの接続は行わない。未開始cloneの生成成功は、開始や更新の安全性を意味しない。
 
@@ -103,6 +103,12 @@
 - 純正`CameraDirector::update`を観賞用のために二度実行すると、target／switcher／衝突等も二重更新する可能性がある。
 
 **描画を分離しても、純正カメラの「計算・衝突」をもう一つ安全に走らせる課題は別に残る。**
+
+#### 追加調査：専用CollisionDirectorの構築候補
+
+1.0.0の `CollisionDirector` コンストラクタ `0x846950` は独立した結果バッファ群を確保する一方、`0x847084` で `registerExecutorUser` を必ず呼ぶ。ここにnullのExecuteDirectorを渡すと、下流 `0x8916AC` でnullを参照する命令に到達する。元ゲームのExecuteDirectorを渡せば元の実行リストへの登録が発生し得るため、そのまま流用しない。
+
+`ExecuteDirector(0)` のnativeコンストラクタ `0x891158` は更新・描画テーブル数を0に初期化し、`registerUser 0x891698` は両数が0なら登録ループを通らず戻る。**未接続の専用ExecuteDirectorと専用CollisionDirectorを組み合わせる案**は調査候補だが、下位コンストラクタの全副作用や寿命、共有geometry、固定ring bufferは未解決。`CollisionDirector` の初期化は `0x15000` バイトの領域を3回確保し、さらに少なくとも `0x2800` バイトの配列を2回確保するため、従来の複製試験よりメモリを使う。これらは静的命令上の確認であり、まだ生成や衝突照会を試していない。
 
 根拠：[初期化キャッシュ](TAS_OBSERVER_CAMERA_SCENEINFO_INIT_CACHE_AUDIT.md)／[初回衝突の共有scratch](TAS_OBSERVER_CAMERA_START_COLLISION_SHARED_SCRATCH_AUDIT.md)／[keeper分岐と固定scratch](TAS_OBSERVER_CAMERA_KEEPER_DISPATCH_STATIC_SCRATCH_AUDIT.md)／[リングバッファ実書込](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)。
 

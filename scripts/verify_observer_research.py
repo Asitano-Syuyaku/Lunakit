@@ -34,6 +34,19 @@ CHECKS = {
         0x853A24: 0xB900118B,  # str w11, [x12, #0x10]
         0x853A34: 0xF9000909,  # str x9, [x8, #0x10]
     },
+    "collision constructor registers through an executor": {
+        0x846990: 0x52A00034,  # mov w20, #0x10000
+        0x846998: 0x72880014,  # movk w20, #0x4000
+        0x8469D4: 0x91400695,  # add x21, x20, #1, lsl #12
+        0x8469EC: 0x97FB99CE,  # first large buffer allocation
+        0x846A6C: 0x97FB99AE,  # second large buffer allocation
+        0x846AEC: 0x97FB998E,  # third large buffer allocation
+        0x847074: 0xF94007E1,  # ldr x1, [sp, #8] (executor)
+        0x847084: 0x94013260,  # bl registerExecutorUser
+        0x893A10: 0x17FFF722,  # b ExecuteDirector::registerUser
+        0x8916AC: 0xB9400EA8,  # ldr w8, [x21, #0xc]
+        0x8916E8: 0xB9401AA8,  # ldr w8, [x21, #0x18]
+    },
     "draw and chromakey share local camera arguments": {
         0x4CCEC8: 0x910103E3,  # add x3, sp, #0x40
         0x4CCECC: 0xD10383A4,  # sub x4, x29, #0xe0
