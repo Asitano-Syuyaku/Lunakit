@@ -352,6 +352,45 @@ CHECKS = {
         0x5BF9D8: 0x2A1F03E0,  # no-op returns zero
         0x5BF9DC: 0xD65F03C0,  # no-op ret
     },
+    "both Sequence destructors bypass delete Nerves": {
+        0x50AF7C: 0xD100C3FF,  # E3 normal destructor entry
+        0x50AFA8: 0xF9405A68,  # E3+0xb0 Scene
+        0x50AFB4: 0xF9406114,  # Scene+0xc0
+        0x50AFC0: 0x940C047F,  # ready
+        0x50AFCC: 0x940C0459,  # native Scene helper init
+        0x50AFD8: 0x940C0468,  # native Scene helper update
+        0x50AFE0: 0x940C0477,  # ready recheck
+        0x50AFE4: 0x3607FF80,  # native wait loop
+        0x50AFE8: 0xF9405A60,  # E3+0xb0 Scene
+        0x50AFF0: 0xF9400008,  # Scene vptr
+        0x50AFF4: 0xF9400908,  # Scene deleting destructor slot
+        0x50AFF8: 0xD63F0100,  # direct Stage delete BLR
+        0x50AFFC: 0xF9005A7F,  # E3+0xb0 null after dtor
+        0x50B0C0: 0xF81E0FF3,  # E3 deleting destructor entry
+        0x50B0D0: 0x97FFFFAB,  # invokes normal E3 destructor
+        0x50E428: 0xD100C3FF,  # Hakoniwa normal destructor entry
+        0x50E454: 0xF9405A68,  # Hakoniwa+0xb0 Scene
+        0x50E45C: 0xB40002C8,  # Scene null short circuit
+        0x50E460: 0xF9406114,  # Scene+0xc0
+        0x50E46C: 0x940BF754,  # ready
+        0x50E478: 0x940BF72E,  # native Scene helper init
+        0x50E484: 0x940BF73D,  # native Scene helper update
+        0x50E488: 0xF9410260,  # Sequence+0x200
+        0x50E494: 0x940BF74A,  # ready recheck
+        0x50E49C: 0xF9405A60,  # Hakoniwa+0xb0 Scene
+        0x50E4A4: 0xF9400008,  # Scene vptr
+        0x50E4A8: 0xF9400908,  # deleting destructor slot
+        0x50E4AC: 0xD63F0100,  # direct Stage delete BLR
+        0x50E4B0: 0xF9005A7F,  # Hakoniwa+0xb0 null after dtor
+        0x50E5B8: 0xF81E0FF3,  # Hakoniwa deleting dtor entry
+        0x50E5C8: 0x97FFFF98,  # calls normal Hakoniwa dtor
+        0x50DEA4: 0xF9400020,  # E3 DestroyToRebootEnd Nerve wrapper
+        0x50DEA8: 0x17FFFD52,  # tail to 0x50D3F0, not early Destroy entry
+        0x50D3F0: 0xF81E0FF3,  # separate post-destroy state entry
+        0x50D400: 0xF940DE60,  # E3+0x1b8, not +0xb0
+        0x50D4E4: 0xF84207F3,
+        0x50D4E8: 0xD65F03C0,
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -604,6 +643,13 @@ def verify(path):
         0x1DDC620: 0x84B9C8,  # PtrArray keeper vptr+0x08: no-op add
         0x1E54DB0: 0x50A454,  # E3 helper resource worker A callback
         0x1E54DB8: 0x50A618,  # E3 helper WorldList worker B callback
+        0x1E54DC0: 0x1D96418,  # E3Sequence vtable GOT
+        0x1D96430: 0x50AF7C,  # E3Sequence normal destructor
+        0x1D96438: 0x50B0C0,  # E3Sequence deleting destructor
+        0x1E54DE0: 0x1D96FE0,  # HakoniwaSequence vtable GOT
+        0x1D96FF8: 0x50E428,  # Hakoniwa normal destructor
+        0x1D97000: 0x50E5B8,  # Hakoniwa deleting destructor
+        0x1D96E68: 0x50DEA4,  # E3 DestroyToRebootEnd is separate Nerve
         0x1E54DD0: 0x50B988,  # E3 first AsyncFunctorThread callback
         0x1E54DD8: 0x50BAFC,  # E3 delete AsyncFunctorThread callback
         0x1DFEFD8: 0x1DFEEE8,  # Nerve A pointer
@@ -753,6 +799,18 @@ def verify(path):
         if fnv64(text[offset:offset + size]) != expected:
             raise ValueError(f"E3 native Destroy/resource function fingerprint mismatch at {offset:#x}")
     print("PASS: E3 early Destroy gate and two resource worker full-function digests")
+    # Two Sequence object destructors can delete owned Scene directly, without
+    # entering their async delete-worker Nerve / early Destroy Nerve handlers.
+    sequence_destructors = (
+        (0x50AF7C, 0x13C, 0xB12D2CF5389E2924),
+        (0x50E428, 0x188, 0x92FA2FB290E31AED),
+        (0x50D3F0, 0x0FC, 0x4F4256999447923D),
+    )
+    for offset, size, expected in sequence_destructors:
+        if fnv64(text[offset:offset + size]) != expected:
+            raise ValueError(f"Sequence destructor/DestroyToRebootEnd hash mismatch at {offset:#x}")
+    print("PASS: E3/Hakoniwa direct-delete destructor bodies and reboot-end body")
+
 
 
 

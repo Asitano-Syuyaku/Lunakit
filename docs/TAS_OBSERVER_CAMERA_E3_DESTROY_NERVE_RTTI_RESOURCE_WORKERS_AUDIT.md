@@ -65,3 +65,7 @@
 | helper WorldList worker B | 0x50A618 / 0x15C | 0x2A521E4D8A9A2663 |
 
 0x50D13Cの入口8Bは **F5 0F 1D F8 F4 4F 01 A9**（str x21,[sp,#-0x30]!; stp x20,x19,[sp,#0x10]）で、どちらもPC相対命令ではない。ただし実際のtrampolineやbranch reachabilityは既存ObserverSceneTraceSiteの別検査が必要。関数ハッシュは同バージョンでの一致検証であって安全性の証明ではない。
+
+### 2026-11-02: Destroy Nerveとは独立のSequenceデストラクタに注意
+
+[本体デストラクタによる直接Stage破棄の新監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)で、E3Sequence::~ `0x50AF7C`がE3+0xB0 Sceneを`0x50AFF8`から仮想削除するパスを確認。これは共通Destroy Nerve `0x50D13C`、削除worker `0x50D3B4`を通過しない。HakoniwaSequence::~にも`0x50E428→0x50E4AC`の同形がある。さらにE3には6番目のDestroy名`DestroyToRebootEnd`があるが、これは`0x50DEA4→0x50D3F0`の別ルーチンに進む。**5つの共通Destroy Nerveが全E3 Nerve/全破棄経路を網羅するという解釈を禁止**。G1bにはSequence destructorの別観測が必要。

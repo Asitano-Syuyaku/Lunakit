@@ -135,3 +135,7 @@ llvm-objdump -d --start-address=0x9f2060 --stop-address=0x9f20b0 text.o
 `scripts/verify_observer_research.py`に**37命令ワードと9個の.data参照**を新規ガードとして追加。確認済みの分岐targetとregister/field関係を組み合わせて解釈する。静的ガードは実行時の全スケジュール保証ではない。
 
 **結論**：削除stateへの標準的なSeq Nerve登録・virtual update経路を実証でき、**通常base update経路ではmovement後にPrepare/Deleteが実行され得る**ことを限定付きで確定した。中間待機Nerve・pending Scene・他thread/別pathはなおG1bの反証対象。
+
+### 2026-11-02: HakoniwaSequence本体destructorの迂回パス
+
+[本体デストラクタ監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)で、HakoniwaSequence::~`0x50E428`は`+0xB0`にSceneが残ると`0x50E4AC`で直接Scene deleting destructorを呼び、`0x50E4B0`でポインタをクリアする。削除state`+0xF0`はさらに後で解体される。従って`0x511ABC/0x511AEC`に修正しても**すべてのStage破棄前イベントを観測できるわけではない**。別のG1b候補0x50E428をvalue-only診断し、native地形borrowは安全性検証まで禁止。

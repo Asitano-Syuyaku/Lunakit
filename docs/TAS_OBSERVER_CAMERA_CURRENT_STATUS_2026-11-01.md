@@ -66,6 +66,12 @@ Prepare `0x511ABC`の`state+0x31`がゼロなら直接Delete Nerve `0x511AEC`へ
 
 E3+0x1E0の2 workerは実名LoadHomeStageResourceThread/WolrdResourceThread、callbacks 0x50A454/0x50A618。プレイヤーモデル・Sand/City home stage resources・SystemData/WorldList関連で、完了後にhelper経由で再startされ得る。直接のCollisionParts参照は確認されていないが、下位resource heapの副作用は未解明。今回もC++変更／Yuzu実行なし。
 
+### 2026-11-02 / P0: E3とHakoniwaのSequence destructorが直接StageSceneを破棄
+
+[新しい15 Nerve・Sequence destructor監査](TAS_OBSERVER_CAMERA_SEQUENCE_DESTRUCTOR_DIRECT_SCENE_BYPASS_AUDIT.md)。E3Sequence::~（0x50AF7C、vtable 0x1D96430）はE3+0xB0 Sceneが残っていれば0x50AFF8でScene deleting destructorを直接呼ぶ。HakoniwaSequence::~（0x50E428、vtable 0x1D96FF8）も同様に0x50E4ACから直呼出し、かつready待機中に0x810E2Cの追加処理がある。**どちらも通常Delete Nerve / Stage削除workerのフックを通る必要がない**。既存Stage dtor入口0x4C85F8は観測点としては有効でも借用停止には遅い。
+
+E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5種。別のDestroyToRebootEndは0x50DEA4→0x50D3F0でStage+0xB0の直接deleteは持たない。**追加G1b候補はSequence destructor入口0x50AF7C/0x50E428のtarget Scene値のみの診断**。C++変更/Yuzu実行はしていない。四つの早期ゲートで全native parts寿命を証明したわけでもない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
