@@ -16,7 +16,7 @@
 
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
-この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。調査対象コミット`388fb921df8c9b60e0693acad8f0ed13ce8f372f`では、**未登録・未開始cloneと空の専用CollisionDirectorを構築**している。ユーザー報告では専用入力・空Director使用の未開始カメラをYuzuで生成でき、その後もゲーム画面とマリオは動作した。一方、`ObserverPrivateColliderCheck`の新規内部参照確認は**まだYuzu/実機で未実行**。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
+この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
 
 **2026-11-02の新しいP0**：
 
@@ -25,7 +25,7 @@
 
 **共有scratchの追加確認**：[KCollisionリング監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)の2026-11-02追補で、**球・矢印・プレイヤー用球・円盤の4経路**が同じ`.data 0x1DD9498`を使うと実命令で照合。**カメラの矢印queryだけを排他しても、他形状のゲーム側queryとの競合は除外できない**。本物のcollision queryは引き続き未解禁。
 
-**直近の検証順**：①新しい`ObserverPrivateColliderCheck`が`Matched`を返すか、②固定地形を範囲列挙して元Director/list/parts所属が変わらないか（まだnative queryしない）、③Stage出入りで借用参照を正しく失効させられるか、④**その後**に`KCollision`共有scratchの非再入/スレッド同期を確認して最小衝突query。観賞用描画のGPUフィードバックは別P0で、単一pass行列差替え方式が研究候補のまま。
+**直近の検証順**：①`ObserverPrivateColliderCheck`のYuzu試験は成功、実機は未確認。②固定地形の範囲列挙前にSceneとpartsの寿命・同期地点を確認し、元Director/list/parts所属が変わらないか検証する（まだnative collision queryしない）。③Stage出入りの参照失効と、④`KCollision`共有scratchの非再入/スレッド同期を確認してから最小衝突queryを検討する。観賞用描画のGPUフィードバックは別P0で、単一pass行列差替え方式が研究候補のまま。
 
 この追記は**研究成果の更新のみ**で、C++・ゲーム実行・Yuzu実行を行っていない。
 

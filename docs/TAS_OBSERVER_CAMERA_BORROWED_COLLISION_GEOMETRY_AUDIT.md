@@ -77,10 +77,20 @@ Octreeの実vtable `vptr+0x50` は`0x84AF54`。その先`0x84AF5C`はnode内部�
 
 なお**この「範囲列挙」は`KCollisionServer::checkArrow`を呼ばない**ので、[KCollision fixed scratch監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)の共有ringをこの関数自体が使う証拠はない。ただしOctree/CollisionPartsの更新との競合やdelegate副作用まで読取り専用と証明したわけではない。
 
+### 追加検証：null filterでは特殊用途の衝突物を省く
+
+SMO 1.0.0の実命令を追加確認。`searchCollisionPartsWithSphere`は`0x847598`で引数のfilterを検索情報の`+0x08`に保存する。Octreeの各候補は`0x84afa8`から`alCollisionUtil::isInvalidParts(0x84d064)`に渡され、**partsの`+0x140`が非nullかつfilterがnullなら、`0x84d074 → 0x84d0c8`でinvalid扱い**となりcallbackに渡らない。ビルドで実際に使うvendorヘッダーでは`+0x140`は`mSpecialPurpose`。`mConnectedSensor`は`+0x138`で、ゲーム本体の`getConnectedHost(0x8477a8)`も`+0x138`をsensor host取得へ渡す。
+
+そのため、**filterをnullにするだけでは、特殊用途が設定された衝突物を収集できない**。それらがどの実ステージでカメラの壁判定に必要かは未検証。filterを渡すと`0x84d0ac`でその仮想関数が呼ばれるので、適切なfilterの意味・共有状態・副作用を別途確認する必要がある。既存filterを無条件に使ったり、候補収集成功を完全な地形集合の証明としたりしない。`scripts/verify_observer_research.py`に関連命令の再検証を追加した。
+
+さらに同じ版の純正`CameraArrowCollider::update`では、`0x973b10–0x973b18`で`CameraCollisionPartsFilter`を構築する静的オブジェクトを、`0x9725b4–0x9725b8`で取得し、`0x972d64–0x972d7c`から地形収集のfilter引数へ渡すことを確認した。このfilterの`isInvalidParts(0xa49c6c)`は、特殊用途名がnullならinvalidにせず、nullでなければ`CameraMoveLimit`との文字列比較が一致するものだけをinvalidにしない。文字列と比較関数も実NSOで確認済み。
+
+つまり、**null filterでは純正カメラが対象にする`CameraMoveLimit`付きの衝突物が候補から落ち得る**。今後の候補は純正と同じ意味の専用filterを使うことだが、純正filterの構築・呼び出し、元partsと文字列の生存期間、ステージ固有の挙動は未検証。filter単体がこの実装どおりであっても、検索全体の非干渉を保証するものではない。
+
 ## 5. 具体的な段階的実装・検証案 [I]
 
 **Gate A: 現段階では衝突問い合わせをしない**
-1. 既存[ObserverPrivateColliderCheck.h](../include/camera/ObserverPrivateColliderCheck.h)の読取り専用checkerが`Matched`になることをYuzuで確認。未実行のテストを成功済みとしない。
+1. 既存[ObserverPrivateColliderCheck.h](../include/camera/ObserverPrivateColliderCheck.h)の読取り専用checkerをYuzuで試験し、`collider=0`（Matched）とゲーム継続を確認済み。実機・衝突queryの安全性は未検証。
 2. scene更新スレッドの**地形管理が落ち着いた時点**で、元Directorの`searchCollisionPartsWithSphere`に**副作用のない収集callback**を渡して、ステージ世代付きの`CollisionParts*`一覧を観賞用の**別所有配列**に構築。最初は固定地形、限られた半径。繰返し取得する場合は元Octreeや配列を並行変更しない。
 3. 収集したポインタの数、アドレス、元`CollisionParts+0x18`所属リスト、元Octreeの管理件数、元Directorの`activeKeeper+0x08`等の**前後差分を取得**。元ゲームの同じポインタを別Octreeに`addCollisionParts`する操作はしない。
 4. 私有Directorに`validateCollisionPartsPtrArray`で私有配列を一度セットし、**問い合わせを一切しないまま`invalidate`でactiveだけ戻す**。borrowed配列・Directorは**同じシーン寿命で所有**。単純に`invalidate`だけでは借用ポインタがクリアされないので解放順は別に保証。

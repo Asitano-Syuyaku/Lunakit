@@ -158,6 +158,33 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if symbols.strip():
         raise SystemExit("unexpected private collision creation dependency: " + symbols.strip())
+    source.write_text('#include "camera/ObserverCollisionCandidateCollector.h"\n'
+                      'ObserverCollisionCandidateCollector<128> candidates;\n'
+                      'sead::IDelegate1<al::CollisionParts*>* get() { return &candidates; }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] not in rtti]
+    if unexpected:
+        raise SystemExit("unexpected collision collector dependency: " + ", ".join(unexpected))
+    source.write_text('#include "al/Library/Collision/CollisionParts.h"\n'
+                      'static_assert(__builtin_offsetof(al::CollisionParts,mConnectedSensor)==0x138);\n'
+                      'static_assert(__builtin_offsetof(al::CollisionParts,mSpecialPurpose)==0x140);\n'
+                      'static_assert(__builtin_offsetof(al::CollisionParts,mIsValidatedByUser)==0x168);\n'
+                      'static_assert(__builtin_offsetof(al::CollisionParts,mIsValidatedBySystem)==0x169);\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    source.write_text('#include "camera/ObserverCameraPartsFilter.h"\n'
+                      'ObserverCameraPartsFilter filter;\n'
+                      'al::CollisionPartsFilterBase* get() { return &filter; }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] not in rtti | {"strcmp"}]
+    if unexpected:
+        raise SystemExit("unexpected camera collision filter dependency: " + ", ".join(unexpected))
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],

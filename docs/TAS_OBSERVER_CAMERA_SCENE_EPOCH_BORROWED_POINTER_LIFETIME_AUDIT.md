@@ -77,7 +77,7 @@ Scene更新/描画 worker A             Scene初期化・破棄側 B
 
 ## 6. 次に行う小さな検証（未実施）
 
-1. **最初**: 最新HEADに追加された`ObserverPrivateColliderCheck`が実機/Yuzuで`Matched`になるか。専用Directorへの参照が正しいことを検査。失敗なら次へ進まない。read-only checkerが`Matched`でも**実生存の保証ではない**。
+1. **最初**: `ObserverPrivateColliderCheck`はYuzuで`Matched`を確認済み。実機では未検証。read-only checkerが`Matched`でも**実生存の保証ではない**。
 2. **次**: Native queryなしで、Scene更新スレッドの安全な地点に限り`searchCollisionPartsWithSphere`から少量の固定地形`CollisionParts*`を収集し、before/afterの元リストcount、`CollisionParts+0x18`所属、元Director active keeperが不変か確認。
 3. **次**: 同じStage中に借用PtrArrayをprivate keeperへ渡すだけの試験。**queryしない**。active切替・戻し、borrowed PtrArray寿命、元Director不変を確認。
 4. **次**: 借用したままStageを出入りする試験。新sceneの生成が開始される前に旧borrowを未使用・退役させ、解放中に元partsへアクセスしないことを確認。

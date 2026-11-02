@@ -13,6 +13,8 @@ from pathlib import Path
 
 EXPECTED_NSO = "e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a"
 EXPECTED_TEXT = "ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d"
+EXPECTED_RODATA = "f55601eea545f1587cb906c269a74c482a3c30f0676d27733c07ae653ec83e58"
+EXPECTED_DATA = "761fa2b864f93c5f903c69506cd5790b60f0420acb63793d9fd718c2c8178586"
 
 # Selected instruction words supporting the design boundaries. These are not
 # comprehensive call-graph or side-effect checks.
@@ -61,6 +63,96 @@ CHECKS = {
         0x8496B0: 0xF800C29F,  # disk: reset ring
         0x8496D0: 0xAA1403E4,  # disk: pass ring
     },
+    "borrowed geometry ownership and membership": {
+        0x847598: 0xA9000FE1,  # search stores position and filter in check info
+        0x8475A4: 0xF9400800,  # search uses base keeper
+        0x8475B0: 0xF9402908,  # search virtual slot
+        0x8475B8: 0xD63F0100,  # dispatch search
+        0x8475CC: 0xF9000501,  # retain caller's array pointer
+        0x8475D4: 0xF9000408,  # activate private keeper
+        0x8475DC: 0xF9400808,  # restore base keeper
+        0x8475E0: 0xF9000408,  # does not clear borrowed array pointer
+        0x84A010: 0xF9400E95,  # old list owner
+        0x84A020: 0xF9000E9F,  # clear old owner
+        0x84A024: 0x97FB8DC7,  # remove from old list
+        0x84A03C: 0xF9000E93,  # set new owner
+        0x84A040: 0x97FB8DBA,  # insert into new list
+        0x84B7B0: 0xF94006A8,  # keeper's borrowed array
+        0x84B7E8: 0xF8787900,  # get borrowed CollisionParts
+        0x84B800: 0x97FFF4E6,  # invoke collision on borrowed parts
+    },
+    "geometry search excludes special-purpose parts without a filter": {
+        0x84AFA8: 0x9400082F,  # search calls isInvalidParts
+        0x84AFBC: 0x94000845,  # search checks bounding-sphere distance
+        0x84AFC4: 0xF9400268,  # candidate callback vtable
+        0x84AFD4: 0xD63F0100,  # invoke candidate callback
+        0x84D068: 0xF940A109,  # parts+0x140: special-purpose pointer
+        0x84D06C: 0xB4000069,  # no special purpose: continue validity checks
+        0x84D070: 0xF9400429,  # check-info+0x08: filter
+        0x84D074: 0xB40002A9,  # special purpose and no filter: invalid
+        0x84D078: 0x7942D109,  # collision validity flags
+        0x84D090: 0xF9400420,  # optional filter
+        0x84D094: 0xB4000160,
+        0x84D0A4: 0xF9400129,  # filter virtual function
+        0x84D0AC: 0xD63F0120,
+        0x84D0C8: 0x320003E0,  # return invalid
+    },
+    "native camera search uses CameraMoveLimit filter": {
+        0x973B00: 0xF000D813,  # static camera collision context
+        0x973B04: 0x9136C273,
+        0x973B10: 0x91002260,  # construct filter at context+8
+        0x973B18: 0x94035850,
+        0x9725B4: 0x9000D835,  # use the same context
+        0x9725B8: 0x9136C2B5,
+        0x972D64: 0x910022A3,  # pass its filter to search
+        0x972D7C: 0x97FB6B5D,
+        0xA49C6C: 0xF940A021,  # special-purpose name
+        0xA49C70: 0xB4000141,  # null name: accepted
+        0xA49C7C: 0x90006F60,  # CameraMoveLimit string page
+        0xA49C80: 0x91290400,
+        0xA49C84: 0x97F73761,  # al::isEqualString
+        0xA49C88: 0x52000008,  # mismatch means invalid
+        0xA49C98: 0x2A1F03E8,  # no special-purpose: valid
+        0x817A08: 0x39400008,  # isEqualString reads both names
+        0x817A0C: 0x39400029,
+        0x817A14: 0x540000C1,  # mismatch
+        0x817A20: 0x35FFFF48,  # compare until terminating null
+    },
+    "scene deletion and asynchronous worker ordering": {
+        0x51186C: 0xF000CA0B,  # constructor loads functor target from GOT
+        0x511874: 0xF947096B,
+        0x5118A0: 0xA90057EA,  # functor vptr and target object
+        0x5118A4: 0xA9017FEB,  # functor target method and adjustment
+        0x5118A8: 0x9414687A,  # create asynchronous functor thread
+        0x5118AC: 0xF90016B3,  # retain thread
+        0x5119C4: 0xF9400C08,  # prepare: get owning sequence
+        0x5119C8: 0xF9003D1F,  # clear its current scene pointer
+        0x511A78: 0xF9401660,  # deletion state gets async worker
+        0x511A7C: 0x94146874,  # start worker
+        0xA2BBC0: 0xF9400A60,  # worker gets functor
+        0xA2BBC8: 0xF9400108,  # functor virtual call
+        0xA2BBCC: 0xD63F0100,
+        0xA2BBD4: 0x39006268,  # worker marks done after functor
+        0x511B54: 0xA9408408,  # functor gets target object and method
+        0x511B5C: 0x8B890500,  # apply member-pointer this adjustment
+        0x511B60: 0x36000069,  # virtual vs direct member method
+        0x511B6C: 0xD61F0020,  # branch to method
+        0x5118D4: 0xF9401260,  # deleteScene gets old scene
+        0x5118E0: 0xF9400908,  # stage scene deleting-destructor slot
+        0x5118E4: 0xD63F0100,
+        0x5118E8: 0xF900127F,  # clear old scene after destructor
+        0x5118F8: 0x1410965C,  # then destroy scene heap
+        0x9372B8: 0x9404D0AE,  # scene heap, resource-heap branch
+        0x9372EC: 0x1404D0A1,  # scene heap, non-resource branch
+        0xA6B580: 0xF9400E60,  # MemorySystem gets scene heap
+        0xA6B588: 0xF9401108,  # heap destruction virtual slot
+        0xA6B58C: 0xD63F0100,
+        0xA6B590: 0xF9000E7F,  # clears heap pointer afterwards
+        0x50BB0C: 0xF9405A60,  # alternate E3 sequence gets its scene
+        0x50BB18: 0xF9400908,  # alternate scene deleting-destructor slot
+        0x50BB1C: 0xD63F0100,
+        0x50BB60: 0x1410ADC2,  # alternate path destroys scene heap
+    },
     "draw and chromakey share local camera arguments": {
         0x4CCEC8: 0x910103E3,  # add x3, sp, #0x40
         0x4CCECC: 0xD10383A4,  # sub x4, x29, #0xe0
@@ -96,6 +188,34 @@ def verify(path):
     text = lz4.block.decompress(raw[offset:offset + compressed_size], uncompressed_size=size)
     if len(text) != size or hashlib.sha256(text).hexdigest() != EXPECTED_TEXT:
         raise ValueError("text segment identity mismatch")
+    ro_offset, ro_address, ro_size = struct.unpack_from("<III", raw, 0x20)
+    ro_compressed_size = struct.unpack_from("<I", raw, 0x64)[0]
+    if not flags & 2 or ro_address != 0xBF2000 or ro_offset + ro_compressed_size > len(raw):
+        raise ValueError("unexpected NSO rodata segment layout")
+    rodata = lz4.block.decompress(raw[ro_offset:ro_offset + ro_compressed_size], uncompressed_size=ro_size)
+    if len(rodata) != ro_size or hashlib.sha256(rodata).hexdigest() != EXPECTED_RODATA:
+        raise ValueError("rodata segment identity mismatch")
+    name_offset = 0x1835A41 - ro_address
+    if rodata[name_offset:name_offset + len(b"CameraMoveLimit\0")] != b"CameraMoveLimit\0":
+        raise ValueError("camera collision filter name mismatch")
+    data_offset, data_address, data_size = struct.unpack_from("<III", raw, 0x30)
+    data_compressed_size = struct.unpack_from("<I", raw, 0x68)[0]
+    if not flags & 4 or data_address != 0x1C4E000 or data_offset + data_compressed_size > len(raw):
+        raise ValueError("unexpected NSO data segment layout")
+    data = lz4.block.decompress(raw[data_offset:data_offset + data_compressed_size], uncompressed_size=data_size)
+    if len(data) != data_size or hashlib.sha256(data).hexdigest() != EXPECTED_DATA:
+        raise ValueError("data segment identity mismatch")
+    for address, expected in {
+        0x1D8BB90: 0x4C85F8,  # StageScene primary vptr+0x10: deleting destructor
+        0x1D97BD8: 0x511B54,  # delete-scene functor call operator
+        0x1E54E08: 0x1D97BC8,  # delete-scene functor vtable
+        0x1E54E10: 0x5118C4,  # delete-scene functor target method
+        0x1DDC5D8: 0x84AF54,  # Octree vptr+0x50: sphere search
+        0x1DDC620: 0x84B9C8,  # PtrArray keeper vptr+0x08: no-op add
+    }.items():
+        if struct.unpack_from("<Q", data, address - data_address)[0] != expected:
+            raise ValueError(f"data vtable mismatch at {address:#x}")
+    print("PASS: stage destructor and borrowed geometry native vtables")
     # The future callsite guard checks the complete StageScene::drawMain body,
     # not just its entry point. This digest detects changes; it is not a
     # cryptographic authenticity check.
