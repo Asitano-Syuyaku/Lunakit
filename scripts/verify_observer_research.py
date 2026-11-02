@@ -455,6 +455,31 @@ CHECKS = {
         0x50E484: 0x940BF73D,  # native AudioDirector / stopAllSe evidence
         0x50E494: 0x940BF74A,  # native AudioDirector / stopAllSe evidence
     },
+    "AsyncFunctorThread OS quit-join occurs after Sequence direct Stage delete": {
+        0xA2BBF4: 0xF9400400,  # AsyncFunctorThread D1 inner Thread
+        0xA2BBFC: 0xF9402902,  # vtable +0x50
+        0xA2BC00: 0x2A1F03E1,  # quitAndWaitDone(false)
+        0xA2BC04: 0xD61F0040,  # tail to sead::Thread::quitAndWaitDoneSingleThread
+        0xA2BC20: 0xF9400660,  # AsyncFunctorThread D0 inner Thread
+        0xA2BC24: 0x2A1F03E1,  # false
+        0xA2BC34: 0xF9402908,  # vtable +0x50
+        0xA2BC38: 0xD63F0100,  # call quitAndWaitDone
+        0x75AC18: 0xB940D668,  # sead::Thread::waitDone status
+        0x75AC28: 0xF9407260,  # ThreadType*
+        0x75AC2C: 0x941252E3,  # PLT -> nn::os::WaitThread
+        0x75AC34: 0xB900D668,  # mark status 4
+        0xA2BBD4: 0x39006268,  # AsyncFunctorThread set done byte
+        0xA2BC84: 0x39406000,  # isDone reads byte only
+        0x50AFF8: 0xD63F0100,  # E3 Stage direct deleting destructor
+        0x50B018: 0xF940F260,  # helper after Scene
+        0x50B040: 0xF940EA60,  # delete worker after Scene
+        0x50B050: 0xD63F0100,  # worker deleting destructor
+        0x50E4AC: 0xD63F0100,  # Hakoniwa Stage direct deleting destructor
+        0x50E51C: 0xF9407A60,  # delete state after Scene
+        0x50E52C: 0xD63F0100,  # state destructor
+        0x511914: 0xF9401660,  # state+0x28 worker
+        0x51192C: 0xD63F0100,  # worker destructor
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -714,6 +739,8 @@ def verify(path):
         0x1D96FF8: 0x50E428,  # Hakoniwa normal destructor
         0x1D97000: 0x50E5B8,  # Hakoniwa deleting destructor
         0x1D96E68: 0x50DEA4,  # E3 DestroyToRebootEnd is separate Nerve
+        0x1DCCF38: 0x75B120,  # sead::Thread active vptr+0x50 = quitAndWaitDone
+        0x1E0E650: 0xA2BC08,  # al::AsyncFunctorThread active vptr+0x08 D0
         0x1E54DD0: 0x50B988,  # E3 first AsyncFunctorThread callback
         0x1E54DD8: 0x50BAFC,  # E3 delete AsyncFunctorThread callback
         0x1DFEFD8: 0x1DFEEE8,  # Nerve A pointer
@@ -1088,6 +1115,32 @@ def verify(path):
         if name not in matches:
             raise ValueError(f"E3 pre-handler native symbol mismatch at {addr:#x}: {name}")
     print("PASS: E3 pre-DeleteState 9 B/BL and restart 8 B/BL with 11 target symbols")
+    # AsyncFunctorThread deleting destructor invokes the *virtual*
+    # sead::Thread::quitAndWaitDoneSingleThread(false), which first quits then
+    # joins via nn::os::WaitThread. It is not just an isDone() byte read.
+    native_async_join = (
+        (0xA2BBE4, 0x24, 0x594128BC2E57797E),
+        (0xA2BC08, 0x44, 0x3225975155CE8A72),
+        (0x75B120, 0x38, 0x2A79A79B81E5AA77),
+        (0x75AC08, 0x3C, 0x791412546E9915E1),
+    )
+    for offset, size, expected in native_async_join:
+        if fnv64(text[offset:offset + size]) != expected:
+            raise ValueError(f"AsyncFunctorThread/sead join function mismatch at {offset:#x}")
+    wait_thread_got = 0x1E4DA98
+    found_wait_thread = []
+    for i in range(tags[2] // 24):
+        addr, info, addend = struct.unpack("<QQq", nso_va_read(tags[23] + i*24, 24))
+        if addr != wait_thread_got:
+            continue
+        symbol_index = info >> 32
+        symbol_name_offset = struct.unpack("<I", nso_va_read(tags[6] + symbol_index*24, 4))[0]
+        ending = names_table.find(b"\x00", symbol_name_offset)
+        found_wait_thread.append(names_table[symbol_name_offset:ending].decode("utf-8"))
+    if found_wait_thread != ["_ZN2nn2os10WaitThreadEPNS0_10ThreadTypeE"]:
+        raise ValueError(f"OS WaitThread PLT/GOT relocation mismatch: {found_wait_thread}")
+    print("PASS: AsyncFunctorThread quitAndWaitDone OS import and four native function digests")
+
 
 
 

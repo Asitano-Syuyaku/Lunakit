@@ -90,6 +90,12 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 [新規0x50D13C前段監査](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md)で旧E3 hook 0x50D330より前（0x50D13C〜0x50D1E8）の直接BLを全列挙。9本の実ターゲットはfirst-step、WorldWarp、stopAllSe、AudioDirector finalize開始、isNerve(3本)、stopAllBgm、rs::procForRestart。restart処理内の8直接B/BLもAudio/BGM/Ducking系。**この直接call範囲からSceneやCollisionPartsの直接破棄へは進まない**。音声終了フラグは地形生存の同期ではないのでG1b独立検証は継続。Stageを直接破棄するSequence destructor 0x50AF7C/0x50E428の迂回経路は残る。
 
+### 2026-11-02 / AsyncFunctorThread::~のOS WaitThreadとStage直破棄順序
+
+[新しい実vtable/PLT監査](TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md)で、AsyncFunctorThread D1/D0`0xA2BBE4/0xA2BC08`が内部sead::Threadのvptr+0x50=`quitAndWaitDoneSingleThread(false)(0x75B120)`を呼び、quit→waitDone→OS WaitThreadへ接続されると確定。OS PLT GOT`0x1E4DA98`は実DT_JMPRELから`nn::os::WaitThread`と証明。
+
+**しかしE3Sequence::~はStage virtual deleting`0x50AFF8`の後にhelper/AsyncFunctorThread dtor（Stage delete workerは`0x50B050`）、HakoniwaSequence::~もStage virtual deleting`0x50E4AC`の後に削除state dtor`0x50E52C`→worker dtor`0x51192C`**。よって「Sequence dtorのOS joinによって借用Scene寿命は安全」は明確に不可。先行G1bのQuiesce・reader drain/非blocking確認が必要。新しいYuzu/C++実装はしていない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

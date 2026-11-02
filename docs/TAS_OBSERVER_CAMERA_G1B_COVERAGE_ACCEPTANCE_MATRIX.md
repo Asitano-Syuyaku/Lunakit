@@ -14,6 +14,10 @@
 
 この表は**上記既知の経路を分類**したもので、全actor/Scene/他module由来の破棄を網羅した形式的なclosed world proofではない。Stage destructor `0x4C85F8`で`Quiesce`しただけでは、その直前から進行中のNative読者を止めたことにはならない。
 
+### Thread joinは既知4破棄ゲートの代替ではない
+
+[AsyncFunctorThreadのjoin順序監査](TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md)により、削除worker wrapperのdestructorは`sead::Thread::quitAndWaitDoneSingleThread(false)`を通じ`nn::os::WaitThread`へ至ると確認。ただしSequence本体の**直接Scene削除が先に起こり**、Thread終了待ちはその後にしか始まらない。従ってworker joinの実装が存在しても、`0x50AF7C/0x50E428`の早期G1b診断と安全なreader終了は省略できない。
+
 ## 2. 現実装のtraceが偽陽性を生む5条件 [C]
 
 - **フック誤site**：現HEADのHakoniwa pre-delete hookは依然`0x5119C4/0x511A60`で、Nerve vptr実entry`0x511ABC/0x511AEC`と異なる。正しい関数hash/フックインストール成功は実Nerve到達の保証でない。
