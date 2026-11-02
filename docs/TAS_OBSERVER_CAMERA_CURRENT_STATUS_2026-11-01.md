@@ -23,6 +23,8 @@
 1. [既存地形のborrowed PtrArray / Octree範囲収集監査](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md)：実NSOで**元`CollisionParts*`を別Octreeへ登録すると、元所属リストを動かす命令**を確認。代わりに`CollisionDirector::searchCollisionPartsWithSphere(0x84758C)`で元Octreeを範囲列挙し、観賞用だけが所有する`PtrArray<CollisionParts>`に**非所有のポインタを収集**する候補を導いた。`validateCollisionPartsPtrArray`は専用keeperへ借用配列ptrを設定するが、`invalidate`しても借用ptrは残る。初手は**地形参照だけ収集、native衝突queryなし**。
 2. [Stage世代と借用ポインタ寿命の監査](TAS_OBSERVER_CAMERA_SCENE_EPOCH_BORROWED_POINTER_LIFETIME_AUDIT.md)：`ObserverCloneRequest`/`ObserverPreparedClone`のatomic世代管理は古い公開結果を拒否できる一方、`get`で返した`CameraTicket*`や借用`CollisionParts*`が破棄までliveである保証にはならない。Scene破棄に先立ち新規要求を止め、参照する処理を終了・待機し、同Stage所有の配列/Directorを安全に退役させる必要がある。
 
+**共有scratchの追加確認**：[KCollisionリング監査](TAS_OBSERVER_CAMERA_KCOLLISION_RING_WRITE_AUDIT.md)の2026-11-02追補で、**球・矢印・プレイヤー用球・円盤の4経路**が同じ`.data 0x1DD9498`を使うと実命令で照合。**カメラの矢印queryだけを排他しても、他形状のゲーム側queryとの競合は除外できない**。本物のcollision queryは引き続き未解禁。
+
 **直近の検証順**：①新しい`ObserverPrivateColliderCheck`が`Matched`を返すか、②固定地形を範囲列挙して元Director/list/parts所属が変わらないか（まだnative queryしない）、③Stage出入りで借用参照を正しく失効させられるか、④**その後**に`KCollision`共有scratchの非再入/スレッド同期を確認して最小衝突query。観賞用描画のGPUフィードバックは別P0で、単一pass行列差替え方式が研究候補のまま。
 
 この追記は**研究成果の更新のみ**で、C++・ゲーム実行・Yuzu実行を行っていない。
