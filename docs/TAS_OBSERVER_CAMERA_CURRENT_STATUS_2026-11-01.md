@@ -24,6 +24,12 @@
 
 [下位KCollisionServerのwrite set監査](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md)で、固定.data ringは上位CollisionParts wrapperで選択され、下位checkArrow本体は渡されたring・任意の出力引数・stackに直接書くことを再確認。将来専用ringを渡す下位Native利用は**共有scratch競合を減らす代替候補**だが、行列変換・filter・ヒット結果の変換を再現する高コストな手段。現時点で推奨を切替えず、まずG1bとgameplay衝突との逐次・非再入同期を確認する。
 
+### 2026-11-02 追補：E3にもdelete専用AsyncFunctorThreadが存在
+
+[E3 worker・pre-start停止監査](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md)にて、実NSOから`E3Sequence+0x1D0`のAsyncFunctorThreadが`0x50BAFC E3Sequence::deleteScene`を実行し得ること、`0x50D3B4`でstartし`0x50D3D0`でisFinishedすることを確認。`+0x1C8`は別worker。E3の`deleteScene`が**内部でdestructorを直接BLRする**のは従来確認どおりだが、E3の削除が全体として同期的という意味ではない。
+
+`0x50D330`のfirst-step分岐で`Sequence+0x78`を`0x50D358`でnull化して戻り、後続の条件成立時にworkerを起動する。**E3のG1b観測には0x50D350/0x50D3B4を追加**。既存の`0x50BAFC`入口traceはworkerが既に起動した後なので停止ゲートには遅すぎる。Scene null化・worker完了はborrow済みCollisionPartsの終了を保証せず、C++/Yuzuは今回未実施。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
@@ -42,7 +48,7 @@
 ### 2026-11-02 追加解析：Codexを消費せず解決した静的仕様
 
 - [純正CameraArrowCollider候補検索・一時keeper切替監査](TAS_OBSERVER_CAMERA_NATIVE_CANDIDATE_SWEEP_KEEPER_SCOPE_AUDIT.md)：`CameraArrowCollider::update`の検索範囲は**2点の中点・両点の半距離・4補助点までの最大距離**で決まる。元の`IUseCollision`→`CollisionDirector`を使って球範囲検索し、`getCollisionPartsPtrArray`で旧状態取得→`validate`で現在の候補配列を一時有効化→Nerve計算→以前のPtrArrayを`validate`し直す／存在しなければ`invalidate`。**純正にもこのスコープ付きパターンが実在**。ただし`invalidate`はkeeperに残るborrowed array pointerまで消さないので所有期間を守る。
-- [AsyncFunctorThread完了フラグとpre-delete停止点監査](TAS_OBSERVER_CAMERA_WORKER_COMPLETION_PREDELETE_GATE_AUDIT.md)：`HakoniwaStateDeleteScene::exeDeleteScene`はfirst stepにworkerを起動し、`AsyncFunctorThread+0x18`の完了byteで次のSequence状態へ進む。ただし**native collision readerの完了ではない**。`exePrepare`はbase`Sequence+0x78`のScene参照を先にnullにするが、workerは別`state+0x20`のScene ptrを保持。E3は別経路で直接破棄可能。
+- [AsyncFunctorThread完了フラグとpre-delete停止点監査](TAS_OBSERVER_CAMERA_WORKER_COMPLETION_PREDELETE_GATE_AUDIT.md)：`HakoniwaStateDeleteScene::exeDeleteScene`はfirst stepにworkerを起動し、`AsyncFunctorThread+0x18`の完了byteで次のSequence状態へ進む。ただし**native collision readerの完了ではない**。`exePrepare`はbase`Sequence+0x78`のScene参照を先にnullにするが、workerは別`state+0x20`のScene ptrを保持。E3は別の専用workerから削除関数が呼ばれ、その関数内でdestructorを直接呼び得る。
 - **次にCodexへ渡す最小単位**：**地形ポインタを一切使わないG1b**（`observerReaderCount`、`epoch`、`Active/Quiescing/Retired`の診断用状態と、`exePrepare／worker start前／E3破棄入口／StageScene deleting destructor`での非ブロッキング記録）。**destructor内でjoin/Mutex/Event.waitは禁止**。観測した全経路でreader=0と停止順を確認するまで、native地形検索・query・観賞用カメラ開始は解禁しない。
 
 本追補は**実NSOの命令照合とGitHubの静的解析のみ**。追加のYuzu/実機試験・C++変更を実施した意味ではない。

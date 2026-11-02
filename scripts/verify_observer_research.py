@@ -91,6 +91,35 @@ CHECKS = {
         0x84B188: 0x9100A003,  # Octree checkStrikeArrow
         0x973A04: 0x36000140,  # nerve A result branch
     },
+    "E3 delete uses separate async worker and pre-start gate": {
+        0x50B2D0: 0xF946E529,  # GOT first async worker callback
+        0x50B31C: 0x941481DD,  # first AsyncFunctorThread constructor
+        0x50B324: 0xF900E675,  # first worker stored at E3+0x1c8
+        0x50B344: 0xB000CA48,  # GOT page for E3 delete method
+        0x50B348: 0xF946ED08,  # loads GOT +0xdd8
+        0x50B35C: 0xA903FFE8,  # functor saves E3 delete method
+        0x50B360: 0x941481CC,  # delete AsyncFunctorThread constructor
+        0x50B364: 0xF900EA75,  # delete worker at E3+0x1d0
+        0x50C970: 0xF940E660,  # separate first worker
+        0x50C974: 0x94147CB6,  # first worker start
+        0x50C97C: 0x94147CC2,  # first worker isFinished
+        0x50D348: 0x94113260,  # E3 pre-start first-step test
+        0x50D350: 0x390CAA7F,  # E3 started byte reset
+        0x50D358: 0xF9003E7F,  # base Sequence scene +0x78 cleared
+        0x50D35C: 0x14000021,  # return path before worker start
+        0x50D3B0: 0xF940EA60,  # deletion worker E3+0x1d0
+        0x50D3B4: 0x94147A26,  # deletion worker start
+        0x50D3BC: 0x390CAA68,  # started marker +0x32a
+        0x50D3CC: 0xF940EA60,  # deletion worker E3+0x1d0
+        0x50D3D0: 0x94147A2D,  # deletion worker isFinished
+        0x50BB0C: 0xF9405A60,  # E3 owned Scene +0xb0
+        0x50BB1C: 0xD63F0100,  # Scene deleting destructor BLR
+        0x50BB24: 0xF9005A7F,  # E3+0xb0 cleared only after dtor
+        0x50BB60: 0x1410ADC2,  # destroySceneHeap tail call
+        0xA2BBCC: 0xD63F0100,  # AsyncFunctorThread invokes functor
+        0xA2BBD4: 0x39006268,  # worker completion byte
+        0xA2BC84: 0x39406000,  # isFinished reads its own byte
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -325,6 +354,8 @@ def verify(path):
         0x1E54E10: 0x5118C4,  # delete-scene functor target method
         0x1DDC5D8: 0x84AF54,  # Octree vptr+0x50: sphere search
         0x1DDC620: 0x84B9C8,  # PtrArray keeper vptr+0x08: no-op add
+        0x1E54DD0: 0x50B988,  # E3 first AsyncFunctorThread callback
+        0x1E54DD8: 0x50BAFC,  # E3 delete AsyncFunctorThread callback
         0x1DFEFD8: 0x1DFEEE8,  # Nerve A pointer
         0x1DFEFE0: 0x1DFEF28,  # Nerve B pointer
         0x1DFEEE8: 0x9739CC,  # Nerve A execute

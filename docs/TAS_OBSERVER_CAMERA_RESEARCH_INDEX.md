@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md) | **E3にも独立した削除worker・pre-start停止地点** | +0x1D0 AsyncFunctorThread、+0x1C8は別worker。0x50D358でbase Scene null化、0x50D3B4 start、0x50BAFC worker内でdeleting destructor |
 | [TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md) | **専用ringでKCollisionServerを利用する代替案** | 下位checkArrowの直接write setは渡されたring・任意output・stack中心。上位CollisionParts wrapper再現は高コスト、逐次Native queryが第一候補 |
 | [TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md](TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md) | **検索skipの後段もNative Arrow衝突へ到達** | +0x48Dのskip後に2 Nerve→active keeper vtable+0x38→CollisionParts::checkStrikeArrow、共有ringへの条件付き副作用 |
 | [TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md](TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md) | **4補助点の専用48B領域・再計算とG2a取得位置** | +0x480配列のctor確保→update時の4点生成/正規化、早期終了/検索skipの分離、0x972D7Cでfloat bitsを値のみ記録する案 |
@@ -65,6 +66,8 @@
 - **2026-11-02 / 検索skipの条件を再評価**：[Native Arrow query追跡](TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md)で、IsInvalidSearchCollisionParts=trueでもskip先がNerve更新で、確認済み2 Nerveからactive keeperのcheckStrikeArrow経由で共有KCollision ringへ至り得ることを実命令/data vtableで確認。**skip=trueをNative queryの安全停止ゲートにしない**。G1b→PhaseTrace/G2aの値のみ診断先行。
 
 - **2026-11-02 / 共有ringを避ける別設計の費用監査**：[下位KCollisionServer write setと専用ring案](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md)で0x85357Cの直接書込がcaller提供ring、optional出力、stack中心であり、KCHitArrowの出力も本callsiteではstackと確認。**専用ringを直接渡す方法は技術的代替候補**だが、CollisionParts wrapper（行列変換・filter・結果変換）の再現が必要で安全性は未証明。第一候補は同期した逐次Native queryを維持し、実行はまだ禁止。
+
+- **2026-11-02 / E3削除経路の重要な修正**：[E3の削除workerとpre-start gate監査](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md)で、E3 deleteScene(0x50BAFC)が+0x1D0の別AsyncFunctorThreadに登録され、0x50D3B4でstart、0x50D3D0でisFinishedする経路をNSO/dataから確定。**E3の「直接破棄」はdeleteScene内部のBLRを意味し、削除全体が同期的という意味ではない**。+0x1C8は別worker。0x50D358のbase Scene null化と0x50D3B4の間をG1b非blocking記録候補に追加。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
