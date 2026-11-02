@@ -159,6 +159,36 @@ return behavior, coverage of all paths, or TAS isolation. Full-code fingerprints
 were verified against the local 1.0.0 binary, and the diagnostic build succeeded.
 These changes require Yuzu validation before treating their events as observed.
 
+### Yuzu observation after `623117b`
+
+The user completed the requested stage transition and reported that the game
+continued normally. The log reports session 1, `events=2756`, `dropped=0`,
+`writers=0`, stopped; 2,672 repetitive events were suppressed. Hakoniwa Nerve
+entry calls/matches were prepare `2/1` and delete `10/3` (matching by scene
+pointer value only).
+
+For scene value `21ac2ac030`, epoch 1, the retained events were:
+
+| Record | Event | Thread token | Quiesce | Readers |
+| --- | --- | --- | --- | --- |
+| `#2747` | last dummy reader release | `84004200` | none | 0 |
+| `#2748` | Hakoniwa Prepare | `84004200` | succeeded | 0 |
+| `#2749` | Hakoniwa Delete state entry | `84004200` | already quiescing | 0 |
+| `#2750` | Hakoniwa delete worker entry | `8400e200` | already quiescing | 0 |
+| `#2751` | StageScene deleting destructor | `8400e200` | already quiescing | 0 |
+| `#2752` | StageScene normal destructor | `8400e200` | already quiescing | 0 |
+| `#2753`–`#2755` | movement begin, dummy rejection, movement end | `84004200` | none | 0 |
+
+The first post-quiesce movement shown occurred about 4.18 seconds after the
+deleting destructor entry and matched the old pointer value. Scene-address
+reuse is possible; pointer equality does not establish the identity or epoch
+of that later Scene. The Stage deleting and normal destructor entries can be
+nested parts of one destruction. Thread tokens are TLS-derived, not OS thread
+IDs. This run establishes that the corrected Hakoniwa hooks were reached and
+the dummy counter was zero at the recorded points; it does not establish all
+deletion paths, reader-drain guarantees, native parts lifetimes, or TAS
+non-interference. The tick on a quiesce entry is sampled after the CAS.
+
 ### Static follow-up after `b8f7a27`: why pre-delete events were missing
 
 [The G1b Nerve dispatch audit](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) identifies a concrete hook-site mismatch: the Hakoniwa pre-delete hooks targeted standalone methods at `0x5119C4` and `0x511A60`, whereas the native Nerve vtables dispatch to independent inlined entries `0x511ABC` and `0x511AEC`. Those entries do not call the hooked standalone methods, and their ABI is different (`x1` points to the NerveKeeper holding the state pointer). The absence of the pre-delete records is therefore explained without assuming record drops or a scene pointer mismatch. The Yuzu run still does not demonstrate pre-worker quiescence; a corrected G1b hook and another value-only test are needed. This is static diagnosis only; no C++ hook change or additional Yuzu run is claimed here.
