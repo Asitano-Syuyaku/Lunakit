@@ -336,6 +336,22 @@ CHECKS = {
         0x50DE94: 0xF9400020,  # E3 helper/worker/ready path
         0x50DE98: 0x17FFFCA9,  # E3 helper/worker/ready path
     },
+    "E3 Destroy RTTI and resource worker actual callbacks": {
+        0x50A454: 0xD10103FF,  # home-stage resource helper callback
+        0x50A618: 0xD102C3FF,  # WorldList resource helper callback
+        0x50A4F8: 0xF9401108,  # helper A releases old resource
+        0x50A500: 0xF9001A7F,  # helper+0x30 cleared
+        0x50A73C: 0x3940E268,  # helper B tests stop request
+        0x50A754: 0x3900E668,  # helper B completed marker
+        0x50A8C4: 0x3900E008,  # helper stop request
+        0x50A93C: 0x941484C4,  # helper worker A re-start
+        0x50A9B4: 0x941484A6,  # helper worker B re-start
+        0x50D13C: 0xF81D0FF5,  # destroy-only common entry
+        0x50D174: 0x94130F7A,  # game processing prior to older hook
+        0x50D18C: 0x940BFBE9,  # game processing prior to older hook
+        0x5BF9D8: 0x2A1F03E0,  # no-op returns zero
+        0x5BF9DC: 0xD65F03C0,  # no-op ret
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -586,6 +602,8 @@ def verify(path):
         0x1E54E10: 0x5118C4,  # delete-scene functor target method
         0x1DDC5D8: 0x84AF54,  # Octree vptr+0x50: sphere search
         0x1DDC620: 0x84B9C8,  # PtrArray keeper vptr+0x08: no-op add
+        0x1E54DB0: 0x50A454,  # E3 helper resource worker A callback
+        0x1E54DB8: 0x50A618,  # E3 helper WorldList worker B callback
         0x1E54DD0: 0x50B988,  # E3 first AsyncFunctorThread callback
         0x1E54DD8: 0x50BAFC,  # E3 delete AsyncFunctorThread callback
         0x1DFEFD8: 0x1DFEEE8,  # Nerve A pointer
@@ -688,6 +706,45 @@ def verify(path):
     if e3_found_callers != e3_expected_callers:
         raise ValueError(f"E3 worker/Nerve direct caller graph mismatch: {e3_found_callers}")
     print("PASS: E3 5 shared Nerve and 2 helper/delete direct callsite sets")
+
+    # Check that five concrete E3 vptrs are ALL destroy-named Nerves.
+    # Each native entry: ldr x0, [x1]; b common destroy routine.
+    e3_destroy_rtti = (
+        (0x1D96CE8, 0x50DE74, "N12_GLOBAL__N_128E3SequenceNrvDestroyToRebootE"),
+        (0x1D96D28, 0x50DE7C, "N12_GLOBAL__N_127E3SequenceNrvDestroyToResetE"),
+        (0x1D96D68, 0x50DE84, "N12_GLOBAL__N_126E3SequenceNrvDestroyToMissE"),
+        (0x1D96DA8, 0x50DE8C, "N12_GLOBAL__N_120E3SequenceNrvDestroyE"),
+        (0x1D96DE8, 0x50DE94, "N12_GLOBAL__N_128E3SequenceNrvDestroyToReloadE"),
+    )
+    for vptr, method, name in e3_destroy_rtti:
+        actual_method = struct.unpack_from("<Q", data, vptr - data_address)[0]
+        typeinfo = struct.unpack_from("<Q", data, vptr - 8 - data_address)[0]
+        nameptr = struct.unpack_from("<Q", data, typeinfo + 8 - data_address)[0]
+        offset = nameptr - ro_address
+        actual_name = rodata[offset:rodata.index(b"\x00", offset)].decode("utf-8")
+        w0, w1 = struct.unpack_from("<II", text, method)
+        d = w1 & 0x3ffffff
+        if d & 0x2000000:
+            d -= 0x4000000
+        if (actual_method != method or actual_name != name or w0 != 0xF9400020 or
+                (w1 & 0xFC000000) != 0x14000000 or method + 4 + 4*d != 0x50D13C):
+            raise ValueError(f"E3 destroy RTTI / shared entry mismatch at {vptr:#x}")
+    helper_resource_names = {
+        0x184F248: "LoadHomeStageResourceThread",
+        0x184F264: "WolrdResourceThread",
+        0x184F2D9: "プレイヤーモデル",
+        0x184F2F2: "SandWorldHomeStageResource",
+        0x184F30D: "CityWorldHomeStageResource",
+        0x184F328: "SystemData/WorldList",
+        0x184F33D: "WorldResource",
+    }
+    for address, name in helper_resource_names.items():
+        offset = address - ro_address
+        actual = rodata[offset:rodata.index(b"\x00", offset)].decode("utf-8")
+        if actual != name:
+            raise ValueError(f"E3 helper resource string mismatch at {address:#x}")
+    print("PASS: 5 E3 Destroy Nerve RTTI names and 7 helper resource/thread names")
+
 
 
     # Standalone methods 0x5119C4/0x511A60 are not Nerve vtable dispatch targets.

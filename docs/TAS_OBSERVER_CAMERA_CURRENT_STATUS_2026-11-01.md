@@ -6,7 +6,7 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
-2026-11-02追記: `1d42279`までの追加命令ガードは手元の1.0.0 NSOで一致。G1b向けの[未接続の診断カウンター](TAS_OBSERVER_CAMERA_DIAGNOSTIC_LEASE.md)を追加し、ホストで競合順を検証した。まだゲーム内hook、実行時観測、native地形借用は行っていない。
+2026-11-02更新: [G1b診断lease](TAS_OBSERVER_CAMERA_DIAGNOSTIC_LEASE.md)は既にゲーム内hookへ接続済みで、Yuzuのa0098ca/de0ad52後のtraceを取得。後者ではworker入口までQuiescingが確認できず、Hakoniwaのhook先が実Nerve entryと異なることを特定した。native地形借用・Native衝突・観賞用描画の安全性はまだ未証明。
 
 ## 資料を取り込んだ後の独立確認と判断
 
@@ -58,7 +58,13 @@ Prepare `0x511ABC`の`state+0x31`がゼロなら直接Delete Nerve `0x511AEC`へ
 
 [新規実命令監査](TAS_OBSERVER_CAMERA_E3_HELPER_WORKERS_READY_RETURN_EARLY_GATE_AUDIT.md)：E3+0x1E0は内部+0x8/+0x10の別AsyncFunctorThreadを持つhelperで、`0x50D3B4`で**Stage削除worker +0x1D0を先にstart**してから`0x50D3C4`で2本の完了を検査、続いて削除worker自身のfinishedを見る。補助worker完了は削除開始を抑止するbarrierではない。また`0x50D330`のreturn falseは`E3+0xB0 Scene==null`、`Scene+0xC0==null`、worker finishedで発生し、削除完了の証拠に使えない。
 
-現E3DeleteState hook`0x50D330`はworker前だが、caller`0x50D13C`ではそれより先に`0x9D0F5C/0x80C130`のScene関連処理があり得る。早期関数`0x50D13C`は**5つのE3 Nerve entryから共用**されるため入口で無条件にQuiescingへ移す設計は不適切。今回もC++変更／Yuzu実行なし、native借用は禁止継続。
+現E3DeleteState hook`0x50D330`はworker前だが、caller`0x50D13C`ではそれより先に`0x9D0F5C/0x80C130`のScene関連処理があり得る。**追補訂正**：0x50D13Cを共有する5 NerveはいずれもDestroy系とRTTI確認済み。対象Scene値・epoch一致を確認した早期value-only観測候補へ格上げ。今回もC++変更／Yuzu実行なし、native借用は禁止継続。
+
+### 2026-11-02 / E3 Destroy専用RTTIとresource workerを特定
+
+[新規監査](TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md)でE3の0x50D13Cを共有する5 Nerveは**すべてDestroyToReboot/Reset/Miss・Destroy・DestroyToReload**とtypeinfo+rodataから実証。『共用なので非削除Nerveまで止める』という懸念は、この5つに関して訂正。現0x50D330より前で、0x9D0F5C/0x80C130の元ゲーム処理にも先行する0x50D13C入口を、**対象Scene値のみによる早期G1b観測候補**とする。ただし別thread、間接caller、Scene寿命の保証は未証明。
+
+E3+0x1E0の2 workerは実名LoadHomeStageResourceThread/WolrdResourceThread、callbacks 0x50A454/0x50A618。プレイヤーモデル・Sand/City home stage resources・SystemData/WorldList関連で、完了後にhelper経由で再startされ得る。直接のCollisionParts参照は確認されていないが、下位resource heapの副作用は未解明。今回もC++変更／Yuzu実行なし。
 
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 

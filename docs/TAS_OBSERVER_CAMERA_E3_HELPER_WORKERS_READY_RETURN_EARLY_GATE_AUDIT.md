@@ -116,13 +116,19 @@ E3の削除handler `0x50D330` の実分岐：
 | `0x1D96DA8` | `0x50DE8C` | `0x50DE90 B 0x50D13C` |
 | `0x1D96DE8` | `0x50DE94` | `0x50DE98 B 0x50D13C` |
 
-どのwrapperも`ldr x0,[x1]`でNerveKeeperのowner E3Sequenceを取り`0x50D13C`へbranch。**G1bの早期value-only trace**ならこの共通関数入口で「Scene関連処理より前のイベント」を観測できる候補になるが、**5つのE3 Nerveが共有するので、ここで無条件にObserverをQuiescingへ移すと、削除しないE3状態まで停止する危険がある**。[B/I] state/Nerve識別とready段階は必ず別途計測・識別してから。
+どのwrapperも`ldr x0,[x1]`でNerveKeeperのowner E3Sequenceを取り`0x50D13C`へbranch。**G1bの早期value-only trace**ならこの共通関数入口で「Scene関連処理より前のイベント」を観測できる候補になるが、**後続RTTI調査で5つすべてDestroy系と確定**。追跡対象Sceneを照合する早期Quiescing候補は成立し得るが、Yuzuでの順序・他経路・reader検証は別途必要。[B/I] state/Nerve識別とready段階は必ず別途計測・識別してから。
+
+## 4.1 2026-11-02追補：5つの共用NerveはすべてDestroy系と確定
+
+[追加監査](TAS_OBSERVER_CAMERA_E3_DESTROY_NERVE_RTTI_RESOURCE_WORKERS_AUDIT.md)で、5つのvtable実entryのRTTIを逆参照した結果、DestroyToReboot・DestroyToReset・DestroyToMiss・Destroy・DestroyToReloadというすべて削除系と判明した。上の『5つから共有されるため必ず非削除Nerveも混ざる』という**一般的懸念は、この5つに限れば撤回**。0x50D13C入口は**対象Scene値が一致する場合の早期G1b観測・Quiescing候補**に格上げできる。ただし全削除経路／worker起動／reader寿命をこれだけで証明できない。
+
+同調査でhelper+0x08のcallbackが0x50A454（LoadHomeStageResourceThread）、helper+0x10が0x50A618（WolrdResourceThread）と分かった。両者はホームステージ／WorldList資源関連の処理であり、0x50A8F0/0x50A960から完了後の再start経路を持つ。Stage削除workerとの同時実行・共有resource失効はなお別ゲート。
 
 ## 5. 次の実装・実験ゲート [I]
 
 - 直近Codex作業の最小範囲は引続き**Hakoniwa Nerve hook誤site 0x5119C4/0x511A60→0x511ABC/0x511AEC＋ABI修正**と、Quiescing後の最初のmovement/rejectの計数。Yuzuでpre-worker停止を検証するまでnative地形借用をしない。
 - E3は`0x50D330`の事前フックをいきなり破棄フックへ変える必要はない。**今は現位置でworker前quiesceが観測できるかの診断を先行**。将来native parts借用時には、`0x50D13C`前処理がparts寿命に干渉するかと、最も早く削除を一意に判別できる点を別に調べる。
-- 必要なら`0x50D13C`の**value-only早期マーカー**を非blockingで追加するが、Scene ptr dereference・追加native query・デストラクタ待機は禁止。5 Nerveに共有される点を反映し、単なる入口通過で閉鎖しない。
+- 必要なら`0x50D13C`の**value-only早期マーカー**を非blockingで追加するが、Scene ptr dereference・追加native query・デストラクタ待機は禁止。5 NerveはいずれもDestroy系と確認したが、target Scene一致・epoch・初回イベントを照合してから閉鎖を判断する。
 - E3`0x50A9D0`の2 worker完了もE3 handler戻りfalseも、**Observer reader=0の代用にしない**。`E3+0x32A`開始flag、`+0x340`ready flag、個別worker完了、Observer phase/countは独立した測定値として記録。
 - E3の全破棄経路、個々のparts寿命、gpu/render非干渉は未証明。Stage dtor入口にblocking waitを置かない。
 
