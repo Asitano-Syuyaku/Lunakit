@@ -63,6 +63,34 @@ CHECKS = {
         0x8496B0: 0xF800C29F,  # disk: reset ring
         0x8496D0: 0xAA1403E4,  # disk: pass ring
     },
+    "skip flag permits nerve native arrow query": {
+        0x97222C: 0x79091A7F,  # constructor zeroes +0x48c and +0x48d
+        0x972448: 0x39523008,  # separate +0x48c controls nerve
+        0x972B40: 0x39523668,  # skip +0x48d
+        0x972B4C: 0x14000093,  # branch to nerve
+        0x972D9C: 0x97FF9A0E,  # updateNerve
+        0x972DA4: 0x350000E8,  # skip restore when +0x48d
+        0x959698: 0xF9400108,  # active nerve vptr
+        0x95969C: 0xAA1303E1,  # nerve keeper argument
+        0x9739E4: 0x39523267,  # nerve A reads +0x48c
+        0x973A00: 0x97FFFD60,  # nerve A calls Arrow logic
+        0x973A60: 0xF9400020,  # nerve B forwards owner
+        0x973870: 0x39523267,  # nerve B reads +0x48c
+        0x973884: 0x97FFFDBF,  # nerve B calls Arrow logic
+        0x972FC0: 0x91004048,  # IUseCollision subobject
+        0x973130: 0x97FB632C,  # active keeper lookup
+        0x973140: 0xF9401D08,  # keeper virtual +0x38
+        0x97314C: 0xD63F0100,  # BLR query
+        0x84BDE0: 0xA9BF7BFD,  # getter helper
+        0x84BDF4: 0xF9400400,  # director+0x08 active keeper
+        0x849DA8: 0x97FFFB7C,  # Octree to CollisionParts Arrow
+        0x84B800: 0x97FFF4E6,  # PtrArray to CollisionParts Arrow
+        0x9739CC: 0xF81E0FF3,  # nerve A entry
+        0x973844: 0xD100C3FF,  # nerve B entry
+        0x972F20: 0x94000018,  # Arrow helper caller
+        0x84B188: 0x9100A003,  # Octree checkStrikeArrow
+        0x973A04: 0x36000140,  # nerve A result branch
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -297,6 +325,12 @@ def verify(path):
         0x1E54E10: 0x5118C4,  # delete-scene functor target method
         0x1DDC5D8: 0x84AF54,  # Octree vptr+0x50: sphere search
         0x1DDC620: 0x84B9C8,  # PtrArray keeper vptr+0x08: no-op add
+        0x1DFEFD8: 0x1DFEEE8,  # Nerve A pointer
+        0x1DFEFE0: 0x1DFEF28,  # Nerve B pointer
+        0x1DFEEE8: 0x9739CC,  # Nerve A execute
+        0x1DFEF28: 0x973A60,  # Nerve B execute
+        0x1DDC5C0: 0x84B188,  # Octree Arrow slot
+        0x1DDC650: 0x84B798,  # PtrArray Arrow slot
     }.items():
         if struct.unpack_from("<Q", data, address - data_address)[0] != expected:
             raise ValueError(f"data vtable mismatch at {address:#x}")

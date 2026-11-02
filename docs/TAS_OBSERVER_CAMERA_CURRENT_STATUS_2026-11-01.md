@@ -14,6 +14,12 @@
 
 追加で分岐を追うと、`StageScene::drawMain` の `0x4CCE10` は条件によって `drawView` を飛ばして `0x4CCEF8` へ進み、別の条件が成立すればChromakey描画だけが後続する。そのため `drawView` の呼び出しだけをフックしてローカルカメラを差し替える方法では、その分岐を覆えない。実際にこの組み合わせへ到達する場面と表示影響は未確認。また終了経路では `0x4CD1AC/0x4CD1B4` でローカルProjection/Cameraを破棄する。描画側がポインタを保持する点と合わせ、破棄後に読まれないことの証明が引き続き必要。
 
+### 2026-11-02 追補：検索skipでもNerveからNative Arrow queryへ
+
+[追加監査](TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md)で、Collider+0x48DのIsInvalidSearchCollisionPartsが候補検索・PtrArrayの一時validateだけを飛ばし、Nerve更新→active keeperのcheckStrikeArrowを必ずしも停止しないことを実ARM64/実vtableで確認。partsが存在すれば共有KCollision ringへ波及し得る。**skipフラグをNative衝突停止策にしない**。Collider+0x48Cは別の制御フラグ。G1b/PhaseTrace/G2aを先行、Observer native query・start・renderは未解禁。
+
+既存[衝突状態機械](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)のskip時Director非書込みはsearch/validate区間に限る。Nerve経由の間接書込や早期return前のCollider内部storeを含む完全read-onlyの意味ではない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
