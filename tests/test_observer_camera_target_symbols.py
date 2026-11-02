@@ -147,6 +147,16 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memcmp"]
     if unexpected:
         raise SystemExit("unexpected private collision resolver dependency: " + ", ".join(unexpected))
+    source.write_text('#include "camera/ObserverPrivateCollision.h"\n'
+                      'ObserverPrivateCollisionResult check(const al::CollisionDirector* d, '
+                      'const ObserverPrivateCollisionNativeFunctions& f, ObserverPrivateCollisionAllocate a, void* c) '
+                      '{ return createObserverPrivateCollision(d,f,a,c); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected private collision creation dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverPhysicalInput.h"\n'
                       'void sample(ObserverCameraInput& i) { sampleObserverPhysicalInput(i); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],

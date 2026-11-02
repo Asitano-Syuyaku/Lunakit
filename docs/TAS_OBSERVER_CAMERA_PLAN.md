@@ -134,6 +134,8 @@ TAS Tools の `Check native draw code` ボタンはこの照合を実行し、�
 
 `include/camera/ObserverPrivateCollisionNative.h` は、将来の専用CollisionDirector生成に向けた読み取り専用のコード検査。1.0.0のbuild IDと、CollisionDirector・ExecuteDirectorのコンストラクタおよび登録処理の関数全体を照合する。実際の関数呼出しや衝突照会には未接続。空のExecuteDirectorでも下位処理全体の副作用が消えること、共有衝突scratchを分離できることはまだ保証できない。`tests/test_observer_private_collision_native.py` と実NSO照合、Switch向けの型・オフセット・シンボル検査で準備部分を確認している。
 
+`include/camera/ObserverPrivateCollision.h` は、空の専用ExecuteDirectorと、元とは別の結果バッファ等を持つ空のCollisionDirectorを構築するための未接続部品。世界の衝突地形は接続せず、問い合わせも実行しない。`tests/test_observer_private_collision.py` で登録先や元バッファの共有、確保失敗などを模擬検査している。native構築時のメモリ量と副作用、シーン生存期間、世界の動的な地形との同期、固定scratchの分離は未解決のため、この部品だけではカメラの壁判定に使用できない。
+
 `include/camera/ObserverPrivateClone.h` と TAS Tools の `Test private input camera creation` は、専用Director・入力ホルダー・scene info・入力オブジェクトと未登録・未開始カメラをシーンヒープ内に作る試験。TAS停止、Freecam無効、1.0.0のbuild ID・native命令、事前検査、ヒープ空き領域を確認し、実行はシーン更新スレッド・1ステージ1回に限る。専用の2入力枠がテスト値を返すことと、生成後も元カメラの姿勢、チケット、入力枠が変わらないことを確認する。成功した参照は次のステージ初期化まで保持する。`tests/test_observer_private_clone.py` と `tests/test_observer_clone_dispatch.py` で割当失敗・共有・検査失敗などを模擬し、Switch向けリンクで新たな未解決シンボルが生じないことを確認した。native初期化による全ての副作用やシーン破棄時の完全な安全性は不明。カメラは開始・更新・表示せず、衝突やtargetサービスも共有されるため、TASへの非干渉が証明されたわけではない。
 
 2026-11-02、ユーザーのYuzuでこの試験を実行した。すべての進捗ログが出て、`creation=0; input=0; clone=0; subsequent preflight=0; primary unchanged=1; prepared=1; camera not started` を確認。ユーザーからも試験後にゲーム画面とマリオが動いているとの報告を得た。実機、カメラの開始・更新、ステージ切替時やTAS実行時の影響は未検証。
