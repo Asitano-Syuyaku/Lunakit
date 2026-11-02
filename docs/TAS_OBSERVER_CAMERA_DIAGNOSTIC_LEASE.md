@@ -58,3 +58,26 @@ stop it promptly after the tested transition. All observations are diagnostic
 only and cannot prove that all game deletion paths or individual parts
 lifetimes are covered. Native geometry, collision queries, camera updates and
 observer rendering remain disabled pending their separate evidence.
+
+## Yuzu observation after `a0098ca`
+
+The user ran the requested transition and exported the trace. The log reports
+session 1, `events=5936`, `dropped=0`, `writers=0`, `stopped`. Only the last
+128 records (`#5808`–`#5935`) remain in the circular buffer. They contain
+repeated movement and rejected dummy admissions for scene value `21ac2ac030`,
+epoch 1, phase 1 (Quiescing), readers 0. Those entries use TLS-derived thread
+token `84004200`; it is not an OS thread ID. No prepare, deletion-state, worker,
+destructor, dummy-acquire, dummy-release or quiesce-failure event appears in
+the exported window. Their absence is not evidence they never occurred: they
+could have been overwritten. `dropped=0` counts contention drops, not ring
+overwrites. The user reported completing the procedure; game health was not
+separately reported in this turn.
+
+The first quiesce point and destruction order therefore cannot be inferred
+from this trace. For the next diagnostic design, retain transition events and
+reader outcomes across the whole session without allowing repetitive rejected
+admissions or movement events to overwrite them; expose overflow and any
+unrecorded event counts. Preserve observation of a reader exit after destructor
+entry, keep all hooks nonblocking with respect to the game, and independently
+review the resulting trace before drawing lifetime conclusions. A repeated
+Yuzu test is useful only after this recording limitation is addressed.
