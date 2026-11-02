@@ -43,6 +43,16 @@
 
 この追加監査も**静的解析のみ**。ステージ更新でOctree再配置の完了タイミング、collector callbackとの排他、実ゲームのreader/dtor順はまだ未検証で、Native query・観賞用カメラstart/renderを有効化する許可ではない。
 
+### 2026-11-02：純正候補128件上限と現在の診断フックの順序
+
+[128件の候補上限・検索フェーズ監査](TAS_OBSERVER_CAMERA_128_CANDIDATE_NATIVE_PHASE_GATE.md)で新たに確認：
+
+- `CameraArrowCollider`生成時に`sead::PtrArrayImpl::setBuffer(128,this+0x30)`を実行。`pushBackCollisionParts(0x972DDC)`は候補件数が128以上なら**エラーを報告せずreturn**。nativeと「最大128件が一致」しても、**129件目が存在しなかったことは証明できない**。
+- 現LunaKitの`RunTasHookScene`ではclone生成診断3種類は`orig(scene)`（純正`Scene::movement`）より**前**に動く。この場所へ地形検索を単純に追加すると、同フレームの動的地形/Octree更新完了が保証できない。`orig(scene)`の後も描画バッファの新しい非同期workerが始まっており、何でも安全に読める停止地点ではない。
+- 既存[`scripts/verify_observer_research.py`](../scripts/verify_observer_research.py)に**44命令**の新しい読み取り専用チェックを追加（Native候補容量・検索球/keeper復元・動的Octreeのmovement）。ローカル`text.bin`では**44ワード/10分岐先PASS**。**これはruntime安全・TAS一致の証明ではない**。
+
+**次の最小実装検証は依然G1b**（地形ポインタ無しのreader/破棄順診断）。その後は**G2a（純正が計算した検索球C/rを値として測定）→G2b（実Stageの地形更新が終わった安全地点を確認後、候補の照合のみ）**と進める。128件を超えたらnativeはsilent dropだがobserverは明示`Failed`にしてnative衝突を呼ばない。
+
 ## 1. 目的を一文で
 
 **TASが使うカメラ・入力・プレイヤーの移動方向・物理・ゲーム進行はそのままに、物理コントローラーで操作できるマリオ追従の観賞用視点を画面に表示する。** 壁への衝突、角度・距離制限、ステージごとのレール／水中／2D／演出制限は、可能な限りSMOの純正カメラ処理を使いたい。
