@@ -199,4 +199,91 @@ Observer自身の処理が実行中なら、nested observer queryは**純正quer
 
 ### 7.5 再現可能な静的照合
 
-追加した27命令を既存 `scripts/verify_observer_research.py` の独立ラベル `arrow holder pool and triangle source-pointer retention` で、NSO全体・展開segment SHA検査後に照合する。命令一致は参照関係を追跡する再現手段であり、動作するring override / constructorのヒープ所有 / callbackの全callee / 生存排他を証明しない。
+27命令は提供NSO（SHA一致）の展開.textを直接読み、期待wordと一対一で照合して**全件一致を確認済み**。前回の別コミットで `scripts/verify_observer_research.py` に追加したチェックは、**Markdownのみ変更するという指定に従って `5397e1c` で撤回した**。現行スクリプトにはこの27件の独立ラベルは存在しない。別途§8にコードを変更しないread-only再検証手順を記載する。命令一致は静的な再現性だけで、実行時の排他・所有・非干渉は証明しない。
+
+## 8. 追補：512件holderの完全な初期化、ring内の生ポインタ、段階的な安全契約（2026-11-03）
+
+ユーザー提供 `./main-100` をローカルで再度展開し、`llvm-objdump` で `0x846950–0x846A40`、`0x847218–0x8473C0`、`0x848B98–0x848F80`、`0x85076C–0x8508B0`、`0x8539DC–0x853A50` を追った。NSO全体SHA `e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a`、展開.text SHA `ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d` は一致。実バイナリ命令を一次根拠[B]、[MonsterDruide1/OdysseyDecomp のmaster HEAD `696db2f`](https://github.com/MonsterDruide1/OdysseyDecomp/tree/696db2ff5ed558b053c753de420504b8682f24b0) を型の補助[D]、設計判断を[I]として区別する。**今回NSOを実行せず、repo内の非Markdownファイルは一切変更しない。**
+
+### 8.1 誤って256件と解釈しやすいプールは512件 [B]
+
+`CollisionDirector::CollisionDirector` `0x846950` のArrow holder生成は、`0x8469C0` で24/32B管理構造を確保して `0x8469E0` で `Director+0x30` に登録した後、ヒットプールの**単一連続領域**を別途確保する。
+
+- `0x846990 mov w20,#0x10000` と `0x846998 movk w20,#0x4000` の合計は `0x14000` byte。`0x8469D4` は `x21=x20+0x1000=0x15000` とし、`0x8469EC` がこのサイズでのallocationを要求する。
+- `0x846A08–0x846A18` の1回の反復では `x9=base+0x140*i`、`[x9]=x9+0xA0` とし、`0x846A00/04` は `[x9+0xA0]=x9+0x140` とする。つまり**0x140ごとに0xA0 byteの要素を2個接続**する。反復256回・計**512要素**となる。`0x846A2C` は最後の `base+0x13F60` にnullを書いて終端化する。
+- `0x8469F8` はholder `+0x10` のfree-list headをbaseへ、`0x846A30` は `+0x18` の保存先もbaseへ設定。`0x846A28` の `base+0x14000` から残り `0x1000=512*8` byteを結果ポインタ配列として使い、`0x846A34` の `w1=0x200` と `0x72E214` により `holder+0/+4=(count=0,capacity=512)`、`+8=pointerArray` を初期化する。
+- したがって**512件ringと512ポインタcapacityに対して、holder側の実hit要素プールも512件**。前節の `0x140` strideだけから256件と判断してはならない。これはConstructorの通常allocation成功経路の静的事実であり、特異なheap不足・再入時の整合や全バージョンのAPI保証ではない。
+
+`CollisionDirector::checkStrikeArrow` `0x84722C–0x847268` は前回結果をfree-listへ戻し、countを0にしてからkeeperを呼ぶ。`CollisionParts::checkStrikeArrow` は `0x848D3C` でholder countとcapacityを比較し、`0x848D50/54` でfree-listから取り、`0x848D58–0x848D6C` でその領域を初期化し、`0x848D80–0x848D94` でpointer array/countを書き換える。もし同じholderをnested実行すれば、外側が完成前に再利用中のitemへ内側が書き得る。[B/I] 実際のnested実行が発生した証拠ではない。
+
+### 8.2 ringの各24B entryも地形を指している [B/D]
+
+[OdysseyDecomp KCollisionServer.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Collision/KCollisionServer.h) の `KCHitInfo` 型には `const KCPrismHeader* header`、`const KCPrismData* data`、`float _10`、`u8 _14` が含まれる（stride `0x18`）。実NSOの下位 `KCollisionServer::checkArrow` は `0x8539F0` で `x28=KCPrismHeader*` をstackへ保存し、成功時の `0x853A34/3C/44` で順にentryの `+0x10` の結果word、`+0x08` のprism pointer、`+0x00` のheader pointerをstore。`0x848E44` はまさにheader/dataの2ポインタを取り出し、`0x848E50` のTriangle::fillDataへ渡す。
+
+これにより**private ringは固定scratchの書込先を分離するだけであり、内容は元KCLへのnon-owning参照**と確定する。さらに `Triangle::fillData` `0x850790/94` が `CollisionParts* / prism* / header*` をHitInfoに埋め込むので、単純な `memcpy` は寿命分離にならない。Filterが読むTriangleも `0x848E50` 後すぐにこの3ポインタを持つ。
+
+### 8.3 filterは最終hit更新より前、復帰後にring再読 [B/D]
+
+`0x848BF0–0x848BF4` で `x23=Arrow delta`、`x20=holder`、`0x848BEC` で `x19=triangleFilter` を保存する。`0x848E54` でnullでない場合だけ `x19` のvtable先頭を `blr`、`0x848E6C tbz w0,#0` でfalseならhit受理、trueなら `0x848E70–0x848E90` で直前追加itemをholderから削除する。これは[OdysseyDecomp PartsInterpolator.h](https://github.com/MonsterDruide1/OdysseyDecomp/blob/696db2ff5ed558b053c753de420504b8682f24b0/lib/al/Library/Collision/PartsInterpolator.h) の `TriangleFilterBase::isInvalidTriangle`（trueならinvalid）の意味に一致する。
+
+**hitの後続float群は `0x848F2C/30`、collision locationは `0x848F3C` に書かれる**。従ってfilter呼出し時の `ArrowHitInfo` を「出力の全フィールド完成後の不変結果」と扱うのは誤り。filterは `CollisionParts` の参照先を辿り得る。callbackが通常gameplay queryを実際に再入するかは静的にまだ確定せず、**再入安全性を仮定してよいという意味ではない**。ringを占有するスコープは `0x848D10` から少なくとも `0x848F48`、holderはDirector `0x84722C` の旧hit resetからcallerが必要値をコピーし終わるまで。
+
+### 8.4 バイナリから閉じる条件／閉じられない条件 [B/C/I]
+
+| 事項 | 今回までに確定した事実 | 安全側の必須条件・未証明点 |
+| --- | --- | --- |
+| ringの値と参照 | 512×24B、各entryにKCL header/prismのraw pointer | 借用KCLがliveである期間しか解釈しない。再入・他形状ring利用と重ならない |
+| holderの再利用 | Directorごとに512×0xA0プール、checkStrikeArrow入口で旧hitをfree-listへ戻す | observer専用holderを持つ。1 queryとその結果コピーを単一scopeとしてnested queryを拒否する |
+| Filter | `isInvalidTriangle` virtualを呼び、trueでitem除去。完成前のhitを渡す | filter側の外部副作用・再入callee、地形参照寿命を別に監査。単純にfilterを外して純正CameraMoveLimit等を無視しない |
+| 個別地形 | Actor `makeActorDead` → `invalidateCollisionPartsBySystem` はStage dtor不要。[Actor parts監査](TAS_OBSERVER_CAMERA_ACTOR_COLLISION_PARTS_LIFETIME_GATE_AUDIT.md) | 生存（heap owner）と有効性（user/system flags、Mtx/Octree）を**別々に保証**。固定地形限定でも全削除が否定されていない |
+| Stage破棄 | [G1bのinterleaving反例](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md) は `Acquire→Quiesce→Dtor→Release` を許す。Quiesceは新規reader拒否であってdrainではない | 全既存readerゼロ+新規入場拒否を破棄前に成立させる。worker/destructor入口でゲームthreadをblockする設計は採用しない |
+| Camera動作・描画 | [通常execute順監査](TAS_OBSERVER_CAMERA_EXECUTE_TABLE_COLLISION_PHASE_AUDIT.md) はカメラ→地形→CollisionDirector→プレイヤー。 [GPU副作用監査](TAS_OBSERVER_CAMERA_OCCLUSION_QUERY_EFFECT_FEEDBACK_AUDIT.md) はCPUへのfeedback経路を示す | 安全なpost-geometry位置と純正カメラ同世代の結果は一致しない場合がある。gameplayのcamera/TAS状態を更新しない描画一回の差替えもGPU→CPU feedbackを別実測する |
+
+**具体的な採用/非採用**：[I] G1bの非blocking診断leaseをそのままnative地形borrowの所有権管理へ昇格する案は**不採用**。`Quiescing`後にreaderが残っていてもworkerが進む反例があり、安全性を論理的に満たさない。private ringだけをhookで選ぶ案もこの欠陥を埋めない。元Director/Octreeのactive keeper切替はゲーム側の更新を変え得るため不採用。
+
+[採用する段階的な境界] ゲーム側は元のStage/CollisionDirector/Cameraを変更しない。Stage update内の同一同期scopeでのみ必要な固定地形にアクセスし、結果をraw pointerなしの値にして持ち出す。ただし**別thread workerによるScene/個別parts破棄と競合しないことが証明されるまで、scopeを同一threadに置くだけでは解禁不可**。消去入口の前に全readerが終了するモデルを正式に組み込めない場合は、独立して所有するgeometry snapshot案へ設計を移す。snapshotの作成時も元地形との同期が必要であり、ゲームのKCLを無断コピーすれば自動的に安全になるわけではない。observer collisionが準備できない場合は**observer viewの適用を拒否し、元のゲーム描画をそのまま維持**する。壁判定なしのobserver viewへfail-openしてはならない。
+
+### 8.5 次段階を解禁するための操作を一括化 [I]
+
+以下は静的解析を理由に追加の旧TAS再生を要求するものではない。将来の診断・衝突・描画が**別途実装された時に限り**一回の実験セットにまとめる。
+
+1. **native pointerなし**：Hakoniwa通常Stage離脱、Sequenceを直接破棄する経路、E3 Destroy系のうち試験環境で実際に到達可能な経路を同じログで明確に識別し、Quiesce成功と同epoch reader0、初回post-quiesce movement、異なるthread tokenを記録する。既存 `623117b` Yuzu記録を再実行する必要はない。
+2. **query導入前**：固定地形の候補検索だけを1 movement内で収集→破棄し、元Director active keeper、validity、source owner、count/overflow、stage/parts更新と重ならないことを観察。元ActorのvalidityがStage存続中に変わる場合を別テストとして区別する。
+3. **query許可後**：Arrow以外の球・プレイヤー球・円盤も含めた共有ringの実重複・callback再入を確認し、private結果を値で即時コピー。準備失敗時は元ringへのsilent fallbackをせずobserverを無効化。
+4. **表示許可後**：同一STAS bytes/初期状態/seedで(A) observer OFF、(B) 候補のみ、(C) query、(D) renderの対照群を実施。全frameのTAS入力・player state/RNG・ゲーム用camera・GPU→CPU visibility/effect feedbackを採り、以前の終盤8frame同値を全体一致と読み替えない。
+
+### 8.6 スクリプトを変更しない再現手順（read-only）
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+from hashlib import sha256
+from struct import unpack_from
+from lz4.block import decompress
+raw=Path("build-hakkun/main-100").read_bytes()
+assert sha256(raw).hexdigest()=="e21692d90f8fd2def2d2d22d983d62ac81df3b8b3c762d1f2dca9d9ab7b3053a"
+off=unpack_from("<I",raw,0x10)[0]
+size=unpack_from("<I",raw,0x18)[0]
+packed=unpack_from("<I",raw,0x60)[0]
+t=decompress(raw[off:off+packed],uncompressed_size=size)
+assert sha256(t).hexdigest()=="ff4af676e05f1b54ce5d558df1acca8d74a6e7558efa73c80348cf085804de6d"
+checks={
+ 0x846990:0x52A00034,0x846998:0x72880014,0x8469D4:0x91400695,
+ 0x8469F8:0xF9000AC0,0x846A00:0x9105012A,0x846A04:0xF900512A,
+ 0x846A10:0x9102812A,0x846A14:0xF900012A,
+ 0x846A2C:0xF828681F,0x846A34:0x321703E1,
+ 0x847268:0xB900011F,0x848D1C:0x4B080125,
+ 0x848E44:0xA9400B83,0x848E50:0x94001E47,
+ 0x848E68:0xD63F0100,0x848E6C:0x36000160,
+ 0x848E90:0x97FB951F,0x848F2C:0x2D0E0F21,
+ 0x848F3C:0x39026328,0x850790:0xA9005674,
+ 0x850794:0xF9000A63,0x853A24:0xB900118B,
+ 0x853A3C:0xF9000509,0x853A44:0xF9000109,
+}
+for address,w in checks.items():
+ assert unpack_from("<I",t,address)[0]==w,hex(address)
+print("PASS: 24 holder/ring/triangle instruction words, static only")
+PY
+```
+
+上記のword照合は**このNSOの局所的・静的な同一性**に限る。異なるゲーム版でのhook使用やデータ寿命・再入・TAS非干渉の実証の代わりにはならない。

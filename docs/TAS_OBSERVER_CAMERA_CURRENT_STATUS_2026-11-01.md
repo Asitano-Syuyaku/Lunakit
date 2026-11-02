@@ -6,7 +6,9 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
-2026-11-03: Arrow結果の[プール再利用・Triangle内部の元地形ポインタ3本・後段filter](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#7-追補結果holderのプール再利用とtriangleが保持する地形ポインタ2026-11-03)を実NSOで追補。private ring/holderだけで寿命は閉じず、取得中に値へ変換する必要がある。静的検証27命令追加。observer query/start/renderは未実装、Yuzu/実機は追加実行していない。
+2026-11-03: [Arrow結果の追加監査§8](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#8-追補512件holderの完全な初期化ring内の生ポインタ段階的な安全契約2026-11-03)で、holderの512×0xA0=0x14000 Bプールと512×8=0x1000 Bのpointer tableが一連の確保に収まること、ring内のKCL header/prism参照、filter前後の結果生成順を実命令で照合。非blocking Quiesceだけでnative地形借用を安全にする案は採用しない。後段の実機検証は未実施。コードへの変更なし。
+
+2026-11-03: Arrow結果の[プール再利用・Triangle内部の元地形ポインタ3本・後段filter](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#7-追補結果holderのプール再利用とtriangleが保持する地形ポインタ2026-11-03)を実NSOで追補。private ring/holderだけで寿命は閉じず、取得中に値へ変換する必要がある。追加27命令は提供NSOで手元照合済み。ユーザー指定によりverifierの変更は `5397e1c` で撤回し、変更をMarkdown資料のみに限定。observer query/start/renderは未実装、Yuzu/実機は追加実行していない。
 
 2026-11-03: 純正Arrow衝突wrapperの結果holder・固定ring・filter callbackを実NSOで追跡し、純正の変換を保ったまま観賞用だけ別ringを選ぶ[静的な候補と必要条件](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#6-追補純正wrapperのままringを選択する候補と再入条件2026-11-03)を追加。holderとringは再入・寿命を別々に守る必要があり、未実装・未実行。
 
