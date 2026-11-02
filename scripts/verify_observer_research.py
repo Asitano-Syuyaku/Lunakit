@@ -212,6 +212,45 @@ CHECKS = {
         0x511A2C: 0x36000140,  # readiness dependent wait
         0x511A50: 0x14112029,  # changeNerve to Delete
     },
+    "Hakoniwa wait Nerve flag and native ready condition": {
+        0x5102FC: 0x710002DF,  # check state flag
+        0x510300: 0x1A9F07E2,  # w2 is state flag
+        0x510304: 0x320003E3,  # w3 always 1
+        0x510308: 0xAA1403E0,  # state pointer
+        0x51030C: 0xAA1503E1,  # Scene pointer
+        0x510310: 0x940005A6,  # call state setter
+        0x5119A8: 0x12000048,  # mask state flag
+        0x5119AC: 0x3900C008,  # state+0x30
+        0x5119B0: 0x12000068,  # mask w3
+        0x5119B4: 0xF9001001,  # state+0x20 Scene
+        0x5119B8: 0xB9003404,  # state+0x34
+        0x5119BC: 0x3900C408,  # state+0x31=w3
+        0x511AC8: 0x3940C408,  # Prepare reads +0x31
+        0x511ACC: 0x340000A8,  # 0 branches directly Delete
+        0x511AD8: 0x91002101,  # 1 selects Wait key
+        0x511B4C: 0xF9400020,  # Wait Nerve x1 owner
+        0x511B50: 0x17FFFFA8,  # Wait tail to 0x5119F0
+        0x511A00: 0xF9401268,  # state Scene
+        0x511A04: 0xF9406114,  # Scene+0xc0
+        0x511A10: 0xB4000174,  # null inner first step direct
+        0x511A18: 0x940BE9C6,  # Wait init
+        0x511A20: 0x940BE9D6,  # Wait game update
+        0x511A28: 0x940BE9E5,  # readiness check
+        0x511A2C: 0x36000140,  # false returns
+        0x511A38: 0x9412FD49,  # ready cleanup
+        0x80C1BC: 0xF9403408,  # inner+0x68
+        0x80C1C4: 0x39410108,  # inner child+0x40
+        0x80C1D4: 0x320003E0,  # null child ready
+        0x5116F4: 0x2A1F03E3,  # other direct call passes w3=0
+        0x5120B0: 0x2A1F03E3,  # other direct call passes w3=0
+        0x512360: 0x2A1F03E3,  # other direct call passes w3=0
+        0x5123E0: 0x2A1F03E3,  # other direct call passes w3=0
+        0x512A28: 0x2A1F03E3,  # other direct call passes w3=0
+        0x512E9C: 0x2A1F03E3,  # other direct call passes w3=0
+        0x513774: 0x2A1F03E3,  # other direct call passes w3=0
+        0x513D5C: 0x2A1F03E3,  # other direct call passes w3=0
+        0x513DCC: 0x2A1F03E3,  # other direct call passes w3=0
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -520,6 +559,25 @@ def verify(path):
         if fnv64(text[address:address + size]) != expected:
             raise ValueError(f"scene trace site mismatch at {address:#x}")
     print("PASS: complete scene trace hook site digests")
+    # Direct B/BL callers of the delete-state setter: only the Sequence+0xf0
+    # callsite configures w3=1; all other direct callsites configure w3=0.
+    setter_target = 0x5119A8
+    setter_calls = {0x510310, 0x5116FC, 0x5120B8, 0x51236C, 0x5123EC,
+                    0x512A30, 0x512EA4, 0x513780, 0x513D64, 0x513DD4}
+    found_calls = set()
+    for pc in range(0, len(text) - 3, 4):
+        word = struct.unpack_from("<I", text, pc)[0]
+        if word & 0xFC000000 not in (0x14000000, 0x94000000):
+            continue
+        displacement = word & 0x3FFFFFF
+        if displacement & 0x2000000:
+            displacement -= 0x4000000
+        if pc + 4 * displacement == setter_target:
+            found_calls.add(pc)
+    if found_calls != setter_calls:
+        raise ValueError(f"delete-state setup direct caller set changed: {found_calls}")
+    print("PASS: 10 native direct B/BL callers of delete-state configuration")
+
     # Standalone methods 0x5119C4/0x511A60 are not Nerve vtable dispatch targets.
     # Check the full inlined Nerve entries as well as their .data vptr values.
     native_nerve_entries = (

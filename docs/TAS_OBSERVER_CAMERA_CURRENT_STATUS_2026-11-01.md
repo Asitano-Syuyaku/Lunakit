@@ -46,6 +46,12 @@
 
 Prepare `0x511ABC`の`state+0x31`がゼロなら直接Delete Nerve `0x511AEC`へ、非ゼロなら`0x511B4C→0x5119F0`の中間待機へ移る。固定622msや毎frame直接削除を仮定しない。CodexのG1b最小修正は**2 hook entry＋Nerve ABI＋停止後最初のmovement/reject記録**。G2b native地形borrow・query・renderは未解禁。
 
+### 2026-11-02 / G1b中間Nerveの選択は通常初期化で確定
+
+[中間Nerve flag/ready監査](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md)で、通常のSequence側削除state設定`0x510304`の`w3=1`が`0x5119BC`から`state+0x31=1`へ格納されることを確認。`0x5119A8`の直接呼出し先10件のうち他9件は`w3=0`。従って通常のこの初期化が行われた+0xF0 stateではPrepare後の中間Nerve `0x511B4C` が選ばれる（後続上書きや他NSOは未網羅）。
+
+中間Nerveは`Scene+0xC0`を参照し、`0x80C130/0x80C178`で元ゲーム側の初期化/更新を行う。ready判定`0x80C1BC`は関連`+0x68`がnullならtrue、non-nullなら`+0x40`フラグで判定し、満たせなければreturn。中間状態を選んでも固定時間待つとは限らない。**Observer側はQuiescing後の借用だけを停止し、原ゲームのScene処理を凍結しない**。C++・Yuzuは今回変更/実行していない。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

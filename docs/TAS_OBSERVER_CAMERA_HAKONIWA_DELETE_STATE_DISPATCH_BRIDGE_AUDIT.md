@@ -105,6 +105,10 @@ G1bの改善条件：`Scene::movement` hookのdummy readerは同スコープで�
 
 **重要**：G1bでPrepare入口の`Quiescing`を観測しても、次のframeで必ずDelete / worker startが続くわけではない。Prepare、optional中間状態、Delete、worker、Stage dtorを区別して記録する。該当場面では`+0x31`を**pointer値・bool値だけ**で確認できるが、未知native pointer先を調べる新しい借用操作をG1bに混ぜない。[I]
 
+### 3.1 通常Hakoniwa初期化での分岐はWait側と判明（2026-11-02追補）
+
+[直接callsiteとready判定の追加監査](TAS_OBSERVER_CAMERA_HAKONIWA_WAIT_NERVE_FLAG_READY_AUDIT.md)で、`Sequence+0xF0`の削除stateを初期化する`0x510310`の直前`0x510304`は**`w3=1`**を設定し、`0x5119BC`が`state+0x31=1`へ書くことを実命令で確認した。`0x5119A8`のほかの直接B/BL caller 9箇所は`w3=0`。よって本節の2経路は関数の一般形であり、**このHakoniwa通常初期化からのPrepareは中間Nerve側を選ぶ**。実際の待ち時間は`Scene+0xC0`と下流`+0x68/+0x40`のready条件次第で、0フレーム相当ですぐ遷移する場合もある。未知の後続storeと他経路は未網羅。
+
 ## 4. G1bの最小修正・検証への具体的な影響 [I]
 
 1. 既存の誤site `0x5119C4/0x511A60`を通常Nerve実entry `0x511ABC/0x511AEC`へ変更し、callbackを`(Nerve* x0,NerveKeeper* x1)`に合わせる。stateは`*(void**)x1`、Scene値はstate+0x20から読む。非blocking、value-only、地形pointer借用なし。
