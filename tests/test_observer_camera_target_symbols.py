@@ -70,6 +70,17 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                              capture_output=True, check=True).stdout
     if symbols.strip():
         raise SystemExit("unexpected observer mailbox dependency: " + symbols.strip())
+    source.write_text('#include "camera/ObserverDiagnosticLease.h"\n'
+                      'bool check(ObserverDiagnosticLease& g, unsigned& epoch) { '
+                      'if (!g.tryStart(epoch)) return false; '
+                      'if (g.tryAcquire(epoch)) g.release(epoch); '
+                      'return g.tryQuiesce(epoch) && g.tryRetire(epoch); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    if symbols.strip():
+        raise SystemExit("unexpected diagnostic lease dependency: " + symbols.strip())
     source.write_text('#include "camera/ObserverPrivateInput.h"\n'
                       'ObserverPrivateInputStatus check(al::CameraDirector* a, al::CameraDirector* b, '
                       'al::CameraPoserSceneInfo* s, al::ICameraInput* i, ObserverSetViewInput f) '
