@@ -96,6 +96,10 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 **しかしE3Sequence::~はStage virtual deleting`0x50AFF8`の後にhelper/AsyncFunctorThread dtor（Stage delete workerは`0x50B050`）、HakoniwaSequence::~もStage virtual deleting`0x50E4AC`の後に削除state dtor`0x50E52C`→worker dtor`0x51192C`**。よって「Sequence dtorのOS joinによって借用Scene寿命は安全」は明確に不可。先行G1bのQuiesce・reader drain/非blocking確認が必要。新しいYuzu/C++実装はしていない。
 
+### 2026-11-02 / G1bの現在のCASはQuiesce後のReader drainまでは保証しない
+
+[最小反例モデル](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md)を実行。現`ObserverDiagnosticLease`の`tryQuiesce`はreaders>0でもCASが成功し、Observer側のhookはゲームのdestructorを待たせない。抽象スケジュール`A(Q前のReader取得)→Q(readers=1でQuiesce成功)→D(Stage破棄)→R(解放)`が成立し得る。有限モデルの6順序中1件の反例として再現し、同epochのQuiesce後取得成功は0件。**入場拒否が正しいことと、進行中Native borrowerが0であることは別**。DummyLeaseはpointerを借用しないため、これは実Yuzu UAFの主張ではない。Native pointerをborrowするG2bでは明確な早期drain契約またはowned snapshot設計が必須。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

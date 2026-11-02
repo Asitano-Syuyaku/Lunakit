@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md) | **現行G1b CASが既存readerの終了を保証しない反例** | A(取得)→Q(Quiesce成功、readers1)→D(Stage破棄)→R(解放)が許可される。モデル6順列中1反例。CAS入場拒否とdrainは別検証 |
 | [TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md](TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md) | **AsyncFunctorThreadはquit+waitDoneするがStage直接削除より後** | Thread vptr+0x50→quitAndWaitDoneSingleThread→nn::os::WaitThread。E3/Hak Sequence dtorはStageを先に削除し、その後worker/thread終了待ち。G1b pre-deleteは別ゲート |
 | [TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md) | **E3 0x50D330より前の全9 BLを分類** | isFirstStep/WorldWarp/stopAllSe/AudioDirector/isNerve/stopAllBgm/procForRestart。restart側8 B/BLも音声・BGM系と実シンボル照合、地形破棄への直接callなし |
 | [TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md) | **Scene+0xC0の正体：AudioDirector** | 0x80C130/178/1BCは音声並列終了、+0x68のAudioEffectController+0x40は音声完了。0/75はstopAllSe引数で地形借用の安全猶予ではない |
@@ -102,6 +103,8 @@
 - **2026-11-02 / E3 0x50D13C前段の全直接callを確認**：[E3第一段音声/WorldWarp監査](TAS_OBSERVER_CAMERA_E3_PREDELETE_FIRST_STEP_AUDIO_ONLY_AUDIT.md)で旧hook 0x50D330より前の9直接BLを列挙。GameData/first-step/Nerve判定のほかはstopAllSe・Audio finalize・stopAllBgm・procForRestartに接続。後者の8直接B/BLもAudio/BGM/Ducking系と実NSOシンボル一致。**前段でCollisionPartsやStage Sceneを直接deleteする実命令はない**。間接call・別経路は別立証。E3 Sequence destructor直deleteは引き続き独立ゲート。
 
 - **2026-11-02 / native Thread joinの厳密な位置**：[AsyncFunctorThread vptr・OS WaitThread再配置とSequence破棄順監査](TAS_OBSERVER_CAMERA_ASYNC_THREAD_JOIN_ORDER_VTABLE_AUDIT.md)で、AsyncFunctorThread::~はvptr+0x50のsead::Thread::quitAndWaitDoneSingleThread(false)→quit→waitDone→nn::os::WaitThreadへ進むと実NSOで確定。しかしE3/Hakoniwa本体destructorは**Stage virtual deleting destructorを先に呼び、その後にworker/thread dtor**。このjoinはObserver reader drainの代用ではなく、G1bの先行停止と同epoch reader0を独立測定。
+
+- **2026-11-02 / G1b CASの安全性限界を反例で確定**：[Quiesceとdrainの線形化反例](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md)に`Acquire→Quiesce成功(readers1)→Native Stage破棄→Release`という許可スケジュールを構成。[モデル](../scripts/verify_observer_lease_interleavings.py)で全6順列中1件のdestroy-while-readerを再現。新規reader拒否は保証されるが、既存readerの完了は別契約。G2b native借用の安全証明には使えない。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。

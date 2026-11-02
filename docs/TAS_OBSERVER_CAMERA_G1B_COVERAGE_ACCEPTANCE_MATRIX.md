@@ -28,6 +28,10 @@
 
 これらは現行C++の読み取りで直接確認できる事実。必ずゲームで起きるという主張ではない。新機能の受け入れ条件に含める。
 
+### G1bのQuiesce成功はreader完了と同値でない（実行可能反例）
+
+[単一epochのinterleavingモデル](TAS_OBSERVER_CAMERA_G1B_LEASE_LINEARIZATION_COUNTEREXAMPLE.md)は、現状のCAS許可条件に対して`Acquire→Quiesce成功(readers1)→Stage destructor→Release`が可能であると実行で反証する。observerQuiesceのhookはネイティブ破棄をblockせず、`tryRetire`だけがreaders==0を要求する。したがってworker/dtor入口で`Quiescing`だけを見る合格判定は不可。**同epochのdrain=0をタイムスタンプ/成功CASと独立に確認**し、それでも他のNative borrowerがカウントに含まれていないことを区別する。
+
 ## 3. 安全性を判定できる実験条件（まだ未合格）
 
 1. **フック到達性**：各Native entryの2命令・全体hash・vtable/RTTI・trampoline ABIを検査。設置後のYuzuで対象epochに実際のPrepare/Sequence dtor entryが出ること。対象Scene mismatch件数もvalue-onlyカウンタで残す。
