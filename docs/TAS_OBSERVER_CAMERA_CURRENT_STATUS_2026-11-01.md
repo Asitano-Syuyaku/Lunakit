@@ -37,6 +37,12 @@
 
 本追補は**実NSOの命令照合とGitHubの静的解析のみ**。追加のYuzu/実機試験・C++変更を実施した意味ではない。
 
+### 2026-11-02 追加解析：動的地形の更新経路を直接照合
+
+[動く地形のMatrix・Octree所属更新監査](TAS_OBSERVER_CAMERA_DYNAMIC_PARTS_OCTREE_MOVEMENT_AUDIT.md)では、`CollisionDirector::execute(0x847574)`が**active keeperのvirtual movementを実行**すること、`CollisionPartsKeeperOctree::movement(0x84B264)`が動的partsのvalid状態・boundingによりOctreeリストを切離し／再配置すること、`CollisionPartsKeeperPtrArray::movement(0x84B9D8)`が**RETだけ**であることを実NSOから確認した。従って、**main CollisionDirectorをobserver用PtrArrayへ切替えたままゲームのexecuteが走れば、本来のOctree更新をskipし得る**。元Directorはbase Octreeの候補検索だけを使い、候補PtrArrayのactive切替はprivate Director側だけで行う。さらに`CollisionParts::syncMtx/updateMtx`も行列・半径・検証フラグと連動するため、**動く地形はStageが生存するだけでは安全な読取snapshotにならない**。
+
+この追加監査も**静的解析のみ**。ステージ更新でOctree再配置の完了タイミング、collector callbackとの排他、実ゲームのreader/dtor順はまだ未検証で、Native query・観賞用カメラstart/renderを有効化する許可ではない。
+
 ## 1. 目的を一文で
 
 **TASが使うカメラ・入力・プレイヤーの移動方向・物理・ゲーム進行はそのままに、物理コントローラーで操作できるマリオ追従の観賞用視点を画面に表示する。** 壁への衝突、角度・距離制限、ステージごとのレール／水中／2D／演出制限は、可能な限りSMOの純正カメラ処理を使いたい。
