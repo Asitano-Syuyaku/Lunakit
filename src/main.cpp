@@ -107,6 +107,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     free(sceneNerveName);
     ObserverCameraResearch::runCloneTest(scene);
     ObserverCameraResearch::runPrivateCloneTest(scene);
+    ObserverCameraResearch::runPrivateCollisionCloneTest(scene);
     orig(scene);
     if (auto* tas = STAS::instance())
         tas->finishFrame();

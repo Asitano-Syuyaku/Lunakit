@@ -31,6 +31,7 @@
 #include "camera/ObserverDrawSite.h"
 #include "camera/ObserverPrivateClone.h"
 #include "camera/ObserverPreparedClone.h"
+#include "camera/ObserverPrivateCollision.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -46,8 +47,10 @@ WindowTASTools::WindowTASTools(DevGuiManager* parent, const char* winName, bool 
 namespace {
 ObserverCloneRequest sObserverCloneRequest;
 ObserverCloneRequest sObserverPrivateCloneRequest;
+ObserverCloneRequest sObserverPrivateCollisionCloneRequest;
 ObserverPreparedClone sObserverClone;
 ObserverPreparedClone sObserverPrivateClone;
+ObserverPreparedClone sObserverPrivateCollisionClone;
 }
 
 bool ObserverCameraResearch::requestCloneTest(const al::Scene* scene) {
@@ -58,11 +61,22 @@ bool ObserverCameraResearch::requestPrivateCloneTest(const al::Scene* scene) {
     return sObserverPrivateCloneRequest.request(scene);
 }
 
+bool ObserverCameraResearch::requestPrivateCollisionCloneTest(const al::Scene* scene) {
+    return sObserverPrivateCollisionCloneRequest.request(scene);
+}
+
 void ObserverCameraResearch::resetForScene(al::Scene* scene) {
     sObserverCloneRequest.resetForScene(scene);
     sObserverPrivateCloneRequest.resetForScene(scene);
+    sObserverPrivateCollisionCloneRequest.resetForScene(scene);
     sObserverClone.invalidate();
     sObserverPrivateClone.invalidate();
+    sObserverPrivateCollisionClone.invalidate();
+}
+
+al::CameraTicket* ObserverCameraResearch::getPreparedPrivateCollisionClone(al::Scene* scene) {
+    return scene && tryGetScene() == scene && scene->mIsAlive && isInStageScene(scene)
+               ? sObserverPrivateCollisionClone.get(scene, sObserverPrivateCollisionCloneRequest) : nullptr;
 }
 
 al::CameraTicket* ObserverCameraResearch::getPreparedPrivateClone(al::Scene* scene) {
@@ -176,6 +190,18 @@ static void logPrivateCloneProgress(ObserverPrivateCloneStage stage) {
         hk::svc::OutputDebugString(message, std::strlen(message));
 }
 
+static void logPrivateCollisionProgress(ObserverPrivateCollisionStage stage) {
+    const char* message = nullptr;
+    switch (stage) {
+    case ObserverPrivateCollisionStage::Allocate: message = "Observer private collision stage: allocate\n"; break;
+    case ObserverPrivateCollisionStage::ExecutorCtor: message = "Observer private collision stage: executor constructor\n"; break;
+    case ObserverPrivateCollisionStage::CollisionCtor: message = "Observer private collision stage: collision constructor\n"; break;
+    case ObserverPrivateCollisionStage::Finished: message = "Observer private collision stage: constructor returned\n"; break;
+    }
+    if (message)
+        hk::svc::OutputDebugString(message, std::strlen(message));
+}
+
 void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
     std::uint64_t generation = 0;
     if (!sObserverPrivateCloneRequest.consume(scene, &generation))
@@ -253,6 +279,116 @@ void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
     Logger::log("Observer private clone test: creation=%d; input=%d; clone=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; camera not started\n",
                 static_cast<int>(result.status), static_cast<int>(result.inputStatus), static_cast<int>(result.cloneStatus),
                 static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
+}
+
+void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
+    std::uint64_t generation = 0;
+    if (!sObserverPrivateCollisionCloneRequest.consume(scene, &generation))
+        return;
+
+    auto* tas = STAS::instance();
+    const auto* module = hk::ro::getMainModule();
+    if (!tas || tas->isRunning() || !scene || !scene->mIsAlive || tryGetScene() != scene || !isInStageScene(scene) ||
+        !module || !module->isVersion("100")) {
+        Logger::log("Observer collision clone test: rejected (scene, TAS state, or game version)\n");
+        return;
+    }
+    auto* manager = DevGuiManager::instance();
+    auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
+    if (!freecam || freecam->mEnabled) {
+        Logger::log("Observer collision clone test: rejected (freecam enabled or unavailable)\n");
+        return;
+    }
+    auto* kit = scene->getLiveActorKit();
+    auto* director = kit ? kit->getCameraDirector() : nullptr;
+    const auto readiness = checkObserverCameraPreflight(director, true);
+    if (readiness != ObserverCameraPreflight::Ready) {
+        Logger::log("Observer collision clone test: preflight rejected (%d)\n", static_cast<int>(readiness));
+        return;
+    }
+    auto* originalCollision = director->mPoserSceneInfo->collisionDirector;
+    if (!originalCollision || !originalCollision->mActivePartsKeeper || !originalCollision->mRootOctree ||
+        !originalCollision->mCollisionPartsKeeperPtrArray || !originalCollision->mStrikeArrowHitInfos ||
+        !originalCollision->mStrikeSphereHitInfos || !originalCollision->mStrikeDiskHitInfos) {
+        Logger::log("Observer collision clone test: collision state unavailable\n");
+        return;
+    }
+
+    const auto text = module->text();
+    const auto* code = reinterpret_cast<const std::uint8_t*>(text.start());
+    ObserverPrivateNativeFunctions cameraNative;
+    ObserverPrivateCollisionNativeFunctions collisionNative;
+    const auto cameraNativeStatus = resolveObserverPrivateNative(module->getBuildId(), 16, true, code, text.size(), cameraNative);
+    const auto collisionNativeStatus = ObserverPrivateCollisionNative::resolve(module->getBuildId(), 16, true, code, text.size(), collisionNative);
+    if (cameraNativeStatus != ObserverPrivateNativeStatus::Ready || collisionNativeStatus != ObserverPrivateCollisionNativeStatus::Ready) {
+        Logger::log("Observer collision clone test: native code rejected (camera=%d; collision=%d)\n",
+                    static_cast<int>(cameraNativeStatus), static_cast<int>(collisionNativeStatus));
+        return;
+    }
+    auto* heap = al::getSceneHeap();
+    if (!heap || heap->getFreeSize() < 3 * 1024 * 1024 || heap->getMaxAllocatableSize(8) < 128 * 1024) {
+        Logger::log("Observer collision clone test: insufficient scene heap\n");
+        return;
+    }
+
+    auto* originalHolder = director->mInputHolder;
+    auto* originalSceneInfo = director->mPoserSceneInfo;
+    const auto* originalDefaultInput = originalHolder->mDefaultInput;
+    const auto originalInput0 = ObserverPrivateInput::slotBits(*originalHolder, 0);
+    const auto originalInput1 = ObserverPrivateInput::slotBits(*originalHolder, 1);
+    const auto* originalTicket = director->mPoseUpdaters[0]->mTicket;
+    const auto originalPos = director->mPoseUpdaters[0]->mLookAtCamera.mPos;
+    const auto originalAt = director->mPoseUpdaters[0]->mLookAtCamera.mAt;
+    const auto originalUp = director->mPoseUpdaters[0]->mLookAtCamera.mUp;
+    const auto originalMatrix = director->mPoseUpdaters[0]->mLookAtCamera.getMatrix();
+    const auto originalCount = director->mTicketHolder->mNumTickets;
+    const auto* originalDefaultTicket = director->mTicketHolder->mDefaultTicket;
+    const auto* originalActive = originalCollision->mActivePartsKeeper;
+    const auto* originalRoot = originalCollision->mRootOctree;
+    const auto* originalParts = originalCollision->mCollisionPartsKeeperPtrArray;
+    const auto* originalPartsFilter = originalCollision->mCollisionPartsFilterBase;
+    const auto* originalTriangleFilter = originalCollision->mTriangleFilterBase;
+    const auto* originalArrow = originalCollision->mStrikeArrowHitInfos;
+    const auto* originalSphere = originalCollision->mStrikeSphereHitInfos;
+    const auto* originalDisk = originalCollision->mStrikeDiskHitInfos;
+
+    if (!sObserverPrivateCollisionCloneRequest.markAttempted(scene, generation)) {
+        Logger::log("Observer collision clone test: rejected (stage changed)\n");
+        return;
+    }
+    sead::ScopedCurrentHeapSetter heapSetter(heap);
+    const auto collision = createObserverPrivateCollision(originalCollision, collisionNative,
+        allocateObserverSceneMemory, heap, logPrivateCollisionProgress);
+    ObserverPrivateCloneResult clone;
+    if (collision.status == ObserverPrivateCollisionStatus::Created)
+        clone = createObserverPrivateClone(director, cameraNative, allocateObserverSceneMemory, heap,
+                                           logPrivateCloneProgress, collision.collision);
+    const auto after = checkObserverCameraPreflight(director, true);
+    const auto& camera = director->mPoseUpdaters[0]->mLookAtCamera;
+    const bool primaryUnchanged = after == ObserverCameraPreflight::Ready && director->mInputHolder == originalHolder &&
+        director->mPoserSceneInfo == originalSceneInfo && originalSceneInfo->collisionDirector == originalCollision &&
+        originalHolder->mDefaultInput == originalDefaultInput &&
+        ObserverPrivateInput::slotBits(*originalHolder, 0) == originalInput0 &&
+        ObserverPrivateInput::slotBits(*originalHolder, 1) == originalInput1 &&
+        director->mPoseUpdaters[0]->mTicket == originalTicket &&
+        std::memcmp(&camera.mPos, &originalPos, sizeof(originalPos)) == 0 &&
+        std::memcmp(&camera.mAt, &originalAt, sizeof(originalAt)) == 0 &&
+        std::memcmp(&camera.mUp, &originalUp, sizeof(originalUp)) == 0 &&
+        std::memcmp(&camera.getMatrix(), &originalMatrix, sizeof(originalMatrix)) == 0 &&
+        director->mTicketHolder->mNumTickets == originalCount &&
+        director->mTicketHolder->mDefaultTicket == originalDefaultTicket &&
+        originalCollision->mActivePartsKeeper == originalActive && originalCollision->mRootOctree == originalRoot &&
+        originalCollision->mCollisionPartsKeeperPtrArray == originalParts &&
+        originalCollision->mCollisionPartsFilterBase == originalPartsFilter &&
+        originalCollision->mTriangleFilterBase == originalTriangleFilter &&
+        originalCollision->mStrikeArrowHitInfos == originalArrow && originalCollision->mStrikeSphereHitInfos == originalSphere &&
+        originalCollision->mStrikeDiskHitInfos == originalDisk;
+    const bool prepared = collision.status == ObserverPrivateCollisionStatus::Created &&
+        clone.status == ObserverPrivateCloneStatus::Created && clone.ticket && primaryUnchanged &&
+        sObserverPrivateCollisionClone.publish(scene, clone.ticket, generation, sObserverPrivateCollisionCloneRequest);
+    Logger::log("Observer collision clone test: collision=%d; clone=%d; input=%d; camera=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no geometry, query, or camera start\n",
+                static_cast<int>(collision.status), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
+                static_cast<int>(clone.cloneStatus), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
 static const char* observerPreflightText(ObserverCameraPreflight status) {
@@ -408,6 +544,17 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 Logger::log("Observer private clone test: not queued (scene unavailable or already attempted)\n");
             else
                 Logger::log("Observer private clone test: queued\n");
+        }
+        ImGui::TextWrapped("Experimental: creates an inactive camera and empty private collision state; no wall query.");
+        if (ImGui::Button("Test private collision camera creation")) {
+            if (tas->isRunning())
+                Logger::log("Observer collision clone test: not queued (TAS running)\n");
+            else if (readiness != ObserverCameraPreflight::Ready)
+                Logger::log("Observer collision clone test: not queued (preflight: %s)\n", readinessText);
+            else if (!ObserverCameraResearch::requestPrivateCollisionCloneTest(scene))
+                Logger::log("Observer collision clone test: not queued (scene unavailable or already attempted)\n");
+            else
+                Logger::log("Observer collision clone test: queued\n");
         }
     }
     return true;

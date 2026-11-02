@@ -6,11 +6,15 @@ namespace ObserverCameraResearch {
 // UI thread only: enqueue; never retain or dereference scene on that thread.
 bool requestCloneTest(const al::Scene* scene);
 bool requestPrivateCloneTest(const al::Scene* scene);
-// Scene update thread only.
+bool requestPrivateCollisionCloneTest(const al::Scene* scene);
+// Called during stage initialization; it may run on an initialization thread.
 void resetForScene(al::Scene* scene);
+// Scene update thread only.
 void runCloneTest(al::Scene* scene);
 void runPrivateCloneTest(al::Scene* scene);
+void runPrivateCollisionCloneTest(al::Scene* scene);
 // Call only with the current live scene on its update thread, after scene initialization.
 al::CameraTicket* getPreparedClone(al::Scene* scene);
 al::CameraTicket* getPreparedPrivateClone(al::Scene* scene);
+al::CameraTicket* getPreparedPrivateCollisionClone(al::Scene* scene);
 }
