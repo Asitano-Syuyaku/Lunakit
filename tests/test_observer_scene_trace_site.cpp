@@ -8,11 +8,11 @@ int main() {
     using namespace ObserverSceneTraceSite;
     constexpr std::uint8_t id[] = {0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,
                                    0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
-    std::vector<std::uint8_t> text(0x5118c4 + 0x38);
-    Site synthetic[3];
-    Target targets[3];
+    std::vector<std::uint8_t> text(0x511a60 + 0x5c);
+    Site synthetic[siteCount];
+    Target targets[siteCount];
     auto base = reinterpret_cast<std::uintptr_t>(text.data());
-    for (int i=0; i<3; ++i) {
+    for (std::size_t i=0; i<siteCount; ++i) {
         synthetic[i] = sites[i];
         synthetic[i].hash = ObserverDrawSite::hashBytes(text.data()+sites[i].offset, sites[i].size);
         targets[i] = {base + sites[i].offset + 0x100, base + sites[i].offset + 0x200};

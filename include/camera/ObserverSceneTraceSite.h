@@ -7,14 +7,18 @@
 #include <cstring>
 
 // Does not install hooks or establish that observation is non-perturbing.
-// Full-function hashes detect changes to the three audited 1.0.0 sites.
+// Full-function hashes detect changes to the audited 1.0.0 sites.
 namespace ObserverSceneTraceSite {
 struct Site { std::size_t offset, size; std::uint64_t hash; };
 constexpr Site sites[] = {
     {0x5118c4, 0x38, 0xb509057604737c23ULL},
     {0x50bafc, 0x7c, 0x53078a9531f9285eULL},
     {0x4c85f8, 0x24, 0xd522f60e182703a1ULL},
+    {0x5119c4, 0x2c, 0x9d6a697ffc0c325fULL},
+    {0x511a60, 0x5c, 0x5093d72dea1d8655ULL},
+    {0x50d330, 0xc0, 0xecf51321e0cd93b4ULL},
 };
+constexpr std::size_t siteCount = sizeof(sites) / sizeof(sites[0]);
 struct Target { std::uintptr_t hook = 0, trampoline = 0; };
 enum class Status { Ready, MissingData, UnsupportedBuild, TextTooSmall, CodeMismatch, BranchOutOfRange };
 
@@ -31,7 +35,7 @@ inline Status check(const std::uint8_t* buildId, std::size_t idSize, bool versio
     const auto base = reinterpret_cast<std::uintptr_t>(text);
     if (base > UINTPTR_MAX - textSize)
         return Status::TextTooSmall;
-    for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t i = 0; i < siteCount; ++i) {
         const auto& site = expected[i];
         if (site.offset > textSize || site.size > textSize - site.offset || site.size < 8)
             return Status::TextTooSmall;

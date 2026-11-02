@@ -15,10 +15,11 @@ int main() {
     assert(trace.arm(&a) && !trace.arm(&a));
     trace.record(Event::MovementBegin, &b, 1, 1);
     assert(trace.snapshot().next == 0);
-    trace.record(Event::MovementBegin, &a, 17, 42);
+    trace.record(Event::MovementBegin, &a, 17, 42, false, 0x123456789abcdef0ULL);
     auto first = trace.snapshot();
     assert(first.armed && first.next == 1 && trace.read(0, first.session, result));
-    assert(result.scene == reinterpret_cast<std::uintptr_t>(&a) && result.thread == 17 && result.tick == 42);
+    assert(result.scene == reinterpret_cast<std::uintptr_t>(&a) && result.thread == 17 && result.tick == 42 &&
+           result.diagnostic == 0x123456789abcdef0ULL);
     trace.record(Event::StageDestructorBegin, &a, 18, 43, true);
     assert(!trace.armed() && trace.read(1, first.session, result) && result.event == Event::StageDestructorBegin);
     trace.record(Event::MovementEnd, &a, 17, 44);

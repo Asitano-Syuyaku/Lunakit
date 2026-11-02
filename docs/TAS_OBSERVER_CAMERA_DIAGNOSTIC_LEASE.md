@@ -26,13 +26,35 @@ target-symbol check compiles the operations using the Switch target flags and
 rejects additional undefined dependencies. Neither demonstrates runtime
 thread ordering in Yuzu or on hardware.
 
-Before connecting a dummy lease to the trace, verify hook ABI, instruction
-relocation, complete site identity and branch reach for both Hakoniwa and E3
-pre-start observation. Record failure or contention explicitly, preserve the
-identity of the scene and epoch, and never claim that a failed quiesce stopped
-admission. The existing trace stops at destructor entry, so an overlapping
-reader's later exit would otherwise be invisible. Establish how the diagnostic
-captures that exit before interpreting an incomplete trace. The hook must not
-wait in a destructor or delay native worker startup. Native geometry, collision
-queries, camera updates and observer rendering remain disabled pending their
-separate lifetime, timing and isolation evidence.
+The diagnostic is now connected to the existing movement hook and to three
+additional function-entry hooks. Hakoniwa `exePrepare` (`0x5119c4`) is before
+the base scene pointer is cleared; `exeDeleteScene` (`0x511a60`) is before a
+possible worker start; E3's handler (`0x50d330`) is also before a possible
+worker start. These are function-entry observations, **not an assertion that
+every invocation starts the worker**. Verified 1.0.0 function hashes, hook
+reachability and trampoline reachability gate installation. The displaced
+entry instructions are register/stack loads or stores, not PC-relative; the
+E3 handler's boolean return and the Hakoniwa entry signatures follow the
+inspected machine code. No scene object or geometry is dereferenced by this
+diagnostic, though the live sequence/state object's scene pointer field is read
+to match its value. Startup of the native worker is never blocked by the gate.
+
+For each movement hook, a dummy reader is acquired and released in scope;
+pre-delete entry, worker entry and destructor entry attempt quiescing. A
+contended failed transition is recorded as `quiesce FAILED`; it is not treated
+as success and the game continues. Recorded epoch/phase/readers are a separate
+atomic snapshot sampled after the event's operation, so concurrent operations
+may occur between that operation and the snapshot or log insertion. The ring
+can overwrite older records and may drop contended writes. All these limits
+must be considered when interpreting a trace.
+
+Unlike the previous diagnostic, this trace **does not stop at the destructor**:
+an in-flight dummy reader must be able to record its later exit. After the
+stage move, stop it manually and then write it to the log. Stopping while a
+reader is active can omit its exit; a new session is rejected until old
+readers drain and the diagnostic state can retire. A trace left running across
+scene address reuse can attribute later value-matching events to the old scene;
+stop it promptly after the tested transition. All observations are diagnostic
+only and cannot prove that all game deletion paths or individual parts
+lifetimes are covered. Native geometry, collision queries, camera updates and
+observer rendering remain disabled pending their separate evidence.

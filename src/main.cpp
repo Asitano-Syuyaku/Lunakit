@@ -92,6 +92,11 @@ void runTas(al::Scene* scene) {
 
 HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void {
     ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementBegin, scene);
+    struct DummyReaderScope {
+        al::Scene* scene;
+        std::uint32_t epoch;
+        ~DummyReaderScope() { ObserverCameraResearch::endDummyReader(scene, epoch); }
+    } dummyReader{scene, ObserverCameraResearch::beginDummyReader(scene)};
     int status;
     al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
     if (!sceneNerveKeeper) {

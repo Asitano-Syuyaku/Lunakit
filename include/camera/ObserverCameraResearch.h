@@ -1,6 +1,7 @@
 #pragma once
 
 #include "camera/ObserverSceneTrace.h"
+#include <cstdint>
 
 namespace al { class Scene; class CameraTicket; }
 
@@ -23,4 +24,7 @@ using SceneTrace = ObserverSceneTrace<128>;
 // Any thread; records the pointer value only and never dereferences scene.
 bool traceSceneEnabled();
 void traceScene(SceneTrace::Event event, const void* scene, bool stopAfter = false);
+// Diagnostic only; returns zero if no dummy reader was acquired.
+std::uint32_t beginDummyReader(const void* scene);
+void endDummyReader(const void* scene, std::uint32_t epoch);
 }

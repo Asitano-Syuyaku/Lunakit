@@ -31,6 +31,7 @@
 #include "camera/ObserverCameraResearch.h"
 #include "camera/ObserverCloneRequest.h"
 #include "camera/ObserverDrawSite.h"
+#include "camera/ObserverDiagnosticLease.h"
 #include "camera/ObserverPrivateClone.h"
 #include "camera/ObserverPreparedClone.h"
 #include "camera/ObserverPrivateColliderCheck.h"
@@ -56,6 +57,8 @@ ObserverPreparedClone sObserverClone;
 ObserverPreparedClone sObserverPrivateClone;
 ObserverPreparedClone sObserverPrivateCollisionClone;
 ObserverCameraResearch::SceneTrace sObserverSceneTrace;
+ObserverDiagnosticLease sObserverDiagnosticLease;
+std::atomic<std::uintptr_t> sObserverDiagnosticTarget{0};
 std::atomic<bool> sObserverSceneTraceHooksReady{false};
 
 std::uintptr_t currentThreadToken() {
@@ -74,6 +77,14 @@ const char* sceneTraceEventText(ObserverCameraResearch::SceneTrace::Event event)
     case Event::DeleteWorkerBegin: return "Hakoniwa delete begin";
     case Event::E3DeleteBegin: return "E3 delete begin";
     case Event::StageDestructorBegin: return "StageScene destructor begin";
+    case Event::DummyAcquire: return "dummy reader acquired";
+    case Event::DummyReject: return "dummy reader rejected";
+    case Event::DummyRelease: return "dummy reader released";
+    case Event::DummyReleaseFailed: return "dummy reader release FAILED";
+    case Event::HakoniwaPrepare: return "Hakoniwa prepare entry";
+    case Event::HakoniwaDeleteState: return "Hakoniwa delete state entry (before possible worker start)";
+    case Event::E3DeleteState: return "E3 delete state entry (before possible worker start)";
+    case Event::QuiesceFailed: return "quiesce FAILED";
     }
     return "unknown";
 }
@@ -125,8 +136,65 @@ al::CameraTicket* ObserverCameraResearch::getPreparedClone(al::Scene* scene) {
 bool ObserverCameraResearch::traceSceneEnabled() { return sObserverSceneTrace.armed(); }
 
 void ObserverCameraResearch::traceScene(SceneTrace::Event event, const void* scene, bool stopAfter) {
-    if (sObserverSceneTrace.armed())
-        sObserverSceneTrace.record(event, scene, currentThreadToken(), hk::svc::getSystemTick(), stopAfter);
+    if (sObserverSceneTrace.armed()) {
+        const auto state = sObserverDiagnosticLease.snapshot();
+        const auto diagnostic = (std::uint64_t{state.epoch} << 32) |
+            (std::uint64_t{static_cast<std::uint32_t>(state.phase)} << 30) | state.readers;
+        sObserverSceneTrace.record(event, scene, currentThreadToken(), hk::svc::getSystemTick(), stopAfter, diagnostic);
+    }
+}
+
+std::uint32_t ObserverCameraResearch::beginDummyReader(const void* scene) {
+    if (!traceSceneEnabled() || sObserverDiagnosticTarget.load(std::memory_order_acquire) != reinterpret_cast<std::uintptr_t>(scene))
+        return 0;
+    const auto state = sObserverDiagnosticLease.snapshot();
+    const bool acquired = sObserverDiagnosticLease.tryAcquire(state.epoch);
+    traceScene(acquired ? SceneTrace::Event::DummyAcquire : SceneTrace::Event::DummyReject, scene);
+    return acquired ? state.epoch : 0;
+}
+
+void ObserverCameraResearch::endDummyReader(const void* scene, std::uint32_t epoch) {
+    if (!epoch)
+        return;
+    const bool released = sObserverDiagnosticLease.release(epoch);
+    traceScene(released ? SceneTrace::Event::DummyRelease : SceneTrace::Event::DummyReleaseFailed, scene);
+}
+
+static void observerQuiesce(const void* scene, ObserverCameraResearch::SceneTrace::Event event) {
+    using Trace = ObserverCameraResearch::SceneTrace;
+    if (!ObserverCameraResearch::traceSceneEnabled() ||
+        sObserverDiagnosticTarget.load(std::memory_order_acquire) != reinterpret_cast<std::uintptr_t>(scene))
+        return;
+    const auto state = sObserverDiagnosticLease.snapshot();
+    if (state.phase == ObserverDiagnosticLease::Phase::Active && !sObserverDiagnosticLease.tryQuiesce(state.epoch))
+        ObserverCameraResearch::traceScene(Trace::Event::QuiesceFailed, scene);
+    ObserverCameraResearch::traceScene(event, scene);
+}
+
+static bool startObserverTrace(const void* scene) {
+    auto state = sObserverDiagnosticLease.snapshot();
+    if (state.phase == ObserverDiagnosticLease::Phase::Active) {
+        if (!sObserverDiagnosticLease.tryQuiesce(state.epoch)) return false;
+        state = sObserverDiagnosticLease.snapshot();
+    }
+    if (state.phase == ObserverDiagnosticLease::Phase::Quiescing && !sObserverDiagnosticLease.tryRetire(state.epoch))
+        return false;
+    if (sObserverDiagnosticLease.snapshot().phase != ObserverDiagnosticLease::Phase::Retired)
+        return false;
+    sObserverDiagnosticTarget.store(reinterpret_cast<std::uintptr_t>(scene), std::memory_order_release);
+    std::uint32_t epoch = 0;
+    if (!sObserverDiagnosticLease.tryStart(epoch)) return false;
+    if (sObserverSceneTrace.arm(scene)) return true;
+    sObserverDiagnosticLease.tryQuiesce(epoch);
+    sObserverDiagnosticLease.tryRetire(epoch);
+    return false;
+}
+
+static void stopObserverTrace() {
+    sObserverSceneTrace.stop();
+    const auto state = sObserverDiagnosticLease.snapshot();
+    if (state.phase == ObserverDiagnosticLease::Phase::Active)
+        sObserverDiagnosticLease.tryQuiesce(state.epoch);
 }
 
 void ObserverCameraResearch::runCloneTest(al::Scene* scene) {
@@ -602,20 +670,20 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 Logger::log("Observer collision clone test: queued\n");
         }
         ImGui::Separator();
-        ImGui::TextWrapped("Teardown trace: records update and stage deletion order for this stage. "
-                           "Stores pointer values, threads and times only; reads no stage data.");
+        ImGui::TextWrapped("Teardown trace: records update, dummy readers and stage deletion order. "
+                           "After moving, stop the trace before writing it to the log.");
         const auto trace = sObserverSceneTrace.snapshot();
         const bool traceHooksReady = sObserverSceneTraceHooksReady.load(std::memory_order_acquire);
         ImGui::BeginDisabled(!traceHooksReady || !scene || !isInStageScene(scene) || tas->isRunning() || trace.armed);
-        if (ImGui::Button("Start teardown trace"))
-            sObserverSceneTrace.arm(scene);
+        if (ImGui::Button("Start teardown trace") && !startObserverTrace(scene))
+            Logger::log("Observer teardown trace: cannot start (previous readers or state transition pending)\n");
         ImGui::EndDisabled();
         if (!traceHooksReady)
             ImGui::TextUnformatted("Trace unavailable: game build or hook installation did not match.");
         ImGui::SameLine();
         ImGui::BeginDisabled(!trace.armed);
         if (ImGui::Button("Stop teardown trace"))
-            sObserverSceneTrace.stop();
+            stopObserverTrace();
         ImGui::EndDisabled();
         ImGui::Text("Trace %s: session %llu, total events %llu, total dropped %llu",
                     trace.armed ? "recording" : "stopped", static_cast<unsigned long long>(trace.session),
@@ -642,9 +710,12 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                 const bool earlier = record.tick < baseTick;
                 const auto delta = earlier ? baseTick - record.tick : record.tick - baseTick;
                 const auto micros = frequency ? (delta / frequency) * 1000000 + (delta % frequency) * 1000000 / frequency : 0;
-                Logger::log("  #%llu %s%lluus thread %llx scene %llx %s\n", static_cast<unsigned long long>(sequence),
+                const auto epoch = static_cast<unsigned>(record.diagnostic >> 32);
+                const auto phase = static_cast<unsigned>((record.diagnostic >> 30) & 3);
+                const auto readers = static_cast<unsigned>(record.diagnostic & 0x3fffffff);
+                Logger::log("  #%llu %s%lluus thread %llx scene %llx epoch %u phase %u readers %u %s\n", static_cast<unsigned long long>(sequence),
                             earlier ? "-" : "+", static_cast<unsigned long long>(micros), static_cast<unsigned long long>(record.thread),
-                            static_cast<unsigned long long>(record.scene), sceneTraceEventText(record.event));
+                            static_cast<unsigned long long>(record.scene), epoch, phase, readers, sceneTraceEventText(record.event));
             }
             if (unread)
                 Logger::log("  %llu records unavailable (overwritten, busy or from an older session)\n",
@@ -691,25 +762,49 @@ HkTrampoline getPlayerViewMtxHook = [](TrampolineStatic(), PlayerActorHakoniwa* 
 // Teardown trace hooks read only the scene pointer field of the live deleter and never touch the scene.
 auto observerHakoniwaDeleteSceneCallback = [](TrampolineStatic(), void* state) -> void {
     if (state && ObserverCameraResearch::traceSceneEnabled())
-        ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::DeleteWorkerBegin,
-                                           *reinterpret_cast<void* const*>(static_cast<char*>(state) + 0x20));
+        observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(state) + 0x20),
+                        ObserverCameraResearch::SceneTrace::Event::DeleteWorkerBegin);
     orig(state);
 };
 HkTrampoline observerHakoniwaDeleteSceneHook = observerHakoniwaDeleteSceneCallback;
 
 auto observerE3DeleteSceneCallback = [](TrampolineStatic(), void* sequence) -> bool {
     if (sequence && ObserverCameraResearch::traceSceneEnabled())
-        ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::E3DeleteBegin,
-                                           *reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0));
+        observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
+                        ObserverCameraResearch::SceneTrace::Event::E3DeleteBegin);
     return orig(sequence);
 };
 HkTrampoline observerE3DeleteSceneHook = observerE3DeleteSceneCallback;
 
 auto observerStageSceneDeleteCallback = [](TrampolineStatic(), void* scene) -> void {
-    ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::StageDestructorBegin, scene, true);
+    observerQuiesce(scene, ObserverCameraResearch::SceneTrace::Event::StageDestructorBegin);
     orig(scene);
 };
 HkTrampoline observerStageSceneDeleteHook = observerStageSceneDeleteCallback;
+
+auto observerHakoniwaPrepareCallback = [](TrampolineStatic(), void* state) -> void {
+    if (state && ObserverCameraResearch::traceSceneEnabled())
+        observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(state) + 0x20),
+                        ObserverCameraResearch::SceneTrace::Event::HakoniwaPrepare);
+    orig(state);
+};
+HkTrampoline observerHakoniwaPrepareHook = observerHakoniwaPrepareCallback;
+
+auto observerHakoniwaDeleteStateCallback = [](TrampolineStatic(), void* state) -> void {
+    if (state && ObserverCameraResearch::traceSceneEnabled())
+        observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(state) + 0x20),
+                        ObserverCameraResearch::SceneTrace::Event::HakoniwaDeleteState);
+    orig(state);
+};
+HkTrampoline observerHakoniwaDeleteStateHook = observerHakoniwaDeleteStateCallback;
+
+auto observerE3DeleteStateCallback = [](TrampolineStatic(), void* sequence) -> bool {
+    if (sequence && ObserverCameraResearch::traceSceneEnabled())
+        observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
+                        ObserverCameraResearch::SceneTrace::Event::E3DeleteState);
+    return orig(sequence);
+};
+HkTrampoline observerE3DeleteStateHook = observerE3DeleteStateCallback;
 
 template <typename Callback>
 static ObserverSceneTraceSite::Target observerTraceTarget() {
@@ -728,6 +823,9 @@ static void installObserverSceneTraceHooks() {
         observerTraceTarget<decltype(observerHakoniwaDeleteSceneCallback)>(),
         observerTraceTarget<decltype(observerE3DeleteSceneCallback)>(),
         observerTraceTarget<decltype(observerStageSceneDeleteCallback)>(),
+        observerTraceTarget<decltype(observerHakoniwaPrepareCallback)>(),
+        observerTraceTarget<decltype(observerHakoniwaDeleteStateCallback)>(),
+        observerTraceTarget<decltype(observerE3DeleteStateCallback)>(),
     };
     const auto status = ObserverSceneTraceSite::check(module->getBuildId(), 16, module->isVersion("100"),
         reinterpret_cast<const std::uint8_t*>(code.start()), code.size(), targets);
@@ -753,7 +851,32 @@ static void installObserverSceneTraceHooks() {
             Logger::log("Observer teardown trace: hook rollback failed (E3=%d, worker=%d)\n", e3Failed, workerFailed);
         return;
     }
+    if (observerHakoniwaPrepareHook.installAtOffset(module, ObserverSceneTraceSite::sites[3].offset).failed()) {
+        Logger::log("Observer teardown trace: prepare hook installation failed\n");
+        goto rollbackThree;
+    }
+    if (observerHakoniwaDeleteStateHook.installAtOffset(module, ObserverSceneTraceSite::sites[4].offset).failed()) {
+        Logger::log("Observer teardown trace: Hakoniwa state hook installation failed\n");
+        goto rollbackFour;
+    }
+    if (observerE3DeleteStateHook.installAtOffset(module, ObserverSceneTraceSite::sites[5].offset).failed()) {
+        Logger::log("Observer teardown trace: E3 state hook installation failed\n");
+        if (observerHakoniwaDeleteStateHook.uninstall().failed())
+            Logger::log("Observer teardown trace: Hakoniwa state rollback failed\n");
+        goto rollbackFour;
+    }
     sObserverSceneTraceHooksReady.store(true, std::memory_order_release);
+    return;
+rollbackFour:
+    if (observerHakoniwaPrepareHook.uninstall().failed())
+        Logger::log("Observer teardown trace: prepare rollback failed\n");
+rollbackThree:
+    const bool stageFailed = observerStageSceneDeleteHook.uninstall().failed();
+    const bool e3Failed = observerE3DeleteSceneHook.uninstall().failed();
+    const bool workerFailed = observerHakoniwaDeleteSceneHook.uninstall().failed();
+    if (stageFailed || e3Failed || workerFailed)
+        Logger::log("Observer teardown trace: hook rollback failed (stage=%d, E3=%d, worker=%d)\n",
+                    stageFailed, e3Failed, workerFailed);
 }
 
 void DevGuiHooks::setupTasHooks() {
