@@ -130,3 +130,7 @@ SMO 1.0.0 StageScene primary vptrの実データ：
 ## 6. 残る独立証明の要件
 
 E3資源helper再起動やStageHeap内CollisionParts個別破棄が、Scene自体のデストラクタ開始より先に起こるかはこの15 Nerve列挙だけでは証明できない。ObserverがStage更新中だけ借用する場合でも、同じthreadのスコープと**他threadのScene破棄の順序関係**が必要。最初に安全性を試すのは地形を触らないdummy lease。G1bは破棄前の`readers=0`を反証可能な形式で確認し、G2b/native query/start/renderは未解禁。
+
+### 2026-11-02 続報：Sequence destructor内のnative ready-loopは音声終了待ち
+
+[AudioDirectorシンボル追跡](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md)で、`0x50AF7C`（E3）と`0x50E428`（Hakoniwa）の`Scene+0xC0`が`al::AudioDirector`と確認された。ループの`0x80C1BC`は**音声エフェクト側finalize**の完了確認であり、CollisionPartsやObserverの参照終了を待つものではない。両Sequence destructorがStageSceneを直接仮想deleteできる別経路である事実は変わらない。音声完了待ちの所要時間を安全なborrow猶予として使わない。

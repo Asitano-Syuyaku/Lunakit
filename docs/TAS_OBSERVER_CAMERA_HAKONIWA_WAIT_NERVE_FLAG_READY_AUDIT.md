@@ -143,3 +143,7 @@ llvm-objdump -d --start-address=0x80c130 --stop-address=0x80c1dc text.o
 ~~~
 
 新規ガードは代表命令と直接callsiteで構成。命令が一致しても実フレームでの全状態・同期・安全性の証明にはならない。
+
+### 2026-11-02 続報：中間Nerveの対象はAudioDirectorと確定
+
+[動的シンボル・Scene dtor連鎖監査](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md)で、上記の`Scene+0xC0`は**`al::AudioDirector`**と判明。`0x80C130/0x80C178/0x80C1BC`は実シンボルでそれぞれ`startFinalizeUnsafeModuleInParallelThread`／`updateFinalizeUnsafeModuleInParallelThread`／`isFinalizedUnsafeModuleInParallelThread`。内部`+0x68`はAudioEffectController、`+0x40`は音声finalize完了フラグ。`0x511A38→0x9D0F5C`の0/75は`al::stopAllSe(Scene const*, unsigned int)`へ伝播し、SePlayerGroupKeeper→SePlayer→SeRequest stop系へ至る。**75は音声停止制御の引数であり、Stage削除までの安全猶予ではない**。音声のfinished/readyはCollisionParts reader終了やActor側のvalidityを証明しない。

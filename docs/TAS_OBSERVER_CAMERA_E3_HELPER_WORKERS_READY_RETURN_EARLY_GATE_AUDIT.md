@@ -135,3 +135,7 @@ E3の削除handler `0x50D330` の実分岐：
 ## 6. 再現可能な静的ガード
 
 `scripts/verify_observer_research.py`に本監査の代表ARM64ワードおよび5つのE3 Nerve vptrを追加し、**0x50D13Cへのdirect B/BLが5本、0x50D330へのdirect B/BLが1本、0x50A9D0へのdirect B/BLが1本**であることも全text走査で検査。これらは当該1.0.0バイナリの局所的なcallgraph/byte一致であり、間接callerや全scene lifetimeを証明するものではない。
+
+### 2026-11-02 続報：`Scene+0xC0`とready/stopAllSeの正体
+
+[Audio finalization監査](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md)により、E3の`0x50D174 BL 0x9D0F5C`は`al::stopAllSe`、`0x50D18C BL 0x80C130`は`AudioDirector::startFinalizeUnsafeModuleInParallelThread`、`0x50D37C/0x50D384`はそのupdate/finished判定と動的シンボルで確定した。**音声finalize完了とScene/CollisionPartsの生存を同値に扱わない**。0x50D13Cが音声停止より前のG1b観測候補である点は変わらない。

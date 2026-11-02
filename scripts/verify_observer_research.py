@@ -418,6 +418,43 @@ CHECKS = {
         0x847B94: 0xF9400E68,  # read Octree membership
         0x847BC8: 0xD61F0040,  # tail virtual membership handler
     },
+    "audio finalization is not CollisionParts lifetime": {
+        0x9CE544: 0xF9406260,  # native AudioDirector / stopAllSe evidence
+        0x9CE568: 0x97F8F71D,  # native AudioDirector / stopAllSe evidence
+        0x80C140: 0xF9403660,  # native AudioDirector / stopAllSe evidence
+        0x80C14C: 0x940004DE,  # native AudioDirector / stopAllSe evidence
+        0x80C188: 0xF9403660,  # native AudioDirector / stopAllSe evidence
+        0x80C190: 0x940004E2,  # native AudioDirector / stopAllSe evidence
+        0x80C1BC: 0xF9403408,  # native AudioDirector / stopAllSe evidence
+        0x80C1C4: 0x39410108,  # native AudioDirector / stopAllSe evidence
+        0x80C1D4: 0x320003E0,  # native AudioDirector / stopAllSe evidence
+        0x511A00: 0xF9401268,  # native AudioDirector / stopAllSe evidence
+        0x511A04: 0xF9406114,  # native AudioDirector / stopAllSe evidence
+        0x511A18: 0x940BE9C6,  # native AudioDirector / stopAllSe evidence
+        0x511A20: 0x940BE9D6,  # native AudioDirector / stopAllSe evidence
+        0x511A28: 0x940BE9E5,  # native AudioDirector / stopAllSe evidence
+        0x511A34: 0xB9403661,  # native AudioDirector / stopAllSe evidence
+        0x511A38: 0x9412FD49,  # native AudioDirector / stopAllSe evidence
+        0x9D0F60: 0xF9406000,  # native AudioDirector / stopAllSe evidence
+        0x9D0F68: 0x140044BE,  # native AudioDirector / stopAllSe evidence
+        0x9E2260: 0xF9400808,  # native AudioDirector / stopAllSe evidence
+        0x9E2278: 0x14002DE8,  # native AudioDirector / stopAllSe evidence
+        0x50D16C: 0xF9405A60,  # native AudioDirector / stopAllSe evidence
+        0x50D174: 0x94130F7A,  # native AudioDirector / stopAllSe evidence
+        0x50D18C: 0x940BFBE9,  # native AudioDirector / stopAllSe evidence
+        0x50D37C: 0x940BFB7F,  # native AudioDirector / stopAllSe evidence
+        0x50D384: 0x940BFB8E,  # native AudioDirector / stopAllSe evidence
+        0x50AFB4: 0xF9406114,  # native AudioDirector / stopAllSe evidence
+        0x50AFC0: 0x940C047F,  # native AudioDirector / stopAllSe evidence
+        0x50AFCC: 0x940C0459,  # native AudioDirector / stopAllSe evidence
+        0x50AFD8: 0x940C0468,  # native AudioDirector / stopAllSe evidence
+        0x50AFE0: 0x940C0477,  # native AudioDirector / stopAllSe evidence
+        0x50E460: 0xF9406114,  # native AudioDirector / stopAllSe evidence
+        0x50E46C: 0x940BF754,  # native AudioDirector / stopAllSe evidence
+        0x50E478: 0x940BF72E,  # native AudioDirector / stopAllSe evidence
+        0x50E484: 0x940BF73D,  # native AudioDirector / stopAllSe evidence
+        0x50E494: 0x940BF74A,  # native AudioDirector / stopAllSe evidence
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -907,6 +944,85 @@ def verify(path):
         if fnv64(text[start:start + size]) != expected:
             raise ValueError(f"Actor native collision lifetime digest mismatch at {start:#x}")
     print("PASS: 2 Actor parts ctor paths and Alive/Dead validity function digests")
+    # Independent cross-layer verification of AudioDirector audio finalization.
+    expected_audio_symbols = {
+        0x9CE52C: "_ZN2al5SceneD1Ev",
+        0x80C130: "_ZN2al13AudioDirector41startFinalizeUnsafeModuleInParallelThreadEv",
+        0x80C178: "_ZN2al13AudioDirector42updateFinalizeUnsafeModuleInParallelThreadEv",
+        0x80C1BC: "_ZN2al13AudioDirector39isFinalizedUnsafeModuleInParallelThreadEv",
+        0x80C1DC: "_ZN2al13AudioDirector8finalizeEv",
+        0x80D4C4: "_ZN2al21AudioEffectController18startAsyncFinalizeEi",
+        0x80D518: "_ZN2al21AudioEffectController19updateAsyncFinalizeEv",
+        0x80D528: "_ZN2al21AudioEffectController8finalizeEv",
+        0x9D0F5C: "_ZN2al9stopAllSeEPKNS_5SceneEj",
+        0x9E2260: "_ZN12alSeFunction9stopAllSeEPKN2al13AudioDirectorEj",
+        0x9EDA18: "_ZN2al19SePlayerGroupKeeper7stopAllEjbPKcS2_",
+        0xA83868: "_ZN2al13SePlayerGroup7stopAllEjbPKcS2_",
+        0xA9615C: "_ZN2al8SePlayer7stopAllEiPKc",
+        0xA9798C: "_ZN2al9SeRequest4stopEi",
+    }
+    def nso_va_read(address, length):
+        for base, segment in ((0, text), (ro_address, rodata), (data_address, data)):
+            if base <= address and address + length <= base + len(segment):
+                return segment[address-base:address-base+length]
+        raise ValueError(f"NSO virtual address outside segments: {address:#x}")
+    mod0 = struct.unpack_from("<I", text, 4)[0]
+    if nso_va_read(mod0, 4) != b"MOD0":
+        raise ValueError("NSO MOD0 dynamic symbols unavailable")
+    dynamic = mod0 + struct.unpack_from("<I", nso_va_read(mod0+4, 4))[0]
+    tags = {}
+    for i in range(256):
+        tag, value = struct.unpack("<QQ", nso_va_read(dynamic+16*i, 16))
+        if tag == 0:
+            break
+        tags[tag] = value
+    count = struct.unpack("<II", nso_va_read(tags[4], 8))[1]
+    symbol_table = nso_va_read(tags[6], count*24)
+    names_table = nso_va_read(tags[5], tags[10])
+    found = {}
+    for i in range(count):
+        name_offset, info, other, section, address, size = struct.unpack_from("<IBBHQQ",symbol_table, i*24)
+        if address not in expected_audio_symbols or not name_offset:
+            continue
+        end = names_table.find(b"\x00", name_offset)
+        found.setdefault(address, set()).add(names_table[name_offset:end].decode("utf-8"))
+    for address, name in expected_audio_symbols.items():
+        if name not in found.get(address, set()):
+            raise ValueError(f"Audio/SE native dynamic symbol mismatch at {address:#x}: {name}")
+    audio_targets = {
+        0x9CE568: 0x80C1DC,
+        0x80C14C: 0x80D4C4,
+        0x80C190: 0x80D518,
+        0x511A18: 0x80C130,
+        0x511A20: 0x80C178,
+        0x511A28: 0x80C1BC,
+        0x511A38: 0x9D0F5C,
+        0x9D0F68: 0x9E2260,
+        0x9E2278: 0x9EDA18,
+        0x50D174: 0x9D0F5C,
+        0x50D18C: 0x80C130,
+        0x50D37C: 0x80C178,
+        0x50D384: 0x80C1BC,
+        0x50AFC0: 0x80C1BC,
+        0x50AFCC: 0x80C130,
+        0x50AFD8: 0x80C178,
+        0x50AFE0: 0x80C1BC,
+        0x50E46C: 0x80C1BC,
+        0x50E478: 0x80C130,
+        0x50E484: 0x80C178,
+        0x50E494: 0x80C1BC,
+    }
+    for pc, expected in audio_targets.items():
+        word = struct.unpack_from("<I", text, pc)[0]
+        if (word & 0xFC000000) not in (0x14000000, 0x94000000):
+            raise ValueError(f"Audio native B/BL opcode mismatch at {pc:#x}")
+        disp = word & 0x3FFFFFF
+        if disp & 0x2000000:
+            disp -= 0x4000000
+        if pc + 4*disp != expected:
+            raise ValueError(f"Audio native call target mismatch at {pc:#x}")
+    print("PASS: 14 Audio/SE symbols and 21 native audio finalization/stopAllSe branch targets")
+
 
 
 

@@ -80,6 +80,12 @@ E3のRTTI名付きNerveは15種で、0x50D13Cへ直接分岐するDestroy系は5
 
 [G1b/G2b合否マトリクス](TAS_OBSERVER_CAMERA_G1B_COVERAGE_ACCEPTANCE_MATRIX.md)に、Hakoniwa/E3通常の削除Nerve・Sequence本体destructorの4前停止候補と、通常Stage destructor入口は既存hookの対象外という差を記録。現traceのpointer-only ABA、`tryQuiesce`CAS成功結果をイベントに保存しない曖昧さ、Quiescing後movement/reject完全抑制、ring上書きとdropped=0の解釈も明文化。これらをG1bで検査するまではNative借用/queryを許可しない。
 
+### 2026-11-02 / Scene+0xC0の用途をAudioDirectorと同定
+
+[Audio finalize/stopAllSe監査](TAS_OBSERVER_CAMERA_AUDIO_FINALIZE_STOPALLSE_LIFETIME_AUDIT.md)で、`al::Scene::~Scene(0x9CE52C)`がScene+0xC0を`AudioDirector::finalize(0x80C1DC)`へ渡すことを動的シンボル＋BLで確定。Hakoniwa中間Nerve・E3 handler・両Sequence destructorの`0x80C130/178/1BC`は**音声の非同期終了開始／更新／完了**で、`AudioDirector+0x68→AudioEffectController+0x40`のフラグを検査していた。**Native地形のreader・heap・Octreeの同期ではない**。
+
+削除state+0x34の0/75は`al::stopAllSe(Scene const*,unsigned int)`の引数へ渡され、`SePlayerGroupKeeper/SePlayer/SeRequest`の停止操作に伝播する。したがって75は観賞用カメラの安全待機フレームではない。実NSO再検証は14シンボル・35命令・21分岐一致。C++変更/Yuzu実行なし。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。
