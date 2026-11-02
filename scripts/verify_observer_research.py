@@ -173,6 +173,45 @@ CHECKS = {
         0x50D358: 0xF9003E7F,  # E3 base +0x78 cleared
         0x50D3B4: 0x94147A26,  # E3 delete worker start
     },
+    "Hakoniwa Sequence state dispatch and wait Nerve": {
+        0x50EB98: 0x321A03E0,  # allocate 64-byte delete state
+        0x50EBAC: 0x94000B10,  # state constructor
+        0x50EBB4: 0xF9007A77,  # sequence+0xf0
+        0x50ED2C: 0xF9407A61,  # delete state registration #1
+        0x50ED34: 0x9100E322,  # Sequence Nerve key +0x38
+        0x50ED40: 0x94113102,  # register mapping via state
+        0x50ED44: 0xF9407A61,  # delete state registration #2
+        0x50ED4C: 0x91010322,  # key +0x40
+        0x50ED58: 0x94113114,  # second mapping
+        0x95B148: 0xA9BD57F6,  # Nerve registration wrapper
+        0x95B174: 0xD63F0100,  # state init callback
+        0x95B188: 0xF9401000,  # use keeper's holder at +0x20
+        0x95B1A4: 0x17FFF9E7,  # registration tail
+        0x959940: 0xB9800408,  # mapping count
+        0x959950: 0xA9000901,  # selected state & Nerve key
+        0x510D7C: 0xF9400020,  # Sequence Nerve execute first mapping
+        0x510D80: 0x17FFFD0F,  # tail to 0x5101BC
+        0x510D84: 0xF9400020,  # Sequence Nerve execute second mapping
+        0x510D88: 0x17FFFD0D,  # tail to 0x5101BC
+        0x5101BC: 0xF81C0FF7,  # shared Sequence Nerve body
+        0x510330: 0x94112BB0,  # selected state update wrapper
+        0x95B1F0: 0xA9BF7BFD,  # selected state update helper
+        0x95B204: 0xF9401000,  # holder from seq virtual getter
+        0x95B20C: 0x17FFF9D7,  # tail to state dispatch 0x959968
+        0x959968: 0xF9400808,  # selected entry
+        0x959970: 0xF9400100,  # state object
+        0x959978: 0xF9401901,  # state virtual+0x30
+        0x95997C: 0xD61F0020,  # state virtual dispatch
+        0x9597D4: 0xF81E0FF3,  # selected state's virtual method
+        0x9597E4: 0x97FFFF7C,  # state NerveExecutor::updateNerve
+        0x511AC8: 0x3940C408,  # state+0x31 optional waiting branch
+        0x511ACC: 0x340000A8,  # zero -> Delete
+        0x511AD8: 0x91002101,  # nonzero -> intermediate Nerve
+        0x511B4C: 0xF9400020,  # intermediate Nerve entry
+        0x511B50: 0x17FFFFA8,  # tail to 0x5119F0
+        0x511A2C: 0x36000140,  # readiness dependent wait
+        0x511A50: 0x14112029,  # changeNerve to Delete
+    },
     "borrowed geometry ownership and membership": {
         0x847598: 0xA9000FE1,  # search stores position and filter in check info
         0x8475A4: 0xF9400800,  # search uses base keeper
@@ -402,6 +441,15 @@ def verify(path):
     for address, expected in {
         0x1D8BB90: 0x4C85F8,  # StageScene primary vptr+0x10: deleting destructor
         0x1D8BBB0: 0x9CE604,  # StageScene primary vptr+0x30: movement
+        0x1D97808: 0x1D97288,  # Sequence Nerve key for delete state #1
+        0x1D97288: 0x510D7C,  # Sequence Nerve execute #1
+        0x1D97810: 0x1D972C8,  # Sequence Nerve key #2
+        0x1D972C8: 0x510D84,  # Sequence Nerve execute #2
+        0x1D97C18: 0x1D97B58,  # direct Delete state Nerve key
+        0x1D97C20: 0x1D97B98,  # intermediate Nerve key
+        0x1D97B98: 0x511B4C,  # intermediate Nerve entry
+        0x1E54E00: 0x1D97A78,  # HakoniwaStateDeleteScene vtable origin
+        0x1D97AB8: 0x9597D4,  # state virtual +0x30
         0x1D97B18: 0x511ABC,  # Hakoniwa prepare Nerve actual execute slot
         0x1D97B58: 0x511AEC,  # Hakoniwa delete Nerve actual execute slot
         0x1D97BD8: 0x511B54,  # delete-scene functor call operator

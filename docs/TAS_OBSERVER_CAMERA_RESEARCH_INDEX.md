@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md](TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md) | **Sequenceから削除stateの実Nerveへ至る呼出し連鎖** | +0xF0 stateをSequence Nerve表に登録→selected state virtual+0x30→0x9597D4→Prepare/Delete。通常base update内ならmovement後、+0x31で中間待機Nerveへ分岐 |
 | [TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md) | **Nerve callbackのstate由来と更新順、停止後movementの検証** | state=*(NerveKeeper**)x1・state+0x20はworker同一Scene欄、Sequence+0x408と削除state+0xF0は別物、+0x80 pending Scene再公開、traceのQuiescing後movement抑制盲点、E3 direct caller |
 | [TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md) | **b8f7a27のYuzu事前イベント欠落の根本原因** | Hakoniwaのhook 0x5119C4/0x511A60と実Nerve vtable entry 0x511ABC/0x511AECが異なる。Nerve ABI x1→state、G1b最小修正と再試験ゲート |
 | [TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_E3_ASYNC_DELETE_PRESTART_GATE_AUDIT.md) | **E3にも独立した削除worker・pre-start停止地点** | +0x1D0 AsyncFunctorThread、+0x1C8は別worker。0x50D358でbase Scene null化、0x50D3B4 start、0x50BAFC worker内でdeleting destructor |
@@ -74,6 +75,8 @@
 - **2026-11-02 / b8f7a27 Yuzu G1b診断の未記録原因を特定**：[Nerve vtableとhook入口の不一致監査](TAS_OBSERVER_CAMERA_G1B_MISSING_PREDELETE_NERVE_DISPATCH_AUDIT.md)で、Hakoniwaの既存pre-delete hookは0x5119C4/0x511A60だが通常Nerve dispatchは0x511ABC/0x511AECへ進み、元methodを呼ばず同等処理をインラインで実行するとNSO/dataで確認。**callback ABIも異なり、x1=NerveKeeper*の先頭にstate***。Yuzu #2531 Active/#2532 worker Quiescingと一致。C++をまだ変更せず、まず2サイト+ABIを修正する最小Codex G1bが次。G2bは未解禁。
 
 - **2026-11-02 / G1b Hook修正前の追補**：[Nerve owner・pending Scene・E3 caller監査](TAS_OBSERVER_CAMERA_G1B_NERVE_OWNER_PENDING_SCENE_AUDIT.md)で、`x1=NerveKeeper*`の`+0`にstateが入り、`state+0x20`は削除workerと同じScene欄と命令で確認。`HakoniwaSequence+0x408`の24B NerveExecutorは削除state`+0xF0`の64Bオブジェクトとは別。**pre-deleteとmovementの前後順は未確定**。一方、base`Sequence+0x80`にpending Sceneがあると`+0x78`null後でもScene movementを再開し得る。現traceは**Quiescing後のMovement/Rejectを全抑制**するため最初の1件だけ保持する追加診断を推奨。E3の`0x50D330`は0x50D1ECから直接BLあり。
+
+- **2026-11-02 / G1b通常経路の未解決リンクを接続**：[Hakoniwa削除stateへのSequence Nerve登録・中間待機監査](TAS_OBSERVER_CAMERA_HAKONIWA_DELETE_STATE_DISPATCH_BRIDGE_AUDIT.md)で、+0xF0 stateは0x50ED40/0x50ED58等でSequence Nerve表へ登録、0x95B1F0→0x959968のselected state virtual+0x30→0x9597D4→state updateNerveを実データで連結。**base Sequence::updateのこの経路ならScene movementから戻った後にPrepare/Delete**。+0x408別Executorの誤同一視は不要。Prepareの+0x31で直接Deleteと0x511B4C中間待機に分岐、workerまでの間隔を固定しない。G1bはpre-quiesceとpost-quiesce movementを観測。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
