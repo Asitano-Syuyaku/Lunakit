@@ -10,6 +10,7 @@
 // Overlapping or nested movements are skipped instead of waiting. Director
 // calls on other threads/outside that context are counted, not attributed.
 class ObserverPhaseTrace {
+    static_assert(sizeof(float) == sizeof(std::uint32_t));
 public:
     using Trace = ObserverSceneTrace<128>;
     using Event = Trace::Event;
@@ -73,6 +74,37 @@ public:
         const auto frame = mFrame.load(std::memory_order_relaxed);
         mTrace.record(event, scene, thread, tick, false, 0, 0, frame, reinterpret_cast<std::uintptr_t>(object));
     }
+    // These input vectors are consumed unconditionally by the native update.
+    // The object and inputs are only read while this invocation is live.
+    std::uint64_t colliderBegin(const void* collider, const float* a, const float* b,
+                                std::uintptr_t thread, std::uint64_t tick) {
+        if (!mTrace.armed()) return 0;
+        if (!thread || mOwner.load(std::memory_order_acquire) != thread) {
+            mOutside.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        if (!collider || !a || !b) return 0;
+        const auto update = mNextCollider.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (!update) return 0;
+        const auto frame = mFrame.load(std::memory_order_relaxed);
+        const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
+        std::uint32_t values[4]{};
+        std::memcpy(values, a, 3 * sizeof(float));
+        values[3] = *(static_cast<const unsigned char*>(collider) + 0x48d);
+        mTrace.record(Event::CameraColliderBegin, scene, thread, tick, false, 0, 0, frame,
+                      reinterpret_cast<std::uintptr_t>(collider), values, update);
+        std::memcpy(values, b, 3 * sizeof(float));
+        values[3] = 0;
+        mTrace.record(Event::CameraColliderInputB, scene, thread, tick, false, 0, 0, frame,
+                      reinterpret_cast<std::uintptr_t>(collider), values, update);
+        return update;
+    }
+    void colliderEnd(const void* collider, std::uintptr_t thread, std::uint64_t tick, std::uint64_t update) {
+        if (!update || !mTrace.armed() || !collider || !thread || mOwner.load(std::memory_order_acquire) != thread) return;
+        const auto scene = reinterpret_cast<const void*>(mTarget.load(std::memory_order_relaxed));
+        mTrace.record(Event::CameraColliderEnd, scene, thread, tick, false, 0, 0,
+                      mFrame.load(std::memory_order_relaxed), reinterpret_cast<std::uintptr_t>(collider), nullptr, update);
+    }
     // The caller provides the native call's live stack center. Copy its bits
     // only within the call and never retain the address.
     std::uint64_t sphere(const void* object, const float* center, float radius, std::uintptr_t thread, std::uint64_t tick) {
@@ -116,5 +148,5 @@ private:
     Trace mTrace;
     std::atomic_flag mGate = ATOMIC_FLAG_INIT;
     std::atomic<std::uintptr_t> mTarget{0}, mOwner{0};
-    std::atomic<std::uint64_t> mNextFrame{0}, mNextSearch{0}, mFrame{0}, mFirst{0}, mDroppedAtStart{0}, mSkipped{0}, mOutside{0};
+    std::atomic<std::uint64_t> mNextFrame{0}, mNextSearch{0}, mNextCollider{0}, mFrame{0}, mFirst{0}, mDroppedAtStart{0}, mSkipped{0}, mOutside{0};
 };

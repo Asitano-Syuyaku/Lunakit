@@ -110,6 +110,9 @@ const char* sceneTraceEventText(ObserverCameraResearch::SceneTrace::Event event)
     case Event::CollisionExecuteEnd: return "collision execute end";
     case Event::CameraSearchSphere: return "camera native search sphere";
     case Event::CameraSearchResult: return "camera native search result";
+    case Event::CameraColliderBegin: return "camera collider update begin";
+    case Event::CameraColliderInputB: return "camera collider input B";
+    case Event::CameraColliderEnd: return "camera collider update end";
     }
     return "unknown";
 }
@@ -834,6 +837,21 @@ bool WindowTASTools::tryUpdateWinDisplay() {
                                 earlier ? "-" : "+", static_cast<unsigned long long>(micros),
                                 static_cast<unsigned long long>(record.thread), static_cast<unsigned long long>(record.scene),
                                 static_cast<unsigned long long>(record.object), record.values[0], record.values[1]);
+                else if (record.event == ObserverPhaseTrace::Event::CameraColliderBegin ||
+                         record.event == ObserverPhaseTrace::Event::CameraColliderInputB)
+                    Logger::log("  #%llu frame %llu update %llu %s%lluus thread %llx scene %llx collider %llx %s bits %08x %08x %08x flag %u\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                static_cast<unsigned long long>(record.correlation), earlier ? "-" : "+",
+                                static_cast<unsigned long long>(micros), static_cast<unsigned long long>(record.thread),
+                                static_cast<unsigned long long>(record.scene), static_cast<unsigned long long>(record.object),
+                                sceneTraceEventText(record.event), record.values[0], record.values[1], record.values[2], record.values[3]);
+                else if (record.event == ObserverPhaseTrace::Event::CameraColliderEnd)
+                    Logger::log("  #%llu frame %llu update %llu %s%lluus thread %llx scene %llx collider %llx %s\n",
+                                static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
+                                static_cast<unsigned long long>(record.correlation), earlier ? "-" : "+",
+                                static_cast<unsigned long long>(micros), static_cast<unsigned long long>(record.thread),
+                                static_cast<unsigned long long>(record.scene), static_cast<unsigned long long>(record.object),
+                                sceneTraceEventText(record.event));
                 else
                     Logger::log("  #%llu frame %llu %s%lluus thread %llx scene %llx director %llx %s\n",
                                 static_cast<unsigned long long>(sequence), static_cast<unsigned long long>(record.frame),
@@ -990,6 +1008,17 @@ auto observerCollisionExecuteCallback = [](TrampolineStatic(), void* director) -
 };
 HkTrampoline observerCollisionExecuteHook = observerCollisionExecuteCallback;
 
+auto observerCameraColliderCallback = [](TrampolineStatic(), void* collider, const float* a,
+                                         const float* b, const float* axis) -> void {
+    std::uint64_t update = 0;
+    if (sObserverPhaseTrace.armed())
+        update = sObserverPhaseTrace.colliderBegin(collider, a, b, currentThreadToken(), hk::svc::getSystemTick());
+    orig(collider, a, b, axis);
+    if (update)
+        sObserverPhaseTrace.colliderEnd(collider, currentThreadToken(), hk::svc::getSystemTick(), update);
+};
+HkTrampoline observerCameraColliderHook = observerCameraColliderCallback;
+
 // ABI at this verified native BL: x0..x3 are the four pointers and s0 is
 // the radius. Center is native caller stack memory, copied only during the call.
 static void observerNativeSphereSearch(void* user, const float* center, void* callback, void* context, float radius) {
@@ -1008,8 +1037,11 @@ static void installObserverSphereTraceHook() {
     if (!module) return;
     const auto code = module->text();
     const auto target = reinterpret_cast<std::uintptr_t>(&observerNativeSphereSearch);
+    using ColliderCallback = decltype(observerCameraColliderCallback);
+    const auto updateHook = reinterpret_cast<std::uintptr_t>(&hk::hook::detail::TrampolineFunc<ColliderCallback>::invoke);
+    const auto updateTrampoline = reinterpret_cast<std::uintptr_t>(&hk::hook::detail::TrampolineStaticBackup<ColliderCallback>::orig);
     const auto status = ObserverSphereTraceSite::check(module->getBuildId(), 16, module->isVersion("100"),
-        reinterpret_cast<const std::uint8_t*>(code.start()), code.size(), target);
+        reinterpret_cast<const std::uint8_t*>(code.start()), code.size(), target, updateHook, updateTrampoline);
     if (status != ObserverSphereTraceSite::Status::Ready) {
         Logger::log("Observer sphere trace disabled: site check %d\n", static_cast<int>(status));
         return;
@@ -1019,6 +1051,12 @@ static void installObserverSphereTraceHook() {
     const auto instruction = hk::hook::makeBL(code.start() + ObserverSphereTraceSite::call, target);
     if (sObserverSphereCallHook.installAtOffset(module, ObserverSphereTraceSite::call, instruction).failed()) {
         Logger::log("Observer sphere trace: call hook installation failed\n");
+        return;
+    }
+    if (observerCameraColliderHook.installAtOffset(module, ObserverSphereTraceSite::caller).failed()) {
+        Logger::log("Observer sphere trace: collider hook installation failed\n");
+        if (sObserverSphereCallHook.uninstall().failed())
+            Logger::log("Observer sphere trace: call hook rollback failed\n");
         return;
     }
     sObserverSphereHookReady.store(true, std::memory_order_release);

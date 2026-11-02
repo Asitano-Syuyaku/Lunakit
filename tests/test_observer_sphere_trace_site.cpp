@@ -14,10 +14,13 @@ int main() {
     const auto pushbackDigest = ObserverDrawSite::hashBytes(text.data() + pushback, pushbackSize);
     const auto base = reinterpret_cast<std::uintptr_t>(text.data());
     auto checkSite = [&](std::uintptr_t target) {
-        return check(id,sizeof(id),true,text.data(),text.size(),target,callerDigest,calleeDigest,pushbackDigest);
+        return check(id,sizeof(id),true,text.data(),text.size(),target,base + caller + 0x200,
+                     base + caller + 0x300,callerDigest,calleeDigest,pushbackDigest);
     };
     assert(checkSite(base + call + 0x100) == Status::Ready);
     assert(checkSite(base + call + 0x9000000) == Status::BranchOutOfRange);
+    assert(check(id,sizeof(id),true,text.data(),text.size(),base + call + 0x100,base + caller + 0x200,
+                 base + caller + 0x9000000,callerDigest,calleeDigest,pushbackDigest) == Status::BranchOutOfRange);
     text[callee] ^= 1;
     assert(checkSite(base + call + 0x100) == Status::CodeMismatch);
     text[callee] ^= 1;

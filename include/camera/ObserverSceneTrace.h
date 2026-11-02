@@ -20,7 +20,7 @@ public:
         E3SequenceDestructor, HakoniwaSequenceDestructor, StageNormalDestructor, E3DestroyState,
         PhaseMovementBegin, PhaseMovementEnd, CameraExecuteBegin, CameraExecuteEnd,
         CollisionExecuteBegin, CollisionExecuteEnd,
-        CameraSearchSphere, CameraSearchResult,
+        CameraSearchSphere, CameraSearchResult, CameraColliderBegin, CameraColliderInputB, CameraColliderEnd,
     };
     struct Record {
         std::uint64_t sequence = 0;

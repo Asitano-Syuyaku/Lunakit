@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstring>
 
-// Guards a single BL replacement; it never modifies code itself.
+// Guards the update-entry trampoline and one nested BL; never modifies code.
 namespace ObserverSphereTraceSite {
 constexpr std::size_t caller = 0x972470, callerSize = 0x96c;
 constexpr std::uint64_t callerHash = 0xe1670b086887353cULL;
@@ -18,9 +18,10 @@ enum class Status { Ready, MissingData, UnsupportedBuild, TextTooSmall, CodeMism
 
 inline Status check(const std::uint8_t* id, std::size_t idSize, bool version100,
                     const std::uint8_t* text, std::size_t textSize, std::uintptr_t callback,
+                    std::uintptr_t updateHook, std::uintptr_t updateTrampoline,
                     std::uint64_t expectedCaller = callerHash, std::uint64_t expectedCallee = calleeHash,
                     std::uint64_t expectedPushback = pushbackHash) {
-    if (!id || !text || !callback) return Status::MissingData;
+    if (!id || !text || !callback || !updateHook || !updateTrampoline) return Status::MissingData;
     constexpr std::uint8_t expectedId[] = {0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,
                                            0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
     if (!version100 || idSize < sizeof(expectedId) || std::memcmp(id, expectedId, sizeof(expectedId)))
@@ -37,7 +38,12 @@ inline Status check(const std::uint8_t* id, std::size_t idSize, bool version100,
     std::uint32_t original = 0;
     std::memcpy(&original, text + call, sizeof(original));
     if (original != originalCall) return Status::CodeMismatch;
-    if (!ObserverDrawSite::branchLinkReachable(base + call, callback)) return Status::BranchOutOfRange;
+    if (updateTrampoline > UINTPTR_MAX - 20 ||
+        !ObserverDrawSite::branchLinkReachable(base + call, callback) ||
+        !ObserverDrawSite::branchLinkReachable(base + caller, updateHook) ||
+        !ObserverDrawSite::branchLinkReachable(updateTrampoline, base + caller) ||
+        !ObserverDrawSite::branchLinkReachable(updateTrampoline + 20, base + caller + 8))
+        return Status::BranchOutOfRange;
     return Status::Ready;
 }
 }

@@ -6,6 +6,8 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
+2026-11-03: 利用者の要望に合わせ、候補数・検索球・collider更新の開始と終了・開始時のflag・二つの入力位置を[同じPhase trace](TAS_OBSERVER_CAMERA_PHASE_TRACE.md#combined-collider-diagnostics)にまとめた。ログを一括整理するスクリプトも追加。新しい複合診断はビルド／ホスト検証済みで、Yuzu・実機・TAS非干渉は未確認。
+
 2026-11-03: Yuzu `813cf64`で純正の検索球を記録できた。引き続き同じ純正検索の戻り直後に候補数・容量だけを記録する診断を追加。[結果と制限](TAS_OBSERVER_CAMERA_PHASE_TRACE.md#native-candidate-count-after-search)を参照。追加検索・候補ポインタの保持は行わない。新しい件数記録はYuzu未確認で、Sceneや個別地形の寿命・TAS非干渉も未証明。
 
 2026-11-03: [Phase trace](TAS_OBSERVER_CAMERA_PHASE_TRACE.md#native-camera-search-sphere-trace)に、純正カメラがすでに計算した地形検索範囲の数値記録を追加。純正の検索は元の引数で一回だけ実行し、追加の地形検索は行わない。検証済み1.0.0以外はhookを拒否する。Yuzuでの新しい記録・TAS非干渉は未確認。

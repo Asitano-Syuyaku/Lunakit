@@ -223,8 +223,10 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
                       'ObserverPhaseTrace trace;\n'
                       'void update(void* s,void* p,const float* c,float r,std::uintptr_t t,std::uint64_t tick) {'
                       'auto f=trace.begin(s,t,tick); '
+                      'auto u=trace.colliderBegin(p,c,c,t,tick); '
                       'trace.director(ObserverPhaseTrace::Event::CameraExecuteBegin,p,t,tick); '
                       'auto q=trace.sphere(p,c,r,t,tick); trace.sphereResult(p,t,tick,q); '
+                      'trace.colliderEnd(p,t,tick,u); '
                       'trace.end(s,t,tick,f); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
@@ -235,7 +237,7 @@ with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as director
     source.write_text('#include "camera/ObserverSphereTraceSite.h"\n'
                       'ObserverSphereTraceSite::Status check(const unsigned char* id,const unsigned char* text, '
                       'std::size_t n,std::uintptr_t callback) '
-                      '{ return ObserverSphereTraceSite::check(id,16,true,text,n,callback); }\n')
+                      '{ return ObserverSphereTraceSite::check(id,16,true,text,n,callback,callback,callback); }\n')
     subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
                    cwd=entry["directory"], check=True)
     symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,

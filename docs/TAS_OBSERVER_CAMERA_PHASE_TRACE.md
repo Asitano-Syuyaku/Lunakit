@@ -74,7 +74,7 @@ stack address or issue a second search. The native function at `0x84daf0` is
 called exactly once with the original four pointer arguments and radius;
 the recorded `collision-user` field is a pointer value, not a director.
 
-The only code modified at that site is the original BL instruction. Before
+At `813cf64`, the only code modified at that site was the original BL instruction. Before
 installation, the 1.0.0 build ID, the entire caller and callee hashes, the
 original BL word and reachability of the replacement are verified. The
 compiled AArch64 callback at `813cf64` was inspected: it preserves `x0`–`x3` and the
@@ -131,3 +131,41 @@ search; the current compiled AArch64 off path still tail-branches. In both
 paths it calls the original once with preserved arguments and does not initiate
 a second geometry search. Runtime behavior,
 TAS timing and the exact observed values remain to be checked in Yuzu.
+
+### Combined collider diagnostics
+
+The same phase trace now includes the native collider update entry and exit,
+the first two native input vectors as raw float32 bits, and the search-skip
+byte at entry. Each update has an observer-local ID; each search has
+its own ID. Search events carry the `IUseCollision*` value, which is the
+collider value plus `0x10`. A captured update without a captured search is
+not by itself proof of a particular skip or early-return branch. Repeated,
+nested, dropped or overwritten events can make an association ambiguous.
+The third input vector is deliberately not read: native early-return paths
+can avoid using it. Inputs A and B are unconditionally read by the native
+function; the skip byte is copied from the currently executing collider, not
+from a retained Scene or CollisionParts pointer. Its value can change during
+an update, so the entry snapshot does not establish the later value. The exit
+event records only the pointer value, without dereferencing
+the collider after the native update returns. Native collider lifetime during
+the entry reads and scheduling effects of the additional hook remain runtime
+assumptions.
+
+Installation first verifies the full unmodified update function, search
+callee, candidate push-back function, original BL word and both hook branch
+distances. It then installs the nested search BL and the update-entry
+trampoline; if the second installation fails it attempts to restore the BL.
+The two hooks call the original game functions and do not start extra
+searches. Their timing impact exists even while tracing is disabled. The
+updated combination has passed host checks and the target build, but has not
+yet been observed in Yuzu or hardware.
+
+`python3 scripts/analyze_observer_phase_trace.py /path/to/yuzu_log.txt`
+summarizes the latest exported session, pairs uniquely attributable update,
+search and result events, compares the native center bits with an emulation of
+the float32 midpoint, and reports count/capacity and retained phase ordering.
+Float modes, incomplete or ambiguous records, dropped entries, pointer reuse,
+and ring overwrite limit interpretation; a midpoint mismatch is evidence to
+investigate rather than proof of a game bug. Capacity reached signals possible
+saturation, not necessarily truncation. The parser recognizes older sphere
+records without search IDs as legacy rather than claiming they were paired.
