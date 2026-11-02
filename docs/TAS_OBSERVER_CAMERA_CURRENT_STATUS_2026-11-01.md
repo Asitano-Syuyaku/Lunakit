@@ -20,6 +20,10 @@
 
 既存[衝突状態機械](TAS_OBSERVER_CAMERA_COLLISION_STATE_MACHINE.md)のskip時Director非書込みはsearch/validate区間に限る。Nerve経由の間接書込や早期return前のCollider内部storeを含む完全read-onlyの意味ではない。
 
+### 2026-11-02 追補：将来の専用KCollision scratch案
+
+[下位KCollisionServerのwrite set監査](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md)で、固定.data ringは上位CollisionParts wrapperで選択され、下位checkArrow本体は渡されたring・任意の出力引数・stackに直接書くことを再確認。将来専用ringを渡す下位Native利用は**共有scratch競合を減らす代替候補**だが、行列変換・filter・ヒット結果の変換を再現する高コストな手段。現時点で推奨を切替えず、まずG1bとgameplay衝突との逐次・非再入同期を確認する。
+
 ## 2026-11-02 更新：GitHub最新コードと地形借用の静的解析
 
 この文書の下側は**2026-11-01までの静的研究の要約**。その後、GitHubで`ObserverPrivateClone`、`ObserverPrivateCollision`、独立入力、Stage世代管理、描画用mailbox等の**診断用C++実装が追加**された。ユーザーのYuzuでは未登録・未開始cloneと空の専用CollisionDirectorを構築し、その後もゲーム画面とマリオが動作した。後続の`ObserverPrivateColliderCheck`もYuzuで`collider=0`（Matched）を記録し、試験後にゲームが動いているとの報告を得た。実機では未実行。**地形は未接続、衝突・start・update・観賞用描画は未実行、TAS非干渉は未証明**。

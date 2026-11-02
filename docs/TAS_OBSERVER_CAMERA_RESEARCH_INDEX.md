@@ -8,6 +8,7 @@
 
 | 読む資料 | 使い道 | 主要内容 |
 | --- | --- | --- |
+| [TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md) | **専用ringでKCollisionServerを利用する代替案** | 下位checkArrowの直接write setは渡されたring・任意output・stack中心。上位CollisionParts wrapper再現は高コスト、逐次Native queryが第一候補 |
 | [TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md](TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md) | **検索skipの後段もNative Arrow衝突へ到達** | +0x48Dのskip後に2 Nerve→active keeper vtable+0x38→CollisionParts::checkStrikeArrow、共有ringへの条件付き副作用 |
 | [TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md](TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md) | **4補助点の専用48B領域・再計算とG2a取得位置** | +0x480配列のctor確保→update時の4点生成/正規化、早期終了/検索skipの分離、0x972D7Cでfloat bitsを値のみ記録する案 |
 | [TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md](TAS_OBSERVER_CAMERA_BORROWED_COLLISION_GEOMETRY_AUDIT.md) | **元地形を移動させない借用PtrArray** | 元Octreeの範囲列挙→専用PtrArray、Octreeへの再登録は元リストを書換、invalidate後も配列参照が残る、native queryは禁止 |
@@ -62,6 +63,8 @@
 - **2026-11-02 / 4補助点の動的生成（追加）**：[4offset・skip分岐・G2a観測監査](TAS_OBSERVER_CAMERA_ARROW_FOUR_OFFSETS_LIFETIME_SKIP_AUDIT.md)で、CameraArrowCollider+0x480の48B領域はconstructor時に確保され、4点は同update内で作成・再スケールされることを確認。skipフラグが立ってもNerve更新は走る。**G2aは0x972D7C直前の検索球float32生ビットだけ記録**し、入口skip/早期終了を区別する。G1b→PhaseTraceの先行条件は維持。
 
 - **2026-11-02 / 検索skipの条件を再評価**：[Native Arrow query追跡](TAS_OBSERVER_CAMERA_SKIP_FLAG_NERVE_NATIVE_ARROW_QUERY_AUDIT.md)で、IsInvalidSearchCollisionParts=trueでもskip先がNerve更新で、確認済み2 Nerveからactive keeperのcheckStrikeArrow経由で共有KCollision ringへ至り得ることを実命令/data vtableで確認。**skip=trueをNative queryの安全停止ゲートにしない**。G1b→PhaseTrace/G2aの値のみ診断先行。
+
+- **2026-11-02 / 共有ringを避ける別設計の費用監査**：[下位KCollisionServer write setと専用ring案](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md)で0x85357Cの直接書込がcaller提供ring、optional出力、stack中心であり、KCHitArrowの出力も本callsiteではstackと確認。**専用ringを直接渡す方法は技術的代替候補**だが、CollisionParts wrapper（行列変換・filter・結果変換）の再現が必要で安全性は未証明。第一候補は同期した逐次Native queryを維持し、実行はまだ禁止。
 
 ## 1. 絶対に維持する設計境界
 - **2026-11-02 / 7073704確認**：[最新実装の寿命・filter・TAS検証レビュー](TAS_OBSERVER_CAMERA_7073704_REVIEW.md)を追加。Stage削除はHakoniwaのAsyncFunctorThreadとE3の別経路があり、世代照合ではnative pointerの生存を保証しない。ObserverCameraPartsFilterの特殊用途名一致に加え、**native検索のuser/system有効フラグ、bounds radius、collectorの0件Ready/overflow/重複、native側の容量切捨て**を確認する。まずquery不要のStage破棄順診断G1を優先。
