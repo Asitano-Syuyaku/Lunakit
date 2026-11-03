@@ -148,6 +148,7 @@ constexpr NativeCode cNextInterpoleStep{0x83a434,{0x08,0x0c,0x40,0xf9,0x00,0x09,
 constexpr NativeCode cIsNextKeepPose{0x83a440,{0x08,0x0c,0x40,0xf9,0x00,0x31,0x40,0x39,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
 constexpr NativeCode cIsSetNextPoseInfo{0x83a44c,{0x08,0x0c,0x40,0xf9,0x00,0x35,0x40,0x39,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
 constexpr NativeCode cGetNextPoseInfo{0x83a458,{0x08,0x0c,0x40,0xf9,0x00,0x41,0x00,0x91,0xc0,0x03,0x5f,0xd6,0x1f,0x7c,0x00,0xa9}};
+constexpr NativeCode cPoserFovy{0x833030,{0xf3,0x0f,0x1e,0xf8,0xfd,0x7b,0x01,0xa9,0xfd,0x43,0x00,0x91,0xf3,0x03,0x00,0xaa}};
 constexpr NativeCode cNormalize{0x91fa1c,{0xf3,0x0f,0x1e,0xf8,0xfd,0x7b,0x01,0xa9,0xfd,0x43,0x00,0x91,0xf3,0x03,0x00,0xaa}};
 constexpr NativeCode cAtan2{0xbef108,{0xf0,0x92,0x00,0xd0,0x11,0xa2,0x43,0xf9,0x10,0x02,0x1d,0x91,0x20,0x02,0x1f,0xd6}};
 constexpr NativeCode cAsin{0xbef128,{0xf0,0x92,0x00,0xd0,0x11,0xaa,0x43,0xf9,0x10,0x42,0x1d,0x91,0x20,0x02,0x1f,0xd6}};
@@ -539,7 +540,10 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     interpole.make(sInterpole,work);
     viewTarget1 = savedTarget1;
     const bool interpolating = interpole.isActive(sInterpole);
-    const float nativeFovy = interpolating ? sInterpole->getFovyDegree() : poser->mFovyDegree;
+    // As exeActive: CameraPoser::getFovyDegree also covers snapshot control.
+    using GetFovy = f32 (*)(const al::CameraPoser*);
+    auto getFovy = nativeFunction<GetFovy>(cPoserFovy);
+    const float nativeFovy = interpolating ? sInterpole->getFovyDegree() : (getFovy ? getFovy(poser) : poser->mFovyDegree);
     const bool restored = collision.restore();
     const bool stable = primarySnapshot(director,after) && samePrimary(before,after);
     if (!restored || !stable) {
@@ -671,7 +675,7 @@ void update(al::Scene* scene) {
     struct UpdateGuard { ~UpdateGuard() { sUpdateBusy.clear(std::memory_order_release); } } guard;
     auto epoch = sEpoch.load(std::memory_order_acquire);
     auto sceneEpoch = sSceneEpoch.load(std::memory_order_acquire);
-    if (sCloneSceneEpoch != sceneEpoch) { sCloneSceneEpoch = sceneEpoch; sClones.clear(); sCloneLimitReported = false; sNativeActiveTicket = 0; }
+    if (sCloneSceneEpoch != sceneEpoch) { sCloneSceneEpoch = sceneEpoch; sClones.clear(); sCloneLimitReported = false; sNativeActiveTicket = 0; sLastPoseValid = false; }
     if (sStateEpoch != epoch) {
         sStateEpoch = epoch; ObserverFollow::reset(sFollow); sInput.clear(); sReady.update(false); sLastPoser[0] = 0;
         sClones.forEach([](auto& entry) { entry.clone.started = false; });

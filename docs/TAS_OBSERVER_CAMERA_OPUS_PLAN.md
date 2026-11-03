@@ -461,6 +461,7 @@ ON回で複製が実際に使われていた（ログで確認）、ユーザー
 | 2026-11-03 | デモ中の継続 | （このコミット） | ユーザー訂正：縮むのは5281〜5488のムーン取得。純正cloneは距離3000だったが、デモで自前追従に切り替わり、自前の壁判定で距離275に縮んでいた（純正カメラはこの位置で寄らない）。デモ中は直前に使っていた純正cloneを入力なしで動かし続ける方式に変更（`プログラマブル`はclone対象外のまま）。cloneが無い場合のみ自前追従。 |
 | 2026-11-03 | 取り消し | `c84600d` | ユーザー指示で`7c1053c`（デモ中に自前追従の距離をTASカメラに合わせる）を取り消し。 |
 | 2026-11-03 | 地形の欠け | （このコミット） | ユーザー要望「地形などが消える問題を、メモリ・負荷を抑えて」。原因：`al::ModelCtrl::updateSubMesh`(0x940740、calcViewから呼ばれるsubmesh単位の視錐台カリング)が、`initActorModelKeeper`で`setCameraInfo`に渡されたview0（TASカメラ）の行列を使う。描画時のactor単位カリング（`ViewRenderer::drawView`→`GraphicsSystemInfo::updateViewVolume`）は描画に渡すカメラ＝差し替え後の観賞用を既に使う。対策：updateSubMeshをhookし、観賞用表示中だけModelCtrl+1040/+1056（view/proj行列ポインタ）を観賞用の行列に差し替えて呼び、直後に戻す。行列は前フレームの観賞用姿勢から作り、1フレーム遅れ分として画角を1.25倍に広げる。追加の描画・確保なし（行列2組のみ）。未対応：ClippingDirectorによるactor自体のclip（gameplayに影響するため変更不可）、LOD、GPU occlusion。 |
+| 2026-11-03 | バグ走査・地形確認 | （このコミット） | 走査C（Claude）：長いTASの大確保に空き確認追加、空記録での既存replay上書き防止（`cfe037e`）。走査B（Codex）：カリング行列のseqlock化とOFF/scene切替時の無効化（`b42d90b`）。走査A（Codex）：scene切替時に前sceneの表示姿勢から補間しないよう`sLastPoseValid`を消す、非補間時のfovyを`CameraPoser::getFovyDegree`(0x833030)で取得。testj（`0fb4080`時点、捨て回・基準OFF・ON）：基準とONの差はframe 1〜191のみ、mismatches 0。地形の欠けは減ったが一部残る（ユーザー了承）。 |
 
 ## 9. 未決事項（Opusへ戻す）
 
