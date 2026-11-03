@@ -483,6 +483,14 @@ void update(al::Scene* scene) {
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
     if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastPoseValid = true; setStatus(Status::Following); }
+    // Per-frame observer view for diagnosing visible jumps.
+    const auto d = outputPose.position-outputPose.target;
+    char line[200];
+    std::snprintf(line,sizeof(line),"OBSERVER_VIEW frame=%lld native=%d ticket=%lx stick=%.2f,%.2f yaw=%.1f pitch=%.1f dist=%.0f\n",
+                  tasFrame(),native ? 1 : 0,(unsigned long)(reinterpret_cast<std::uintptr_t>(updater->mTicket)&0xffffff),stick.x,stick.y,
+                  std::atan2(d.x,d.z)*180.f/ObserverFollow::pi,std::atan2(d.y,std::sqrt(d.x*d.x+d.z*d.z))*180.f/ObserverFollow::pi,
+                  std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z));
+    output(line);
 }
 bool prepareDraw(Draw& out) {
     if (!enabled() || sStatus.load(std::memory_order_acquire) != Status::Following || freecamEnabled()) return false;
