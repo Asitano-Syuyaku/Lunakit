@@ -497,6 +497,17 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
         Logger::log("Observer collision clone test: rejected (scene, TAS state, or game version)\n");
         return;
     }
+    // The owned synthetic triangle does not use the game's camera, scene
+    // geometry or collision state. Run it even if clone preflight rejects the
+    // current camera type, so that unrelated unsupported cameras don't hide a
+    // useful native hit/miss result.
+    const auto text = module->text();
+    const auto* code = reinterpret_cast<const std::uint8_t*>(text.start());
+    const auto rodata = module->rodata();
+    const auto triangleNative = ObserverSyntheticTriangleProbe::resolve(module->getBuildId(), true, code, text.size(),
+        reinterpret_cast<const std::uint8_t*>(rodata.start()), rodata.size());
+    const auto triangleStatus = ObserverSyntheticTriangleProbe::run(triangleNative, logSyntheticTriangleProgress);
+    Logger::log("Observer synthetic triangle result: status=%d\n", static_cast<int>(triangleStatus));
     auto* manager = DevGuiManager::instance();
     auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
     if (!freecam || freecam->mEnabled) {
@@ -518,8 +529,6 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
         return;
     }
 
-    const auto text = module->text();
-    const auto* code = reinterpret_cast<const std::uint8_t*>(text.start());
     ObserverPrivateNativeFunctions cameraNative;
     ObserverPrivateCollisionNativeFunctions collisionNative;
     const auto cameraNativeStatus = resolveObserverPrivateNative(module->getBuildId(), 16, true, code, text.size(), cameraNative);
@@ -579,10 +588,6 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
             arrowStatus = ObserverEmptyArrowProbe::Status::AllocationFailed;
         }
     }
-    const auto rodata = module->rodata();
-    const auto triangleNative = ObserverSyntheticTriangleProbe::resolve(module->getBuildId(), true, code, text.size(),
-        reinterpret_cast<const std::uint8_t*>(rodata.start()), rodata.size());
-    const auto triangleStatus = ObserverSyntheticTriangleProbe::run(triangleNative, logSyntheticTriangleProgress);
     ObserverPrivateCloneResult clone;
     if (collision.status == ObserverPrivateCollisionStatus::Created && arrowStatus != ObserverEmptyArrowProbe::Status::RestoreFailed)
         clone = createObserverPrivateClone(director, cameraNative, allocateObserverSceneMemory, heap,
@@ -779,8 +784,6 @@ bool WindowTASTools::tryUpdateWinDisplay() {
         if (ImGui::Button("Test private collision camera creation")) {
             if (tas->isRunning())
                 Logger::log("Observer collision clone test: not queued (TAS running)\n");
-            else if (readiness != ObserverCameraPreflight::Ready)
-                Logger::log("Observer collision clone test: not queued (preflight: %s)\n", readinessText);
             else if (!ObserverCameraResearch::requestPrivateCollisionCloneTest(scene))
                 Logger::log("Observer collision clone test: not queued (scene unavailable or already attempted)\n");
             else

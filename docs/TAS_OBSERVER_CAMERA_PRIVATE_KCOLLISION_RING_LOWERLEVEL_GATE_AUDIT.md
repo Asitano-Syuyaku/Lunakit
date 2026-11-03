@@ -477,3 +477,9 @@ debug logへ記録し、最終`synthetic triangle=0`を成功とする。
 filter・ArrowHitInfo・実地形の動的更新・ゲーム描画は使用しない。したがって、この
 判定の成功だけで、マリオ追従カメラの壁判定・TAS非干渉・地形参照の寿命が成立
 したとは言えない。Yuzuと実機での実行結果はまだない。
+
+Yuzu `c2e9018`では、ユーザーがテストを試した時点でゲームのcameraが未対応の種類
+だったため、GUI preflightで要求自体が拒否され、triangle testには到達しなかった。
+そこでsynthetic triangleはstage update上でclone preflightより先に実施し、
+`Observer synthetic triangle result: status=...`を独立に記録するよう変更した。
+cloneの作成と実地形の問い合わせは引き続きそれぞれの条件を満たす必要がある。

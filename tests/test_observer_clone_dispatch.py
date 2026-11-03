@@ -172,6 +172,9 @@ int main(){
  ObserverCameraResearch::resetForScene(&scene);assert(!ObserverCameraResearch::getPreparedPrivateClone(&scene));
  STAS::instance()->running=true;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);
  STAS::instance()->running=false;ObserverPrivateCollisionNative::ready=false;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);ObserverPrivateCollisionNative::ready=true;
+ int triangleBefore=ObserverSyntheticTriangleProbe::calls;readiness=ObserverCameraPreflight::Failed;
+ assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
+ assert(ObserverSyntheticTriangleProbe::calls==triangleBefore+1 && !collisionCalls);readiness=ObserverCameraPreflight::Ready;
  al::heap.freeBytes=2*1024*1024;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);al::heap.freeBytes=3*1024*1024;
  modifyCollision=true;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
  assert(collisionCalls==1 && !ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));modifyCollision=false;originalCollision.mTriangleFilterBase=nullptr;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
