@@ -176,6 +176,13 @@ void passthrough(Status status) {
     sInput.clear();
     setStatus(status);
 }
+// A short collision outage keeps the last observer pose instead of snapping
+// to the TAS camera and waiting for the ready gate again.
+unsigned sCollisionHold = 0;
+void collisionUnavailable() {
+    if (sStatus.load(std::memory_order_acquire) == Status::Following && sCollisionHold < 30) { ++sCollisionHold; return; }
+    passthrough(Status::Collision);
+}
 ObserverFollow::Vec value(const sead::Vector3f& v) { return {v.x,v.y,v.z}; }
 sead::Vector3f vector(ObserverFollow::Vec v) { return {v.x,v.y,v.z}; }
 
@@ -434,7 +441,7 @@ void update(al::Scene* scene) {
     auto target = ObserverFollow::desired(sFollow,playerPos,input,sensitivity());
     sead::Vector3f ceilingOrigin{playerPos.x,playerPos.y+30.f,playerPos.z};
     bool ceilingHit = false; float ceilingDistance = 0;
-    if (!arrow(player,ceilingOrigin,{0.f,70.f,0.f},ceilingHit,ceilingDistance)) { passthrough(Status::Collision); return; }
+    if (!arrow(player,ceilingOrigin,{0.f,70.f,0.f},ceilingHit,ceilingDistance)) { collisionUnavailable(); return; }
     if (ceilingHit) {
         float y = ObserverFollow::targetHeight(playerPos.y,true,ceilingDistance);
         target.eye.y += y-target.at.y;
@@ -442,9 +449,10 @@ void update(al::Scene* scene) {
     }
     auto at = vector(target.at), delta = vector(target.eye)-at;
     bool hit = false; float distance = 0;
-    if (!arrow(player,at,delta,hit,distance)) { passthrough(Status::Collision); return; }
+    if (!arrow(player,at,delta,hit,distance)) { collisionUnavailable(); return; }
     auto pose = ObserverFollow::resolve(sFollow,target,hit,distance);
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
+    sCollisionHold = 0;
     if (!sReady.update(true)) { setStatus(Status::Waiting); return; }
     ObserverDrawPose outputPose{vector(pose.eye),vector(pose.at),{0,1,0}};
     ObserverCameraInput::Sample nativeInput;
