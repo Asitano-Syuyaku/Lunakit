@@ -1,4 +1,5 @@
 #include "camera/ObserverCamera.h"
+#include "camera/ObserverArrowPool.h"
 #include "al/Library/Camera/CameraDirector.h"
 #include "al/Library/Camera/CameraPoseUpdater.h"
 #include "al/Library/Camera/CameraPoser.h"
@@ -108,11 +109,8 @@ bool arrow(PlayerActorHakoniwa* player, const sead::Vector3f& at, const sead::Ve
     auto* director = player->getCollisionDirector();
     if (!director || !director->mStrikeArrowHitInfos) return arrowFailure("missing collision director or holder");
     auto* holder = reinterpret_cast<unsigned char*>(director->mStrikeArrowHitInfos);
-    std::uint32_t count, max;
-    std::uintptr_t pointers, pool;
-    std::memcpy(&count,holder,4); std::memcpy(&max,holder+4,4);
-    std::memcpy(&pointers,holder+8,8); std::memcpy(&pool,holder+16,8);
-    if (max != 512 || count > max || !pool || pool > UINTPTR_MAX-0x15000 || pointers != pool+0x14000) return arrowFailure("unexpected result pool layout");
+    std::uintptr_t pool = 0;
+    if (!observerArrowPool(holder,pool)) return arrowFailure("unexpected result pool layout");
     if (sCollisionBusy.test_and_set(std::memory_order_acquire)) return arrowFailure("query busy");
     unsigned char savedHolder[0x20];
     std::memcpy(savedHolder,holder,sizeof(savedHolder));
