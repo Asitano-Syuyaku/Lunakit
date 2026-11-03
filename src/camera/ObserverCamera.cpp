@@ -174,10 +174,13 @@ bool freecamEnabled() {
 // The pose last shown by the observer. A newly active native clone starts here
 // so a camera ticket change continues from the visible view, as in the game.
 ObserverDrawPose sLastPose{};
+int sBlendRemaining = 0;
+std::uintptr_t sBlendTicket = 0;
 bool sLastPoseValid = false;
 void passthrough(Status status) {
     sLastPoseValid = false;
     sNativeActiveTicket = 0;
+    sBlendRemaining = 0;
     sReady.update(false);
     sInput.clear();
     setStatus(status);
@@ -190,6 +193,31 @@ void collisionUnavailable() {
     passthrough(Status::Collision);
 }
 ObserverFollow::Vec value(const sead::Vector3f& v) { return {v.x,v.y,v.z}; }
+
+// A camera switch eases from the shown view to the new camera over half a
+// second, like the game's own interpolation, instead of cutting.
+constexpr int cBlendFrames = 30;
+sead::Vector3f sBlendAtOffset{}, sBlendFromOffset{};
+void startBlend(const ObserverDrawPose& to) {
+    sBlendAtOffset = sLastPose.target-to.target;
+    sBlendFromOffset = sLastPose.position-sLastPose.target;
+    sBlendRemaining = cBlendFrames;
+}
+void applyBlend(ObserverDrawPose& pose) {
+    if (sBlendRemaining <= 0) return;
+    const float t = 1.f-float(--sBlendRemaining)/cBlendFrames, k = 1.f-t*t*(3.f-2.f*t);
+    const auto to = pose.position-pose.target;
+    auto angles = [](const sead::Vector3f& v, float& yaw, float& pitch, float& dist) {
+        dist = std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
+        yaw = std::atan2(v.x,v.z); pitch = dist > 0.001f ? std::asin(ObserverFollow::clamp(v.y/dist,-1.f,1.f)) : 0.f;
+    };
+    float y0,p0,d0,y1,p1,d1;
+    angles(sBlendFromOffset,y0,p0,d0); angles(to,y1,p1,d1);
+    float dy = std::remainder(y0-y1,2.f*ObserverFollow::pi);
+    const float yaw = y1+dy*k, pitch = p1+(p0-p1)*k, dist = d1+(d0-d1)*k, h = std::cos(pitch);
+    pose.target += sBlendAtOffset*k;
+    pose.position = pose.target+sead::Vector3f{std::sin(yaw)*h*dist,std::sin(pitch)*dist,std::cos(yaw)*h*dist};
+}
 sead::Vector3f vector(ObserverFollow::Vec v) { return {v.x,v.y,v.z}; }
 
 // Snapshot the native Arrow scratch, result pool, filters, and keeper state.
@@ -438,13 +466,20 @@ void update(al::Scene* scene) {
     if (al::isNerve(scene,&StageSceneNrvStagePause::sInstance)) { passthrough(Status::Paused); return; }
     auto* player = tryGetPlayerActorHakoniwa(scene);
     if (!player || rs::isPlayer2D(player)) { passthrough(Status::Player); return; }
-    if (rs::isActiveDemo(player)) { passthrough(Status::Demo); return; }
+    // During a demo the observer keeps its own view without input; only a demo
+    // with no observer view yet (such as a stage start) shows the TAS camera.
+    const bool demo = rs::isActiveDemo(player);
+    if (demo && !sLastPoseValid) { passthrough(Status::Demo); return; }
     if (!director || !director->mPoseUpdaters || director->mCountCameraPoseUpdaters < 1) { passthrough(Status::Camera); return; }
     prepareNativeClone(director,sceneEpoch);
     auto* updater = director->mPoseUpdaters[0];
     if (!updater || !updater->mProjection) { passthrough(Status::Camera); return; }
-    sampleObserverPhysicalInput(sInput);
+    if (demo) sInput.clear();
+    else sampleObserverPhysicalInput(sInput);
     sInput.beginStep();
+    // Keep the fallback follow on the native view so a switch to it is seamless.
+    if (sNativeActiveTicket && sLastPoseValid && !sInput.isTriggerReset())
+        ObserverFollow::initialize(sFollow,value(sLastPose.position),value(sLastPose.target));
     if (!sFollow.initialized || sInput.isTriggerReset())
         if (!ObserverFollow::initialize(sFollow,value(updater->mLookAtCamera.mPos),value(updater->mLookAtCamera.mAt))) { passthrough(Status::Camera); return; }
     sead::Vector2f stick; sInput.calcInputStick(&stick);
@@ -480,6 +515,12 @@ void update(al::Scene* scene) {
         std::snprintf(line,sizeof(line),"OBSERVER_NATIVE frame=%lld result=%s\n",tasFrame(),native ? "using" : "fallback");
         output(line);
     }
+    if (activeTicket != sBlendTicket) {
+        sBlendTicket = activeTicket;
+        if (sLastPoseValid && !sInput.isTriggerReset()) startBlend(outputPose);
+        else sBlendRemaining = 0;
+    }
+    applyBlend(outputPose);
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
     if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastPoseValid = true; setStatus(Status::Following); }
