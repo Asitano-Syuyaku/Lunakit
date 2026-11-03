@@ -483,3 +483,20 @@ Yuzu `c2e9018`では、ユーザーがテストを試した時点でゲームの
 そこでsynthetic triangleはstage update上でclone preflightより先に実施し、
 `Observer synthetic triangle result: status=...`を独立に記録するよう変更した。
 cloneの作成と実地形の問い合わせは引き続きそれぞれの条件を満たす必要がある。
+
+Yuzu `4dcf436`では5ケースが全て実行され`Observer synthetic triangle result: status=0`、
+同じ操作で空Arrow query、cloneの構築も`0`、`primary unchanged=1`、`prepared=1`だった。
+実行条件は1回の観測であり、実stage地形の衝突やTAS全体の再現性は対象外。
+
+## 15. 独立KCLと専用ringを使ったnative query診断（2026-11-03）
+
+さらに自前の三角形1枚・1 leafのKCLデータと専用ringを用意し、
+`KCollisionServer::checkArrow`（`0x85357C`）を呼ぶ試験を同じボタンにまとめた。
+命中時は返されたprism、件数、ring entryの自前header/prism、位置比0.5とlocationを
+照合。不命中とゼロ方向の経路、試験後のring内pointerの消去も確認する。
+build ID、下位query・triangle本体、直接helperの先頭とRO定数を照合する。
+
+使うserver、outer model情報、KCL、専用ringはこの診断専用であり、実ゲーム地形を
+借りない。構築したKCLのlayoutと結果の期待はホストdoubleで検査したが、native関数の
+実行結果はYuzu・実機でまだ未確認。これは元stageへの接続・壁制約・TAS非干渉を
+意味せず、失敗しても衝突なしとしてobserver viewを表示してはならない。

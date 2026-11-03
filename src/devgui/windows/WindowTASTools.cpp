@@ -42,6 +42,7 @@
 #include "camera/ObserverPhaseTrace.h"
 #include "camera/ObserverPhaseTraceSite.h"
 #include "camera/ObserverSphereTraceSite.h"
+#include "camera/ObserverSyntheticKclProbe.h"
 #include "camera/ObserverSyntheticTriangleProbe.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
@@ -406,6 +407,17 @@ static void logSyntheticTriangleProgress(ObserverSyntheticTriangleProbe::Step st
     if (message) hk::svc::OutputDebugString(message, std::strlen(message));
 }
 
+static void logSyntheticKclProgress(ObserverSyntheticKclProbe::Step step) {
+    const char* message = nullptr;
+    switch (step) {
+    case ObserverSyntheticKclProbe::Step::Hit: message = "Observer synthetic KCL: hit and ring write\n"; break;
+    case ObserverSyntheticKclProbe::Step::OutsideMiss: message = "Observer synthetic KCL: outside miss\n"; break;
+    case ObserverSyntheticKclProbe::Step::ZeroDelta: message = "Observer synthetic KCL: zero delta\n"; break;
+    case ObserverSyntheticKclProbe::Step::Finished: message = "Observer synthetic KCL: probe returned\n"; break;
+    }
+    if (message) hk::svc::OutputDebugString(message, std::strlen(message));
+}
+
 void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
     std::uint64_t generation = 0;
     if (!sObserverPrivateCloneRequest.consume(scene, &generation))
@@ -509,6 +521,24 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
     const auto triangleStatus = ObserverSyntheticTriangleProbe::run(triangleNative, logSyntheticTriangleProgress);
     Logger::log("Observer synthetic triangle result: status=%d\n", static_cast<int>(triangleStatus));
     auto* manager = DevGuiManager::instance();
+    const auto kclNative = ObserverSyntheticKclProbe::resolve(module->getBuildId(), true, code, text.size(),
+        reinterpret_cast<const std::uint8_t*>(rodata.start()), rodata.size());
+    auto kclStatus = ObserverSyntheticKclProbe::Status::NativeMismatch;
+    auto* diagnosticHeap = manager ? manager->getHeap() : nullptr;
+    if (kclNative && diagnosticHeap) {
+        int owner = 0;
+        if (void* storage = diagnosticHeap->tryAlloc(sizeof(ObserverArrowScratch), alignof(ObserverArrowScratch))) {
+            auto* scratch = ::new (storage) ObserverArrowScratch(&owner);
+            kclStatus = ObserverSyntheticKclProbe::run(kclNative, *scratch, &owner, logSyntheticKclProgress);
+            scratch->~ObserverArrowScratch();
+            diagnosticHeap->free(storage);
+        } else {
+            kclStatus = ObserverSyntheticKclProbe::Status::AllocationFailed;
+        }
+    } else if (kclNative) {
+        kclStatus = ObserverSyntheticKclProbe::Status::AllocationFailed;
+    }
+    Logger::log("Observer synthetic KCL result: status=%d\n", static_cast<int>(kclStatus));
     auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
     if (!freecam || freecam->mEnabled) {
         Logger::log("Observer collision clone test: rejected (freecam enabled or unavailable)\n");
@@ -620,9 +650,10 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
         clone.status == ObserverPrivateCloneStatus::Created && clone.ticket && primaryUnchanged &&
         colliderStatus == ObserverPrivateColliderStatus::Matched && arrowStatus == ObserverEmptyArrowProbe::Status::Passed &&
         triangleStatus == ObserverSyntheticTriangleProbe::Status::Passed &&
+        kclStatus == ObserverSyntheticKclProbe::Status::Passed &&
         sObserverPrivateCollisionClone.publish(scene, clone.ticket, generation, sObserverPrivateCollisionCloneRequest);
-    Logger::log("Observer collision clone test: collision=%d; empty arrow=%d; synthetic triangle=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no world geometry or camera start\n",
-                static_cast<int>(collision.status), static_cast<int>(arrowStatus), static_cast<int>(triangleStatus), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
+    Logger::log("Observer collision clone test: collision=%d; empty arrow=%d; synthetic triangle=%d; synthetic KCL=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no world geometry or camera start\n",
+                static_cast<int>(collision.status), static_cast<int>(arrowStatus), static_cast<int>(triangleStatus), static_cast<int>(kclStatus), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
                 static_cast<int>(clone.cloneStatus), static_cast<int>(colliderStatus), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
@@ -780,7 +811,7 @@ bool WindowTASTools::tryUpdateWinDisplay() {
             else
                 Logger::log("Observer private clone test: queued\n");
         }
-        ImGui::TextWrapped("Experimental: tests an empty private query and a synthetic triangle; no world geometry or camera start.");
+        ImGui::TextWrapped("Experimental: tests private queries and synthetic triangle/KCL; no world geometry or camera start.");
         if (ImGui::Button("Test private collision camera creation")) {
             if (tas->isRunning())
                 Logger::log("Observer collision clone test: not queued (TAS running)\n");

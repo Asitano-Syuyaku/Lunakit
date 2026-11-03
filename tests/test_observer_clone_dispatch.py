@@ -52,8 +52,9 @@ struct Scene {bool mIsAlive=true;Kit* kit=nullptr;Kit* getLiveActorKit(){return 
 }
 struct STAS {bool running=false;static STAS* instance(){static STAS t;return &t;}bool isRunning(){return running;}};
 struct WindowFreecam {bool mEnabled=false;};const char* windowNameFreecam="Freecam";
+namespace sead { struct Heap; }
 struct DevGuiManager {WindowFreecam camera;static DevGuiManager* instance(){static DevGuiManager d;return &d;}
- template<class T>T* getWindow(const char*){return static_cast<T*>(&camera);}};
+ template<class T>T* getWindow(const char*){return static_cast<T*>(&camera);} sead::Heap* getHeap();};
 namespace hk::ro {
 struct Range {std::uintptr_t begin=0;std::size_t length=0;std::uintptr_t start()const{return begin;}std::size_t size()const{return length;}};
 struct Module {bool supported=true;Range range;unsigned char buildId[16]{0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
@@ -67,6 +68,7 @@ Heap* activeHeap=nullptr;
 struct ScopedCurrentHeapSetter {Heap* previous;explicit ScopedCurrentHeapSetter(Heap* h):previous(activeHeap){activeHeap=h;}~ScopedCurrentHeapSetter(){activeHeap=previous;}};
 }
 namespace al {sead::Heap heap;sead::Heap* getSceneHeap(){return &heap;}}
+sead::Heap* DevGuiManager::getHeap(){return &al::heap;}
 struct Logger {static void log(const char*,...) {}};
 al::Scene* currentScene=nullptr;al::Scene* tryGetScene(){return currentScene;}
 bool inStage=true;bool isInStageScene(al::Scene*){return inStage;}
@@ -118,6 +120,12 @@ void* resolve(const unsigned char*,bool,const unsigned char*,std::size_t,const u
 Status run(void* fn,void(*)(int)){++calls;return fn?outcome:Status::NativeMismatch;}
 }
 void logSyntheticTriangleProgress(int){}
+namespace ObserverSyntheticKclProbe {
+enum class Status {Passed,NativeMismatch,AllocationFailed,HitMismatch}; bool ready=true; Status outcome=Status::Passed; int calls=0;
+void* resolve(const unsigned char*,bool,const unsigned char*,std::size_t,const unsigned char*,std::size_t){return ready?reinterpret_cast<void*>(1):nullptr;}
+Status run(void* fn,ObserverArrowScratch&,const void*,void(*)(int)){++calls;return fn?outcome:Status::NativeMismatch;}
+}
+void logSyntheticKclProgress(int){}
 ObserverPrivateColliderStatus checkObserverPrivateCollider(const void*,const void* director,std::uintptr_t, bool(*)(void*,const void*,std::size_t),void*){
  assert(director==&fakePrivateCollision);return colliderMatches?ObserverPrivateColliderStatus::Matched:ObserverPrivateColliderStatus::Failed;}
 ObserverCloneRequest sObserverCloneRequest;
@@ -188,6 +196,10 @@ int main(){
  assert(privateCalls==before && !ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
  ObserverEmptyArrowProbe::outcome=ObserverEmptyArrowProbe::Status::Passed;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
  ObserverSyntheticTriangleProbe::outcome=ObserverSyntheticTriangleProbe::Status::UnexpectedMiss;
+ assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
+ assert(!ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
+ ObserverSyntheticTriangleProbe::outcome=ObserverSyntheticTriangleProbe::Status::Passed;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
+ ObserverSyntheticKclProbe::outcome=ObserverSyntheticKclProbe::Status::HitMismatch;
  assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
  assert(!ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
 }
