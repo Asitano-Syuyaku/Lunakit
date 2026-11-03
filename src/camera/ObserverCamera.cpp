@@ -181,6 +181,7 @@ void passthrough(Status status) {
     sLastPoseValid = false;
     sNativeActiveTicket = 0;
     sBlendRemaining = 0;
+    sBlendTicket = UINTPTR_MAX;
     sReady.update(false);
     sInput.clear();
     setStatus(status);
@@ -198,9 +199,9 @@ ObserverFollow::Vec value(const sead::Vector3f& v) { return {v.x,v.y,v.z}; }
 // second, like the game's own interpolation, instead of cutting.
 constexpr int cBlendFrames = 30;
 sead::Vector3f sBlendAtOffset{}, sBlendFromOffset{};
-void startBlend(const ObserverDrawPose& to) {
-    sBlendAtOffset = sLastPose.target-to.target;
-    sBlendFromOffset = sLastPose.position-sLastPose.target;
+void startBlend(const ObserverDrawPose& from, const ObserverDrawPose& to) {
+    sBlendAtOffset = from.target-to.target;
+    sBlendFromOffset = from.position-from.target;
     sBlendRemaining = cBlendFrames;
 }
 void applyBlend(ObserverDrawPose& pose) {
@@ -516,8 +517,11 @@ void update(al::Scene* scene) {
         output(line);
     }
     if (activeTicket != sBlendTicket) {
+        // After the TAS camera was shown, ease from it rather than cutting.
+        const ObserverDrawPose shown = sLastPoseValid ? sLastPose
+            : ObserverDrawPose{updater->mLookAtCamera.mPos,updater->mLookAtCamera.mAt,updater->mLookAtCamera.mUp};
         sBlendTicket = activeTicket;
-        if (sLastPoseValid && !sInput.isTriggerReset()) startBlend(outputPose);
+        if (!sInput.isTriggerReset()) startBlend(shown,outputPose);
         else sBlendRemaining = 0;
     }
     applyBlend(outputPose);
