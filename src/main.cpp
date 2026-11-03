@@ -50,6 +50,8 @@
 
 #include "Imgui.hpp"
 #include "camera/ObserverCameraResearch.h"
+#include "camera/ObserverCamera.h"
+#include "camera/ScopedObserverCameraDraw.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowActorBrowse2.h"
@@ -118,6 +120,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     ObserverCameraResearch::runPrivateCollisionCloneTest(scene);
     const auto phaseFrame = ObserverCameraResearch::beginPhaseFrame(scene);
     orig(scene);
+    ObserverCamera::update(scene);
     ObserverCameraResearch::endPhaseFrame(scene, phaseFrame);
     if (auto* tas = STAS::instance())
         tas->finishFrame();
@@ -125,8 +128,10 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
-    if (scene && al::isEqualString(scene->mName.cstr(), "StageScene"))
+    if (scene && al::isEqualString(scene->mName.cstr(), "StageScene")) {
+        ObserverCamera::resetScene();
         ObserverCameraResearch::resetForScene(scene);
+    }
     if (auto* manager = DevGuiManager::instance()) {
         if (auto* browser = manager->getWindow<WindowActorBrowse2>(windowNameActorBrowse2))
             browser->resetScene();
@@ -282,7 +287,24 @@ HkTrampoline UpdateLunaKit = [](TrampolineStatic(), HakoniwaSequence* thisPtr) -
 };
 
 HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
-    orig(system);
+    ObserverCamera::Draw observer;
+    if (ObserverCamera::prepareDraw(observer)) {
+        auto& updater = *observer.updater;
+        auto& camera = updater.mLookAtCamera;
+        struct CameraRestore {
+            sead::LookAtCamera& camera;
+            sead::Vector3f pos, at, up;
+            sead::Matrix34f matrix;
+            ~CameraRestore() { camera.mPos = pos; camera.mAt = at; camera.mUp = up; camera.getMatrix() = matrix; }
+        } restore{camera,camera.mPos,camera.mAt,camera.mUp,camera.getMatrix()};
+        camera.mPos = observer.pose.position;
+        camera.mAt = observer.pose.target;
+        camera.mUp = observer.pose.up;
+        camera.updateViewMatrix();
+        orig(system);
+    } else {
+        orig(system);
+    }
 
     imgui::updateImGuiInput();
     InputHelper::updatePadState();

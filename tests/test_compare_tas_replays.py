@@ -13,8 +13,8 @@ SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "compare_tas_
 FRAME = struct.Struct("<hh6f3f4f3f4f3ff???x")
 
 
-def make_frame(player_x=0.0, cap_visible=False):
-    return FRAME.pack(1, 2, *([0.0] * 6), player_x, 2.0, 3.0,
+def make_frame(player_x=0.0, cap_visible=False, player_anim=1):
+    return FRAME.pack(player_anim, 2, *([0.0] * 6), player_x, 2.0, 3.0,
                       0.0, 0.0, 0.0, 1.0, 4.0, 5.0, 6.0,
                       0.0, 0.0, 0.0, 1.0, 7.0, 8.0, 9.0,
                       0.0, cap_visible, False, False)
@@ -66,6 +66,23 @@ class CompareReplaysTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.count("pTrans:"), 1)
         self.assertIn("Different recorded frames: 3", result.stdout)
+
+    def test_baseline_rules_skip_first_and_allow_only_moon_poses(self):
+        left = make_frame(player_x=1) + make_frame(player_anim=139)
+        right = make_frame(player_x=9) + make_frame(player_anim=141)
+        strict = self.run_comparison(left, right)
+        self.assertEqual(strict.returncode, 1)
+        relaxed = self.run_comparison(left, right, "--tas-baseline-rules")
+        self.assertEqual(relaxed.returncode, 0)
+        self.assertIn("Skipped initial frames: 1; allowed moon animation differences: 1", relaxed.stdout)
+        for replacement in (make_frame(player_anim=142), make_frame(player_x=1, player_anim=140)):
+            result = self.run_comparison(left, make_frame() + replacement, "--tas-baseline-rules")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Frame 1:", result.stdout)
+
+    def test_baseline_rules_require_a_compared_frame(self):
+        result = self.run_comparison(make_frame(), make_frame(), "--tas-baseline-rules")
+        self.assertEqual(result.returncode, 2)
 
 
 if __name__ == "__main__":

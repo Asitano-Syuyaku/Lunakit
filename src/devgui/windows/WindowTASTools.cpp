@@ -27,6 +27,7 @@
 #include <cstring>
 
 #include "camera/ObserverCameraPreflight.h"
+#include "camera/ObserverCamera.h"
 #include "camera/ObserverCameraClone.h"
 #include "camera/ObserverCameraResearch.h"
 #include "camera/ObserverCloneRequest.h"
@@ -774,6 +775,14 @@ bool WindowTASTools::tryUpdateWinDisplay() {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Stops the speedup at the given frame");
     ImGui::PopItemWidth();
+
+    bool observerEnabled = ObserverCamera::enabled();
+    if (ImGui::Checkbox("Observer camera", &observerEnabled))
+        ObserverCamera::setEnabled(observerEnabled);
+    ImGui::TextUnformatted(ObserverCamera::statusText());
+    float observerSensitivity = ObserverCamera::sensitivity();
+    if (ImGui::SliderFloat("Sensitivity", &observerSensitivity, .25f, 2.f))
+        ObserverCamera::setSensitivity(observerSensitivity);
 
     if (ImGui::CollapsingHeader("Observer camera diagnostics")) {
         auto* scene = tryGetScene();
