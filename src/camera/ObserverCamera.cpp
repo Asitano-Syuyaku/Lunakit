@@ -9,6 +9,8 @@
 #include "al/Library/Camera/CameraPoser.h"
 #include "al/Library/Camera/CameraTicket.h"
 #include "al/Library/Camera/CameraStartInfo.h"
+#include "al/Library/Camera/CameraPoserFlag.h"
+#include "al/Project/Camera/CameraInterpole.h"
 #include "al/Library/Camera/CameraTargetHolder.h"
 #include "al/Library/Camera/CameraInputHolder.h"
 #include "al/Library/Camera/SimpleCameraInput.h"
@@ -126,6 +128,121 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
                   slot->failed ? "failed" : "created",static_cast<int>(clone.status));
     output(line);
 }
+// Game functions called directly, each checked against the 1.0.0 code.
+struct NativeCode { std::uintptr_t offset; std::uint8_t bytes[16]; };
+constexpr NativeCode cInterpoleCtor{0xa49ca4,{0xf7,0x0f,0x1c,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0xfd,0x7b,0x03,0xa9}};
+constexpr NativeCode cInterpoleStart{0xa49e24,{0xff,0x83,0x01,0xd1,0xe9,0x23,0x02,0x6d,0xf6,0x57,0x03,0xa9,0xf4,0x4f,0x04,0xa9}};
+constexpr NativeCode cInterpoleUpdate{0xa4a264,{0xff,0x03,0x06,0xd1,0xef,0x3b,0x0e,0x6d,0xed,0x33,0x0f,0x6d,0xeb,0x2b,0x10,0x6d}};
+constexpr NativeCode cInterpoleIsActive{0xa4a9b8,{0xfd,0x7b,0xbf,0xa9,0xfd,0x03,0x00,0x91,0x21,0x9e,0x00,0xd0,0x21,0xc0,0x03,0x91}};
+constexpr NativeCode cInterpoleMake{0xa4a9dc,{0xee,0x0f,0x1a,0xfc,0xed,0x33,0x01,0x6d,0xeb,0x2b,0x02,0x6d,0xe9,0x23,0x03,0x6d}};
+constexpr NativeCode cLookAtCtor{0x75c144,{0xf6,0x57,0xbd,0xa9,0xf4,0x4f,0x01,0xa9,0xfd,0x7b,0x02,0xa9,0xfd,0x83,0x00,0x91}};
+constexpr NativeCode cKeepPreSelfPose{0x8341a4,{0x08,0x14,0x40,0x39,0xa8,0x00,0x00,0x34,0x08,0x18,0x40,0x39,0x1f,0x01,0x00,0x71}};
+constexpr NativeCode cIsAbsorbing{0x9811b8,{0x08,0xa8,0x46,0x39,0x68,0x00,0x00,0x35,0x08,0xa4,0x46,0x39,0x68,0x00,0x00,0x34}};
+constexpr NativeCode cTransferParam{0x832d14,{0xf9,0x0f,0x1b,0xf8,0xf8,0x5f,0x01,0xa9,0xf6,0x57,0x02,0xa9,0xf4,0x4f,0x03,0xa9}};
+constexpr NativeCode cNextInterpoleStep{0x83a434,{0x08,0x0c,0x40,0xf9,0x00,0x09,0x40,0xb9,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
+constexpr NativeCode cIsNextKeepPose{0x83a440,{0x08,0x0c,0x40,0xf9,0x00,0x31,0x40,0x39,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
+constexpr NativeCode cIsSetNextPoseInfo{0x83a44c,{0x08,0x0c,0x40,0xf9,0x00,0x35,0x40,0x39,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
+constexpr NativeCode cGetNextPoseInfo{0x83a458,{0x08,0x0c,0x40,0xf9,0x00,0x41,0x00,0x91,0xc0,0x03,0x5f,0xd6,0x1f,0x7c,0x00,0xa9}};
+constexpr NativeCode cNormalize{0x91fa1c,{0xf3,0x0f,0x1e,0xf8,0xfd,0x7b,0x01,0xa9,0xfd,0x43,0x00,0x91,0xf3,0x03,0x00,0xaa}};
+constexpr NativeCode cAtan2{0xbef108,{0xf0,0x92,0x00,0xd0,0x11,0xa2,0x43,0xf9,0x10,0x02,0x1d,0x91,0x20,0x02,0x1f,0xd6}};
+constexpr NativeCode cAsin{0xbef128,{0xf0,0x92,0x00,0xd0,0x11,0xaa,0x43,0xf9,0x10,0x42,0x1d,0x91,0x20,0x02,0x1f,0xd6}};
+template <typename F> F nativeFunction(const NativeCode& code) {
+    const auto* module = hk::ro::getMainModule();
+    if (!module || !module->isVersion("100") || module->text().size() < code.offset+16) return nullptr;
+    auto* text = reinterpret_cast<std::uint8_t*>(module->text().start())+code.offset;
+    return std::memcmp(text,code.bytes,16) ? nullptr : reinterpret_cast<F>(text);
+}
+using InterpoleStart = void (*)(al::CameraInterpole*,const al::CameraTicket*,f32,s32);
+using InterpoleUpdate = void (*)(al::CameraInterpole*,const sead::LookAtCamera&);
+using InterpoleIsActive = bool (*)(const al::CameraInterpole*);
+using InterpoleMake = void (*)(const al::CameraInterpole*,sead::LookAtCamera*);
+struct InterpoleFunctions { InterpoleStart start; InterpoleUpdate update; InterpoleIsActive isActive; InterpoleMake make; };
+bool interpoleFunctions(InterpoleFunctions& out) {
+    out = {nativeFunction<InterpoleStart>(cInterpoleStart),nativeFunction<InterpoleUpdate>(cInterpoleUpdate),
+           nativeFunction<InterpoleIsActive>(cInterpoleIsActive),nativeFunction<InterpoleMake>(cInterpoleMake)};
+    return out.start && out.update && out.isActive && out.make;
+}
+
+// The game's own camera interpolation, as CameraPoseUpdater uses it, owned by
+// the observer per scene and driven only with private clones. Its work camera
+// stands in for the pose updater's view camera.
+al::CameraInterpole* sInterpole = nullptr;
+sead::LookAtCamera* sInterpoleCamera = nullptr;
+std::uint64_t sInterpoleSceneEpoch = 0;
+void prepareInterpole(const al::CameraPoseUpdater& primary, std::uint64_t sceneEpoch) {
+    if (sInterpoleSceneEpoch == sceneEpoch) return;
+    sInterpoleSceneEpoch = sceneEpoch; sInterpole = nullptr; sInterpoleCamera = nullptr;
+    using Ctor = void (*)(al::CameraInterpole*);
+    using LookCtor = void (*)(sead::LookAtCamera*,const sead::Vector3f&,const sead::Vector3f&,const sead::Vector3f&);
+    auto ctor = nativeFunction<Ctor>(cInterpoleCtor);
+    auto lookCtor = nativeFunction<LookCtor>(cLookAtCtor);
+    InterpoleFunctions functions;
+    auto* heap = al::getSceneHeap();
+    if (!ctor || !lookCtor || !interpoleFunctions(functions) || !heap || heap->getFreeSize() < 1024*1024) {
+        output("OBSERVER_INTERPOLE result=unavailable\n");
+        return;
+    }
+    sead::ScopedCurrentHeapSetter setter(heap);
+    auto* interpole = static_cast<al::CameraInterpole*>(heap->tryAlloc(sizeof(al::CameraInterpole),8));
+    auto* camera = static_cast<sead::LookAtCamera*>(heap->tryAlloc(sizeof(sead::LookAtCamera),8));
+    if (!interpole || !camera) { output("OBSERVER_INTERPOLE result=allocation_failed\n"); return; }
+    ctor(interpole);
+    lookCtor(camera,primary.mLookAtCamera.mPos,primary.mLookAtCamera.mAt,primary.mLookAtCamera.mUp);
+    sInterpole = interpole; sInterpoleCamera = camera;
+    output("OBSERVER_INTERPOLE result=created\n");
+}
+
+// CameraPoseUpdater::trySwitchCamera's start info, built from the previous
+// clone. CameraStartParamCtrl::tryApplyParam also writes to its area state,
+// so only its reads are mirrored here.
+void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket& pre, al::CameraStartInfo& info) {
+    using FlagQuery = bool (*)(const void*);
+    using SwitcherBool = bool (*)(const al::CameraSwitcher*);
+    using SwitcherPose = const float* (*)(const al::CameraSwitcher*);
+    using Normalize = void (*)(sead::Vector3f*);
+    using Atan2 = f32 (*)(f32,f32);
+    using Asin = f32 (*)(f32);
+    auto* poser = pre.mPoser;
+    info.prePriorityType = static_cast<al::CameraTicket::Priority>(pre.mPriority);
+    info.preCameraName = poser->getName();
+    const auto* flag = reinterpret_cast<const std::uint8_t*>(poser->mPoserFlag);
+    if (flag) {
+        info.isInvalidCollidePreCamera = flag[2];
+        info.isInvalidKeepPreCameraDistance = flag[7];
+        info.isInvalidKeepPreCameraDistanceIfNoCollide = flag[8];
+        info.isValidResetPreCameraPose = flag[3];
+    }
+    const auto* switcher = updater.mSwitcher;
+    auto keepPose = nativeFunction<SwitcherBool>(cIsNextKeepPose);
+    auto keepPreSelf = nativeFunction<FlagQuery>(cKeepPreSelfPose);
+    if (!(switcher && keepPose && keepPose(switcher)) && flag && keepPreSelf)
+        info.isValidKeepPreSelfCameraPose = keepPreSelf(flag);
+    auto absorbing = nativeFunction<FlagQuery>(cIsAbsorbing);
+    info._25 = poser->mVerticalAbsorber && absorbing && absorbing(poser->mVerticalAbsorber);
+    if (poser->mAngleSwingInfo)
+        std::memcpy(&info.preCameraSwingAngleH,reinterpret_cast<const std::uint8_t*>(poser->mAngleSwingInfo)+4,16);
+    auto setPose = nativeFunction<SwitcherBool>(cIsSetNextPoseInfo);
+    auto getPose = nativeFunction<SwitcherPose>(cGetNextPoseInfo);
+    auto normalize = nativeFunction<Normalize>(cNormalize);
+    auto atan2 = nativeFunction<Atan2>(cAtan2);
+    auto asin = nativeFunction<Asin>(cAsin);
+    if (switcher && setPose && getPose && normalize && atan2 && asin && setPose(switcher)) {
+        const float* pose = getPose(switcher);
+        sead::Vector3f dir{pose[0]-pose[3],pose[1]-pose[4],pose[2]-pose[5]};
+        normalize(&dir);
+        info.isExistNextPoseByPreCamera = true;
+        info.nextAngleHByPreCamera = atan2(dir.x,dir.z)*57.2957764f;
+        info.nextAngleVByPreCamera = asin(dir.y)*57.2957764f;
+    }
+    if (const auto* ctrl = reinterpret_cast<const std::uint8_t*>(updater.mStartParamCtrl)) {
+        const std::uint8_t* area; std::memcpy(&area,ctrl+32,8);
+        if (area) {
+            const float *h, *v; std::memcpy(&h,area+112,8); std::memcpy(&v,area+120,8);
+            if (h) { info.isExistAreaAngleH = true; info.areaAngleH = *h; }
+            if (v) { info.isExistAreaAngleV = true; info.areaAngleV = *v; }
+        }
+    }
+}
 void setStatus(Status status) {
     if (sStatus.exchange(status,std::memory_order_acq_rel) == status) return;
     const char* names[] = {"Off", "Following", "Scene", "Camera", "Player", "Freecam", "Collision", "Paused", "Demo", "Waiting"};
@@ -171,17 +288,13 @@ bool freecamEnabled() {
     auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
     return freecam && freecam->mEnabled;
 }
-// The pose last shown by the observer. A newly active native clone starts here
-// so a camera ticket change continues from the visible view, as in the game.
+// The pose last shown by the observer. A camera switch interpolates from it.
 ObserverDrawPose sLastPose{};
-int sBlendRemaining = 0;
-std::uintptr_t sBlendTicket = 0;
+float sLastFovy = -1.f;
 bool sLastPoseValid = false;
 void passthrough(Status status) {
     sLastPoseValid = false;
     sNativeActiveTicket = 0;
-    sBlendRemaining = 0;
-    sBlendTicket = UINTPTR_MAX;
     sReady.update(false);
     sInput.clear();
     setStatus(status);
@@ -195,30 +308,6 @@ void collisionUnavailable() {
 }
 ObserverFollow::Vec value(const sead::Vector3f& v) { return {v.x,v.y,v.z}; }
 
-// A camera switch eases from the shown view to the new camera over half a
-// second, like the game's own interpolation, instead of cutting.
-constexpr int cBlendFrames = 30;
-sead::Vector3f sBlendAtOffset{}, sBlendFromOffset{};
-void startBlend(const ObserverDrawPose& from, const ObserverDrawPose& to) {
-    sBlendAtOffset = from.target-to.target;
-    sBlendFromOffset = from.position-from.target;
-    sBlendRemaining = cBlendFrames;
-}
-void applyBlend(ObserverDrawPose& pose) {
-    if (sBlendRemaining <= 0) return;
-    const float t = 1.f-float(--sBlendRemaining)/cBlendFrames, k = 1.f-t*t*(3.f-2.f*t);
-    const auto to = pose.position-pose.target;
-    auto angles = [](const sead::Vector3f& v, float& yaw, float& pitch, float& dist) {
-        dist = std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
-        yaw = std::atan2(v.x,v.z); pitch = dist > 0.001f ? std::asin(ObserverFollow::clamp(v.y/dist,-1.f,1.f)) : 0.f;
-    };
-    float y0,p0,d0,y1,p1,d1;
-    angles(sBlendFromOffset,y0,p0,d0); angles(to,y1,p1,d1);
-    float dy = std::remainder(y0-y1,2.f*ObserverFollow::pi);
-    const float yaw = y1+dy*k, pitch = p1+(p0-p1)*k, dist = d1+(d0-d1)*k, h = std::cos(pitch);
-    pose.target += sBlendAtOffset*k;
-    pose.position = pose.target+sead::Vector3f{std::sin(yaw)*h*dist,std::sin(pitch)*dist,std::cos(yaw)*h*dist};
-}
 sead::Vector3f vector(ObserverFollow::Vec v) { return {v.x,v.y,v.z}; }
 
 // Snapshot the native Arrow scratch, result pool, filters, and keeper state.
@@ -336,8 +425,8 @@ bool samePrimary(const PrimarySnapshot& a, const PrimarySnapshot& b) {
 }
 unsigned sNativeMismatchCount = 0;
 bool sNativeMismatchReported = false;
-bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player,
-                  const ObserverCameraInput::Sample& input, bool reset, ObserverDrawPose& pose, float& fovy) {
+bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, const ObserverCameraInput::Sample& input,
+                  bool reset, const ObserverDrawPose& shown, float shownFovy, ObserverDrawPose& pose, float& fovy) {
     if (!director || !director->mPoseUpdaters || !director->mPoseUpdaters[0]) return false;
     auto* updater = director->mPoseUpdaters[0];
     auto* slot = sClones.usable(reinterpret_cast<std::uintptr_t>(updater->mTicket));
@@ -361,6 +450,8 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player,
     auto* code = reinterpret_cast<const std::uint8_t*>(module->text().start()) + 0x833534;
     constexpr std::uint8_t appearCode[] = {0xff,0x03,0x01,0xd1,0xf5,0x0b,0x00,0xf9,0xf4,0x4f,0x02,0xa9,0xfd,0x7b,0x03,0xa9};
     if (std::memcmp(code,appearCode,sizeof(appearCode))) return fail("start code mismatch");
+    InterpoleFunctions interpole;
+    if (!sInterpole || !sInterpoleCamera || !interpoleFunctions(interpole)) return fail("interpole unavailable");
     PrimarySnapshot before, after;
     if (!primarySnapshot(director,before)) return fail("primary unavailable");
     SharedCollisionScope collision(player->getCollisionDirector());
@@ -370,11 +461,18 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player,
     slot->clone.clone.input->setSample(input);
     slot->clone.clone.input->beginStep();
     const auto ticket = reinterpret_cast<std::uintptr_t>(updater->mTicket);
-    if (!slot->clone.started || reset || ticket != sNativeActiveTicket) {
+    const bool switched = !slot->clone.started || reset || ticket != sNativeActiveTicket;
+    auto* previous = switched && !reset ? sClones.usable(sNativeActiveTicket) : nullptr;
+    if (previous && (!previous->clone.started || !previous->clone.clone.ticket || !previous->clone.clone.ticket->mPoser)) previous = nullptr;
+    auto* work = sInterpoleCamera;
+    auto setWork = [&](const sead::Vector3f& pos, const sead::Vector3f& at, const sead::Vector3f& up) {
+        work->mPos = pos; work->mAt = at; work->mUp = up; work->updateViewMatrix();
+    };
+    if (switched) {
         auto* privateView = slot->clone.view.view;
         auto* camera = slot->clone.view.camera;
-        if (!reset && sLastPoseValid) {
-            camera->mPos = sLastPose.position; camera->mAt = sLastPose.target; camera->mUp = sLastPose.up;
+        if (!reset) {
+            camera->mPos = shown.position; camera->mAt = shown.target; camera->mUp = shown.up;
             camera->updateViewMatrix();
         } else {
             camera->mPos = updater->mLookAtCamera.mPos; camera->mAt = updater->mLookAtCamera.mAt; camera->mUp = updater->mLookAtCamera.mUp;
@@ -384,12 +482,39 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player,
         privateView->isFirstCalc = updater->mViewInfo->isFirstCalc;
         poser->setViewInfo(privateView);
         al::CameraStartInfo startInfo{};
+        if (previous) makeStartInfo(*updater,*previous->clone.clone.ticket,startInfo);
         using Appear = void (*)(al::CameraPoser*,const al::CameraStartInfo&);
         reinterpret_cast<Appear>(const_cast<std::uint8_t*>(code))(poser,startInfo);
         slot->clone.started = true;
+        if (reset) {
+            if (interpole.isActive(sInterpole)) sInterpole->requestCancel();
+            sInterpole->setTicket(slot->clone.clone.ticket);
+        } else if (previous) {
+            // As trySwitchCamera: interpolate from the shown view with the switcher's step.
+            using Transfer = bool (*)(const al::CameraParamTransfer*,al::CameraPoser*,al::CameraPoser*);
+            using SwitcherInt = s32 (*)(const al::CameraSwitcher*);
+            auto nextStep = nativeFunction<SwitcherInt>(cNextInterpoleStep);
+            sInterpole->setTicket(previous->clone.clone.ticket);
+            interpole.start(sInterpole,slot->clone.clone.ticket,shownFovy,
+                            updater->mSwitcher && nextStep ? nextStep(updater->mSwitcher) : -1);
+            auto transfer = nativeFunction<Transfer>(cTransferParam);
+            if (updater->mParamTransfer && transfer) transfer(updater->mParamTransfer,previous->clone.clone.ticket->mPoser,poser);
+        } else {
+            // From the TAS camera or the fallback follow, which are not posers:
+            // the interpolation starts at that view with the new camera's own step.
+            if (interpole.isActive(sInterpole)) sInterpole->requestCancel();
+            setWork(shown.position,shown.target,shown.up);
+            interpole.update(sInterpole,*work);
+            sInterpole->setTicket(slot->clone.clone.ticket);
+            interpole.start(sInterpole,slot->clone.clone.ticket,shownFovy,-1);
+        }
     }
     poser->movement();
-    poser->calcCameraPose(slot->clone.view.camera);
+    poser->calcCameraPose(work);
+    interpole.update(sInterpole,*work);
+    interpole.make(sInterpole,work);
+    const bool interpolating = interpole.isActive(sInterpole);
+    const float nativeFovy = interpolating ? sInterpole->getFovyDegree() : poser->mFovyDegree;
     const bool restored = collision.restore();
     const bool stable = primarySnapshot(director,after) && samePrimary(before,after);
     if (!restored || !stable) {
@@ -402,8 +527,16 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player,
         Logger::log("Observer native state mismatches: %u\n",sNativeMismatchCount);
         sNativeMismatchReported = true;
     }
-    const auto& camera = *slot->clone.view.camera;
-    const float nativeFovy = poser->mFovyDegree;
+    // The clones share one view in the game, so each private view shows the result.
+    work->mUp.normalize();
+    sClones.forEach([&](auto& entry) {
+        if (!entry.clone.view.camera || !entry.clone.view.view) return;
+        auto* view = entry.clone.view.camera;
+        view->mPos = work->mPos; view->mAt = work->mAt; view->mUp = work->mUp;
+        view->updateViewMatrix();
+        entry.clone.view.view->isActiveInterpole = interpolating;
+    });
+    const auto& camera = *work;
     if (!std::isfinite(nativeFovy) || nativeFovy <= 1.f || nativeFovy >= 179.f ||
         !std::isfinite(camera.mPos.x) || !std::isfinite(camera.mPos.y) || !std::isfinite(camera.mPos.z) ||
         !std::isfinite(camera.mAt.x) || !std::isfinite(camera.mAt.y) || !std::isfinite(camera.mAt.z) ||
@@ -475,6 +608,7 @@ void update(al::Scene* scene) {
     prepareNativeClone(director,sceneEpoch);
     auto* updater = director->mPoseUpdaters[0];
     if (!updater || !updater->mProjection) { passthrough(Status::Camera); return; }
+    prepareInterpole(*updater,sceneEpoch);
     if (demo) sInput.clear();
     else sampleObserverPhysicalInput(sInput);
     sInput.beginStep();
@@ -508,7 +642,10 @@ void update(al::Scene* scene) {
     nativeInput.zoomIn = input.zoomIn; nativeInput.zoomOut = input.zoomOut;
     nativeInput.resetRight = sInput.isTriggerReset();
     float fovy = -1.f;
-    const bool native = updateNative(director,player,nativeInput,sInput.isTriggerReset(),outputPose,fovy);
+    const ObserverDrawPose shown = sLastPoseValid ? sLastPose
+        : ObserverDrawPose{updater->mLookAtCamera.mPos,updater->mLookAtCamera.mAt,updater->mLookAtCamera.mUp};
+    const float shownFovy = sLastPoseValid && sLastFovy > 0.f ? sLastFovy : updater->mFovyDegree;
+    const bool native = updateNative(director,player,nativeInput,sInput.isTriggerReset(),shown,shownFovy,outputPose,fovy);
     const auto activeTicket = native ? reinterpret_cast<std::uintptr_t>(updater->mTicket) : 0;
     if (activeTicket != sNativeActiveTicket) {
         sNativeActiveTicket = activeTicket;
@@ -516,18 +653,9 @@ void update(al::Scene* scene) {
         std::snprintf(line,sizeof(line),"OBSERVER_NATIVE frame=%lld result=%s\n",tasFrame(),native ? "using" : "fallback");
         output(line);
     }
-    if (activeTicket != sBlendTicket) {
-        // After the TAS camera was shown, ease from it rather than cutting.
-        const ObserverDrawPose shown = sLastPoseValid ? sLastPose
-            : ObserverDrawPose{updater->mLookAtCamera.mPos,updater->mLookAtCamera.mAt,updater->mLookAtCamera.mUp};
-        sBlendTicket = activeTicket;
-        if (!sInput.isTriggerReset()) startBlend(shown,outputPose);
-        else sBlendRemaining = 0;
-    }
-    applyBlend(outputPose);
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
-    if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastPoseValid = true; setStatus(Status::Following); }
+    if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true; setStatus(Status::Following); }
     // Per-frame observer view for diagnosing visible jumps.
     const auto d = outputPose.position-outputPose.target;
     char line[200];
