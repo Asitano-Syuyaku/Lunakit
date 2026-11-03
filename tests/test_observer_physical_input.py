@@ -17,11 +17,12 @@ input_stub = r'''
 #pragma once
 #include "math/seadVector.h"
 struct InputHelper {
- inline static bool connected=false,l=false,r=false,zl=false,zr=false;
+ inline static bool connected=false,l=false,r=false,stickR=false,zl=false,zr=false;
  inline static sead::Vector2f stick{};
  static bool hasCurrentControllerState(){return connected;}
  static sead::Vector2f getRightStick(){return stick;}
  static bool isHoldL(){return l;} static bool isHoldR(){return r;}
+ static bool isHoldStickR(){return stickR;}
  static bool isHoldZL(){return zl;} static bool isHoldZR(){return zr;}
 };
 '''
@@ -30,7 +31,7 @@ program = r'''
 #include <cassert>
 int main(){
  ObserverCameraInput observer;
- InputHelper::stick={.7f,-.4f}; InputHelper::l=true; InputHelper::zl=true;
+ InputHelper::stick={.7f,-.4f}; InputHelper::stickR=true; InputHelper::zl=true;
  sampleObserverPhysicalInput(observer); // state exists but physical read failed
  observer.beginStep(); sead::Vector2f stick; observer.calcInputStick(&stick);
  assert(stick.x==0 && stick.y==0 && !observer.isTriggerReset() && !observer.isHoldZoom());
@@ -41,8 +42,10 @@ int main(){
  InputHelper::connected=false; sampleObserverPhysicalInput(observer); observer.beginStep();
  observer.calcInputStick(&stick);
  assert(stick.x==0 && stick.y==0 && !observer.isTriggerReset() && !observer.isHoldZoom());
- InputHelper::connected=true; InputHelper::l=false; InputHelper::zl=false;
- InputHelper::r=true; InputHelper::zr=true; sampleObserverPhysicalInput(observer); observer.beginStep();
+ InputHelper::connected=true; InputHelper::stickR=false; InputHelper::zl=false;
+ InputHelper::l=true; InputHelper::r=true; InputHelper::zr=true; sampleObserverPhysicalInput(observer); observer.beginStep();
+ assert(!observer.isTriggerReset());
+ InputHelper::stickR=true; sampleObserverPhysicalInput(observer); observer.beginStep();
  assert(observer.isTriggerReset() && observer.isHoldSnapShotZoomOut() && !observer.isHoldSnapShotZoomIn());
 }
 '''

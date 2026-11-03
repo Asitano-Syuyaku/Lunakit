@@ -9,9 +9,20 @@ struct Vec { float x, y, z; };
 struct Input { float x = 0, y = 0; bool zoomIn = false, zoomOut = false, reset = false; };
 struct State { float yaw = 0, pitch = 0, distance = 0, actualDistance = 0; bool initialized = false; };
 struct Pose { Vec eye, at; };
+struct ReadyGate {
+    unsigned consecutive = 0;
+    bool update(bool ready) {
+        if (!ready) { consecutive = 0; return false; }
+        if (consecutive < 10) ++consecutive;
+        return consecutive >= 10;
+    }
+};
 constexpr float pi = 3.14159265358979323846f;
 inline float clamp(float n, float a, float b) { return std::max(a, std::min(b, n)); }
 inline float length(Vec v) { return std::sqrt(v.x*v.x + v.y*v.y + v.z*v.z); }
+inline float targetHeight(float playerY, bool hit, float hitDistance) {
+    return hit ? playerY+30.f+clamp(hitDistance-20.f,0.f,70.f) : playerY+100.f;
+}
 inline void reset(State& state) { state.initialized = false; }
 inline bool initialize(State& s, Vec eye, Vec at) {
     Vec delta{eye.x-at.x, eye.y-at.y, eye.z-at.z};
@@ -38,7 +49,7 @@ inline Pose resolve(State& s, Pose desiredPose, bool hit, float hitDistance) {
     Vec delta{desiredPose.eye.x-desiredPose.at.x, desiredPose.eye.y-desiredPose.at.y, desiredPose.eye.z-desiredPose.at.z};
     const float desiredDistance = length(delta);
     if (!std::isfinite(desiredDistance) || desiredDistance < 0.001f) return desiredPose;
-    float limit = hit && std::isfinite(hitDistance) ? clamp(hitDistance-30.f, 0.f, desiredDistance) : desiredDistance;
+    float limit = hit && std::isfinite(hitDistance) ? clamp(hitDistance-30.f, 10.f, desiredDistance) : desiredDistance;
     if (limit < s.actualDistance) s.actualDistance = limit;
     else s.actualDistance += (limit-s.actualDistance)*.15f;
     float scale = s.actualDistance/desiredDistance;

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
-exec python3 - <<'PY'
+exec python3 - "$@" <<'PY'
 from pathlib import Path
 import shutil
 import time
+import sys
 
 root = Path(__import__('os').environ['YUZU_DATA_DIR'])
 replay = root / 'sdmc/smo/tas/replay/billding.stas'
 log = root / 'log/yuzu_log.txt'
-output = Path('build-hakkun/research/testb')
+if len(sys.argv) > 2:
+    raise SystemExit('Usage: collect_observer_testb.sh [output-directory]')
+output = Path(sys.argv[1]) if len(sys.argv) == 2 else Path('build-hakkun/research/testb')
 output.mkdir(parents=True, exist_ok=True)
 if any(output.glob('run-*.replay')) or (output / 'yuzu_log.txt').exists():
     raise SystemExit(f'{output} already contains results; move them before starting another collection.')
