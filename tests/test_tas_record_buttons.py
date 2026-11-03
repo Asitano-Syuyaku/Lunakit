@@ -63,8 +63,9 @@ int main(){
  auto send=[&](int player,u64 buttons,u64 trig,u64 release){CmdController c;c.player=player;std::memcpy(c.buttons,&buttons,sizeof(buttons));
  Command cmd{sizeof(c),reinterpret_cast<u8*>(&c)};tas.controller(&cmd);
  assert(pads[player].mPadHold==buttons && pads[player].mPadTrig.value==trig && pads[player].mPadRelease.value==release);};
- // Each controller has independent prior state; test press, hold, partial release and full release.
- send(0,1,1,0);send(1,2,2,0);send(0,1,0,0);send(0,3,2,0);send(0,2,0,1);send(0,0,0,2);send(1,0,0,2);
+ // Each controller has independent prior state. Release follows upstream LunaKit:
+ // buttons held in both the previous and the current frame.
+ send(0,1,1,0);send(1,2,2,0);send(0,1,0,1);send(0,3,2,1);send(0,2,0,2);send(0,0,0,0);send(1,0,0,0);
  auto* ghosts=GhostManager::instance();ghosts->recording=true;assert(!tas.tryLoadScript().failed());
  assert(!ghosts->recording && ghosts->ended==1 && tas.mScript);
  ghosts->recording=true;tas.mEntryCount=0;assert(tas.tryLoadScript().failed());

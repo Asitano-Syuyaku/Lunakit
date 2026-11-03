@@ -449,7 +449,9 @@ void STAS::applyCommand(const Command* cmd) {
         buttons = convertButtonsSTASToSead(buttons);
 
         controller->mPadTrig = buttons & ~mPrevButtons[c.player];
-        controller->mPadRelease = mPrevButtons[c.player] & ~buttons;
+        // Upstream LunaKit (and the older TAS player) set release to buttons held in
+        // both frames; existing TAS scripts were made against that, so it is kept.
+        controller->mPadRelease = buttons & mPrevButtons[c.player];
         controller->mPadHold = buttons;
         mPrevButtons[c.player] = buttons;
 
