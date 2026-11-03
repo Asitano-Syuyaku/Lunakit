@@ -16,6 +16,7 @@ public:
         std::uint64_t generation = 0;
         std::uint64_t sequence = 0;
         ObserverDrawPose pose{};
+        float fovyDegree = -1.f; // negative retains the current game's projection
     };
 
     bool tryPublish(const Snapshot& snapshot) {

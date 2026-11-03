@@ -36,7 +36,7 @@ program = r'''
 #include <cassert>
 using namespace al;
 CameraPoser clone;CameraTicket made;CameraTicket* originalTicket;CameraDirector* expectedDirector=nullptr;int creatorCalls=0,createCalls=0;bool failCreator=false,failCreate=false,wrongState=false;
-CameraPoser* creator(const char* name){++creatorCalls;assert(std::strcmp(name,"制限付きフォロー")==0);return failCreator?nullptr:&clone;}
+CameraPoser* creator(const char* name){++creatorCalls;assert(isObserverNativeCameraSupported(name));return failCreator?nullptr:&clone;}
 CameraTicket* create(CameraDirector* director,CameraPoser* poser,const PlacementId* id,const char* suffix,int priority,const sead::Matrix34f& matrix,bool registered){
  ++createCalls;assert(poser==&clone && id==originalTicket->mTicketId->placement);
  assert(director==expectedDirector);
@@ -73,6 +73,12 @@ int main(){
  assert(result.status==ObserverCameraCloneStatus::PrivateContextUnavailable);privateDirector.mCountCameraPoseUpdaters=0;
  result=createObserverCameraClone(&director,true,create,&privateDirector,&privateInput);
  assert(result.status==ObserverCameraCloneStatus::Created && clone.mSceneInfo==&privateScene);
+ original.mPoserName="制限付き平行"; entries[0].name="制限付き平行";
+ result=createObserverCameraClone(&director,true,create,&privateDirector,&privateInput);
+ assert(result.status==ObserverCameraCloneStatus::Created);
+ original.mPoserName="プログラマブル"; entries[0].name="プログラマブル";
+ int prior=creatorCalls; result=createObserverCameraClone(&director,true,create,&privateDirector,&privateInput);
+ assert(result.status==ObserverCameraCloneStatus::FactoryEntryUnavailable && creatorCalls==prior);
  assert(original.mSceneInfo==&sharedScene && director.mPoserSceneInfo==&sharedScene);
 }
 '''

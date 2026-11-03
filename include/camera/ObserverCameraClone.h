@@ -4,6 +4,7 @@
 #include "al/Library/Camera/CameraTicketId.h"
 #include "camera/ObserverCameraPreflight.h"
 #include "camera/ObserverPrivateInput.h"
+#include "camera/ObserverNativeCameraNames.h"
 
 // This prepares an unregistered, unstarted native camera only. The caller must
 // select and verify the game's 1.0.0 function, use a scene-owned heap with
@@ -12,6 +13,7 @@
 using ObserverNativeCameraCreate = al::CameraTicket* (*)(al::CameraDirector*, al::CameraPoser*,
                                                          const al::PlacementId*, const char*, s32,
                                                          const sead::Matrix34f&, bool);
+using ObserverClonePreflight = ObserverCameraPreflight (*)(const al::CameraDirector*, bool);
 
 enum class ObserverCameraCloneStatus {
     Created,
@@ -35,8 +37,9 @@ struct ObserverCameraCloneResult {
 inline ObserverCameraCloneResult createObserverCameraClone(al::CameraDirector* director, bool isVersion100,
                                                            ObserverNativeCameraCreate create,
                                                            al::CameraDirector* privateDirector = nullptr,
-                                                           const al::ICameraInput* privateInput = nullptr) {
-    const auto preflight = checkObserverCameraPreflight(director, isVersion100);
+                                                           const al::ICameraInput* privateInput = nullptr,
+                                                           ObserverClonePreflight check = checkObserverCameraPreflight) {
+    const auto preflight = check(director, isVersion100);
     if (preflight != ObserverCameraPreflight::Ready)
         return {ObserverCameraCloneStatus::PreflightFailed, preflight, nullptr};
     if (!create)
@@ -57,6 +60,8 @@ inline ObserverCameraCloneResult createObserverCameraClone(al::CameraDirector* d
 
     const auto* originalTicket = director->mPoseUpdaters[0]->mTicket;
     const auto* originalPoser = originalTicket->mPoser;
+    if (!isObserverNativeCameraSupported(originalPoser->mPoserName))
+        return {ObserverCameraCloneStatus::FactoryEntryUnavailable, preflight, nullptr};
     al::CameraPoserCreatorFunction creator = nullptr;
     bool found = false;
     for (s32 i = 0; i < factory->mNumFactoryEntries; ++i) {

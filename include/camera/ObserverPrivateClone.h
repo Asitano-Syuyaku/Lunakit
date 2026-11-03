@@ -51,12 +51,13 @@ struct ObserverPrivateCloneResult {
 inline ObserverPrivateCloneResult createObserverPrivateClone(
     al::CameraDirector* primary, const ObserverPrivateNativeFunctions& native,
     ObserverPrivateAllocate allocate, void* allocatorContext, ObserverPrivateCloneProgress progress = nullptr,
-    al::CollisionDirector* privateCollision = nullptr) {
+    al::CollisionDirector* privateCollision = nullptr,
+    ObserverClonePreflight check = checkObserverCameraPreflight) {
     ObserverPrivateCloneResult result;
     if (!primary || !primary->mPoserSceneInfo || !native.directorCtor || !native.inputHolderCtor ||
         !native.getViewInput || !native.setViewInput || !native.createCamera || !allocate)
         return result;
-    if (checkObserverCameraPreflight(primary, true) != ObserverCameraPreflight::Ready) {
+    if (check(primary, true) != ObserverCameraPreflight::Ready) {
         result.status = ObserverPrivateCloneStatus::PreflightFailed;
         return result;
     }
@@ -131,7 +132,7 @@ inline ObserverPrivateCloneResult createObserverPrivateClone(
 
     if (progress)
         progress(ObserverPrivateCloneStage::CameraCreate);
-    const auto clone = createObserverCameraClone(primary, true, native.createCamera, result.director, result.input);
+    const auto clone = createObserverCameraClone(primary, true, native.createCamera, result.director, result.input, check);
     result.cloneStatus = clone.status;
     result.ticket = clone.ticket;
     result.status = clone.status == ObserverCameraCloneStatus::Created && clone.ticket

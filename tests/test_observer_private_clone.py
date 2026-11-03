@@ -51,6 +51,7 @@ CollisionDirector* expectedCollision=nullptr;
 bool ignoreSecond=false,badGetter=false;
 std::vector<ObserverPrivateCloneStage> stages;
 void progress(ObserverPrivateCloneStage stage){stages.push_back(stage);}
+ObserverCameraPreflight privateReady(const CameraDirector* d,bool supported){return d && supported ? ObserverCameraPreflight::Ready : ObserverCameraPreflight::Failed;}
 void directorCtor(CameraDirector* p,int n){++ctorCalls;assert(n==0);::new(p) CameraDirector{};}
 void holderCtor(CameraInputHolder* p,int n){++ctorCalls;assert(n==2);privateSlots[0]=privateSlots[1]=nullptr;::new(p) CameraInputHolder{nullptr,privateSlots,2};}
 void setView(CameraDirector* d,const ICameraInput* input,int index){if(ignoreSecond && index==1)return;std::memcpy(&d->mInputHolder->mInputs[index],&input,sizeof(input));}
@@ -84,6 +85,11 @@ int main(){
   assert(r.ticket->mPoser->mSceneInfo==r.sceneInfo && !r.ticket->mIsActiveCamera);
   sead::Vector2f input{1,1};r.input->calcInputStick(&input);assert(input.x==0 && input.y==0);
   assert(original.mSceneInfo==&originalScene && originalScene.inputHolder==&originalHolder && !originalSlots[0] && !originalSlots[1]);}
+ {Arena a;fakeReady=false;expectedCollision=&originalCollision;
+  auto r=createObserverPrivateClone(&primary,native,allocate,&a,nullptr,nullptr,privateReady);
+  assert(r.status==S::Created && r.sceneInfo->collisionDirector==&originalCollision);
+  assert(r.director!=&primary && r.sceneInfo!=&originalScene && r.director->mInputHolder!=&originalHolder);
+  fakeReady=true;}
 }
 '''
 with tempfile.TemporaryDirectory(prefix="lunakit-observer-private-clone-") as directory:

@@ -32,7 +32,7 @@ int main(){
  constexpr unsigned count=200000;std::atomic<bool> done=false;
  std::thread producer([&]{
   for(unsigned i=1;i<=count;++i){
-   float v=float(i);ObserverDrawMailbox::Snapshot p{2,i,{{v,v+1,v+2},{v+3,v+4,v+5},{v+6,v+7,v+8}}};
+   float v=float(i);ObserverDrawMailbox::Snapshot p{2,i,{{v,v+1,v+2},{v+3,v+4,v+5},{v+6,v+7,v+8}},v+9};
    while(!mailbox.tryPublish(p))std::this_thread::yield();
   }
   done.store(true,std::memory_order_release);
@@ -44,6 +44,7 @@ int main(){
    assert(p.generation==2 && p.pose.position.x==v && p.pose.position.y==v+1 && p.pose.position.z==v+2);
    assert(p.pose.target.x==v+3 && p.pose.target.y==v+4 && p.pose.target.z==v+5);
    assert(p.pose.up.x==v+6 && p.pose.up.y==v+7 && p.pose.up.z==v+8);
+   assert(p.fovyDegree==v+9);
   }
  }while(!done.load(std::memory_order_acquire));
  producer.join();assert(mailbox.tryRead(2,out) && out.sequence==count);

@@ -10,6 +10,7 @@ struct Draw {
     al::SceneCameraInfo* sceneInfo = nullptr;
     al::CameraPoseUpdater* updater = nullptr;
     ObserverDrawPose pose{};
+    float fovyDegree = -1.f;
 };
 bool enabled();
 void setEnabled(bool value);

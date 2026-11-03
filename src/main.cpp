@@ -50,6 +50,8 @@
 
 #include <cstring>
 #include <cstdio>
+#include <atomic>
+#include <new>
 #include <cxxabi.h>
 
 #include "Imgui.hpp"
@@ -71,6 +73,35 @@
 #include "imgui.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/STAS.h"
+
+namespace {
+alignas(al::Projection) unsigned char sProjectionBackupBytes[sizeof(al::Projection)];
+al::Projection* sProjectionBackup = nullptr;
+std::atomic_flag sProjectionBusy = ATOMIC_FLAG_INIT;
+class ObserverProjectionOverride {
+public:
+    ObserverProjectionOverride(al::Projection& projection, float fovy) : mProjection(projection) {
+        if (fovy < 0.f) { mReady = true; return; }
+        if (sProjectionBusy.test_and_set(std::memory_order_acquire)) return;
+        mLocked = true;
+        if (!sProjectionBackup) sProjectionBackup = ::new (sProjectionBackupBytes) al::Projection();
+        sProjectionBackup->copyFrom(projection);
+        projection.setProj(projection.mNear,projection.mFar,fovy * (3.14159265358979323846f/180.f),projection.mAspect);
+        projection.setOffset(sProjectionBackup->mOffset);
+        projection.calcMtx();
+        mReady = true;
+    }
+    ~ObserverProjectionOverride() {
+        if (!mLocked) return;
+        mProjection.copyFrom(*sProjectionBackup);
+        sProjectionBusy.clear(std::memory_order_release);
+    }
+    bool ready() const { return mReady; }
+private:
+    al::Projection& mProjection;
+    bool mReady = false, mLocked = false;
+};
+}
 
 static void logTestBCamera(al::Scene* scene) {
     auto* tas = STAS::instance();
@@ -328,6 +359,10 @@ HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
     ObserverCamera::Draw observer;
     if (ObserverCamera::prepareDraw(observer)) {
         auto& updater = *observer.updater;
+        ObserverProjectionOverride projection(*updater.mProjection,observer.fovyDegree);
+        if (!projection.ready()) {
+            orig(system);
+        } else {
         auto& camera = updater.mLookAtCamera;
         struct CameraRestore {
             sead::LookAtCamera& camera;
@@ -340,6 +375,7 @@ HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
         camera.mUp = observer.pose.up;
         camera.updateViewMatrix();
         orig(system);
+        }
     } else {
         orig(system);
     }
