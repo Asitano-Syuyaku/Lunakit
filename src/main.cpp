@@ -151,6 +151,8 @@ void runTas(al::Scene* scene) {
         }
     }
 
+    if (!tas->resolvePendingStart())
+        return;
     tas->prepareFrame(scene);
     tas->setScene(scene);
     tas->updateNerve();

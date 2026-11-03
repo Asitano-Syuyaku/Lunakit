@@ -69,7 +69,7 @@ struct STAS {
  void restoreMotion();void prepareFrame(Scene* scene);void refreshReleasedMotion(al::NpadController* controller);
  bool isRunning(){return mScript!=nullptr;}bool ownsController(const sead::Controller* controller);bool ownsMotionController(const sead::Controller* controller);
  Script* mScript=nullptr; Scene* mScene=nullptr;
- al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;bool mIsEndPending=false;
+ al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;bool mIsEndPending=false;bool mIsStartPending=false;
  int mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
  void exeUpdate();void finishFrame();void applyCommand(const Command* cmd){motion(cmd);}
  void endScript(bool preserveMotion=false); void motion(const Command* cmd){do {

@@ -123,9 +123,28 @@ hk::Result STAS::tryStartScript() {
     if (hk::Result r = tryLoadScript(); r.failed())
         return r;
 
-    // check if script uses 2 - player mode
+    // Started during a load: the script waits and begins on the first frame
+    // the next scene runs (TAS frames only advance with scene movement).
     al::Sequence* seq = tryGetSequence();
-    if (!seq || !seq->mCurrentScene || !seq->mCurrentScene->mIsAlive)
+    if (!seq || !seq->mCurrentScene || !seq->mCurrentScene->mIsAlive) {
+        mIsStartPending = true;
+        al::setNerve(this, &NrvSTAS.Update);
+        Logger::log("TAS start pending until the scene runs\n");
+        return hk::ResultSuccess();
+    }
+
+    if (hk::Result r = applyPlayerMode(); r.failed())
+        return r;
+
+    al::setNerve(this, &NrvSTAS.Update);
+
+    return hk::ResultSuccess();
+}
+
+// check if script uses 2 - player mode
+hk::Result STAS::applyPlayerMode() {
+    al::Sequence* seq = tryGetSequence();
+    if (!mScript || !seq || !seq->mCurrentScene || !seq->mCurrentScene->mIsAlive)
         return hk::ResultFailed();
 
     if (mScript->is2P() != rs::isSeparatePlay(seq->mCurrentScene)) {
@@ -143,10 +162,23 @@ hk::Result STAS::tryStartScript() {
             rs::changeSeparatePlayMode(s->mCurrentScene, false);
         }
     }
-
-    al::setNerve(this, &NrvSTAS.Update);
-
     return hk::ResultSuccess();
+}
+
+bool STAS::resolvePendingStart() {
+    if (!mIsStartPending)
+        return true;
+    if (!isRunning()) {
+        mIsStartPending = false;
+        return true;
+    }
+    mIsStartPending = false;
+    if (applyPlayerMode().failed()) {
+        Logger::log("TAS pending start failed: player mode\n");
+        endScript();
+        return false;
+    }
+    return true;
 }
 
 hk::Result STAS::tryLoadScript() {
@@ -187,6 +219,7 @@ void STAS::endScript(bool preserveMotion) {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     al::setNerve(this, &NrvSTAS.Wait);
     mIsEndPending = false;
+    mIsStartPending = false;
     mCurFrame = -1;
     mNextFrame = -1;
     mPrevButtons.fill(0);

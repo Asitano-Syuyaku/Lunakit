@@ -42,6 +42,7 @@ public:
     bool updateDir();
     hk::Result tryStartScript();
     hk::Result tryLoadScript();
+    bool resolvePendingStart();
     bool isRunning();
 
     bool hasUnavailableMotion() const { return mWarnedMotion; }
@@ -106,6 +107,8 @@ private:
     u32 mOriginalStyles[2] = {};
     bool mWarnedMotion = false;
     bool mIsEndPending = false;
+    bool mIsStartPending = false;
+    hk::Result applyPlayerMode();
 
     al::Scene* mScene = nullptr;
 };
