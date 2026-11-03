@@ -431,10 +431,16 @@ bool samePrimary(const PrimarySnapshot& a, const PrimarySnapshot& b) {
 unsigned sNativeMismatchCount = 0;
 bool sNativeMismatchReported = false;
 bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, const ObserverCameraInput::Sample& input,
-                  bool reset, const ObserverDrawPose& shown, float shownFovy, ObserverDrawPose& pose, float& fovy) {
+                  bool reset, bool demo, const ObserverDrawPose& shown, float shownFovy, ObserverDrawPose& pose, float& fovy,
+                  std::uintptr_t& usedTicket) {
     if (!director || !director->mPoseUpdaters || !director->mPoseUpdaters[0]) return false;
     auto* updater = director->mPoseUpdaters[0];
-    auto* slot = sClones.usable(reinterpret_cast<std::uintptr_t>(updater->mTicket));
+    // A demo camera is not cloned; the camera active before it keeps following
+    // Mario without input, by its own rules, until the demo ends.
+    auto ticket = reinterpret_cast<std::uintptr_t>(updater->mTicket);
+    if (demo && sNativeActiveTicket && sClones.usable(sNativeActiveTicket)) ticket = sNativeActiveTicket;
+    usedTicket = ticket;
+    auto* slot = sClones.usable(ticket);
     if (!slot || !slot->clone.clone.ticket || !slot->clone.clone.input || !slot->clone.view.view) return false;
     auto fail = [&](const char* reason) {
         slot->failed = true;
@@ -470,7 +476,6 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     if (!poser) return fail("poser unavailable");
     slot->clone.clone.input->setSample(input);
     slot->clone.clone.input->beginStep();
-    const auto ticket = reinterpret_cast<std::uintptr_t>(updater->mTicket);
     const bool switched = !slot->clone.started || reset || ticket != sNativeActiveTicket;
     auto* previous = switched && !reset ? sClones.usable(sNativeActiveTicket) : nullptr;
     if (previous && (!previous->clone.started || !previous->clone.clone.ticket || !previous->clone.clone.ticket->mPoser)) previous = nullptr;
@@ -663,8 +668,9 @@ void update(al::Scene* scene) {
     const ObserverDrawPose shown = sLastPoseValid ? sLastPose
         : ObserverDrawPose{updater->mLookAtCamera.mPos,updater->mLookAtCamera.mAt,updater->mLookAtCamera.mUp};
     const float shownFovy = sLastPoseValid && sLastFovy > 0.f ? sLastFovy : updater->mFovyDegree;
-    const bool native = updateNative(director,player,nativeInput,sInput.isTriggerReset(),shown,shownFovy,outputPose,fovy);
-    const auto activeTicket = native ? reinterpret_cast<std::uintptr_t>(updater->mTicket) : 0;
+    std::uintptr_t usedTicket = 0;
+    const bool native = updateNative(director,player,nativeInput,sInput.isTriggerReset(),demo,shown,shownFovy,outputPose,fovy,usedTicket);
+    const auto activeTicket = native ? usedTicket : 0;
     if (activeTicket != sNativeActiveTicket) {
         sNativeActiveTicket = activeTicket;
         char line[120];
