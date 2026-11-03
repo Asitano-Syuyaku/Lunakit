@@ -299,6 +299,8 @@ struct CullingView { sead::Matrix34f view; sead::Matrix44f projection; };
 constexpr NativeCode cProjectionMatrix{0x9c0a64,{0xfd,0x7b,0xbf,0xa9,0xfd,0x03,0x00,0x91,0x9d,0x7a,0xf6,0x97,0xfd,0x7b,0xc1,0xa8}};
 CullingView sCullingViews[2];
 std::atomic<int> sCullingView{-1};
+// Per-buffer sequence (odd while written) so a reader never uses a torn copy.
+std::atomic<unsigned> sCullingSeq[2]{};
 ObserverDrawPose sLastPose{};
 float sLastFovy = -1.f;
 bool sLastPoseValid = false;
@@ -590,6 +592,9 @@ bool arrow(PlayerActorHakoniwa* player, const sead::Vector3f& at, const sead::Ve
 // game's own pass does the work; nothing is drawn twice.
 void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdater& updater, float fovy) {
     const int next = sCullingView.load(std::memory_order_relaxed) == 0 ? 1 : 0;
+    sCullingView.store(-1,std::memory_order_release);
+    sCullingSeq[next].fetch_add(1,std::memory_order_acq_rel);
+    struct SeqEnd { int i; ~SeqEnd() { sCullingSeq[i].fetch_add(1,std::memory_order_release); } } seqEnd{next};
     auto& out = sCullingViews[next];
     auto z = pose.position-pose.target;
     const float zLength = std::sqrt(z.x*z.x+z.y*z.y+z.z*z.z);
@@ -621,11 +626,16 @@ constexpr NativeCode cUpdateSubMesh{0x940740,{0xff,0x43,0x05,0xd1,0xfc,0x6f,0x0f
 HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
     const int index = sCullingView.load(std::memory_order_acquire);
     if (index < 0 || !model) return orig(model);
+    const unsigned seq = sCullingSeq[index].load(std::memory_order_acquire);
+    if (seq & 1) return orig(model);
+    const CullingView local = sCullingViews[index];
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (sCullingSeq[index].load(std::memory_order_relaxed) != seq) return orig(model);
     auto* bytes = static_cast<std::uint8_t*>(model);
     const sead::Matrix34f* view; const sead::Matrix44f* projection;
     std::memcpy(&view,bytes+1040,8); std::memcpy(&projection,bytes+1056,8);
-    const sead::Matrix34f* observerView = &sCullingViews[index].view;
-    const sead::Matrix44f* observerProjection = &sCullingViews[index].projection;
+    const sead::Matrix34f* observerView = &local.view;
+    const sead::Matrix44f* observerProjection = &local.projection;
     std::memcpy(bytes+1040,&observerView,8); std::memcpy(bytes+1056,&observerProjection,8);
     const bool result = orig(model);
     std::memcpy(bytes+1040,&view,8); std::memcpy(bytes+1056,&projection,8);
@@ -638,7 +648,7 @@ void installCullingHook() {
         Logger::log("Observer culling hook unavailable\n");
 }
 bool enabled() { return sEnabled.load(std::memory_order_acquire); }
-void setEnabled(bool value) { sEnabled.store(value,std::memory_order_release); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
+void setEnabled(bool value) { sCullingView.store(-1,std::memory_order_release); sEnabled.store(value,std::memory_order_release); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
 float sensitivity() { return sSensitivity.load(std::memory_order_relaxed); }
 void setSensitivity(float value) { sSensitivity.store(ObserverFollow::clamp(value,.25f,2.f),std::memory_order_relaxed); }
 const char* statusText() {
@@ -655,7 +665,7 @@ const char* statusText() {
     default: return "Passthrough: scene unavailable";
     }
 }
-void resetScene() { sSceneEpoch.fetch_add(1,std::memory_order_acq_rel); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
+void resetScene() { sCullingView.store(-1,std::memory_order_release); sSceneEpoch.fetch_add(1,std::memory_order_acq_rel); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
 void update(al::Scene* scene) {
     if (sUpdateBusy.test_and_set(std::memory_order_acquire)) return;
     struct UpdateGuard { ~UpdateGuard() { sUpdateBusy.clear(std::memory_order_release); } } guard;
