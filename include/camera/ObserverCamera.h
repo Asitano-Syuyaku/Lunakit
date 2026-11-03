@@ -20,4 +20,5 @@ const char* statusText();
 void resetScene();
 void update(al::Scene* scene);
 bool prepareDraw(Draw& result);
+void installCullingHook();
 }

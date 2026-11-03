@@ -433,6 +433,7 @@ extern "C" void hkMain() {
 
     // Utilities
     WindowFreecam::installHooks();
+    ObserverCamera::installCullingHook();
 
     // Debug Text Writer Drawing
     UpdateLunaKit.installAtSym<"_ZNK16HakoniwaSequence8drawMainEv">();

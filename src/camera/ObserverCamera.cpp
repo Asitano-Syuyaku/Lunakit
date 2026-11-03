@@ -30,6 +30,7 @@
 #include "game/Util/DemoUtil.h"
 #include "game/System/GameDataFunction.h"
 #include "helpers/GetHelper.h"
+#include "hk/hook/Trampoline.h"
 #include "hk/ro/RoUtil.h"
 #include "hk/svc/api.h"
 #include "logger/Logger.hpp"
@@ -294,12 +295,17 @@ bool freecamEnabled() {
     return freecam && freecam->mEnabled;
 }
 // The pose last shown by the observer. A camera switch interpolates from it.
+struct CullingView { sead::Matrix34f view; sead::Matrix44f projection; };
+constexpr NativeCode cProjectionMatrix{0x9c0a64,{0xfd,0x7b,0xbf,0xa9,0xfd,0x03,0x00,0x91,0x9d,0x7a,0xf6,0x97,0xfd,0x7b,0xc1,0xa8}};
+CullingView sCullingViews[2];
+std::atomic<int> sCullingView{-1};
 ObserverDrawPose sLastPose{};
 float sLastFovy = -1.f;
 bool sLastPoseValid = false;
 void passthrough(Status status) {
     sLastPoseValid = false;
     sNativeActiveTicket = 0;
+    sCullingView.store(-1,std::memory_order_release);
     sReady.update(false);
     sInput.clear();
     setStatus(status);
@@ -577,6 +583,59 @@ bool arrow(PlayerActorHakoniwa* player, const sead::Vector3f& at, const sead::Ve
     if (hit) distance = ObserverFollow::length(value(hitPos-at));
     return scope.restore();
 }
+// Model submesh culling (al::ModelCtrl::updateSubMesh, render-only) uses the
+// view 0 camera, so terrain outside the TAS camera's view would be missing
+// from the observer view. While the observer is shown, that culling uses the
+// observer view instead, widened to cover the one frame it lags behind. The
+// game's own pass does the work; nothing is drawn twice.
+void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdater& updater, float fovy) {
+    const int next = sCullingView.load(std::memory_order_relaxed) == 0 ? 1 : 0;
+    auto& out = sCullingViews[next];
+    auto z = pose.position-pose.target;
+    const float zLength = std::sqrt(z.x*z.x+z.y*z.y+z.z*z.z);
+    if (!(zLength > 0.001f)) { sCullingView.store(-1,std::memory_order_release); return; }
+    z *= 1.f/zLength;
+    sead::Vector3f x{pose.up.y*z.z-pose.up.z*z.y,pose.up.z*z.x-pose.up.x*z.z,pose.up.x*z.y-pose.up.y*z.x};
+    const float xLength = std::sqrt(x.x*x.x+x.y*x.y+x.z*x.z);
+    if (!(xLength > 0.001f)) { sCullingView.store(-1,std::memory_order_release); return; }
+    x *= 1.f/xLength;
+    const sead::Vector3f y{z.y*x.z-z.z*x.y,z.z*x.x-z.x*x.z,z.x*x.y-z.y*x.x};
+    const sead::Vector3f axes[3] = {x,y,z};
+    for (int row = 0; row < 3; ++row) {
+        const auto& a = axes[row];
+        out.view.m[row][0] = a.x; out.view.m[row][1] = a.y; out.view.m[row][2] = a.z;
+        out.view.m[row][3] = -(a.x*pose.position.x+a.y*pose.position.y+a.z*pose.position.z);
+    }
+    using ProjMtx = const sead::Matrix44f& (*)(const al::Projection*);
+    auto projMtx = nativeFunction<ProjMtx>(cProjectionMatrix);
+    if (!projMtx || !updater.mProjection) { sCullingView.store(-1,std::memory_order_release); return; }
+    out.projection = projMtx(updater.mProjection);
+    const float p11 = out.projection.m[1][1];
+    const float tanHalf = fovy > 1.f ? std::tan(fovy*ObserverFollow::pi/360.f) : (p11 > 0.f ? 1.f/p11 : 0.f);
+    if (!(tanHalf > 0.f) || !(p11 > 0.f)) { sCullingView.store(-1,std::memory_order_release); return; }
+    const float scale = 1.f/(tanHalf*1.25f)/p11;
+    out.projection.m[0][0] *= scale; out.projection.m[1][1] *= scale;
+    sCullingView.store(next,std::memory_order_release);
+}
+constexpr NativeCode cUpdateSubMesh{0x940740,{0xff,0x43,0x05,0xd1,0xfc,0x6f,0x0f,0xa9,0xfa,0x67,0x10,0xa9,0xf8,0x5f,0x11,0xa9}};
+HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
+    const int index = sCullingView.load(std::memory_order_acquire);
+    if (index < 0 || !model) return orig(model);
+    auto* bytes = static_cast<std::uint8_t*>(model);
+    const sead::Matrix34f* view; const sead::Matrix44f* projection;
+    std::memcpy(&view,bytes+1040,8); std::memcpy(&projection,bytes+1056,8);
+    const sead::Matrix34f* observerView = &sCullingViews[index].view;
+    const sead::Matrix44f* observerProjection = &sCullingViews[index].projection;
+    std::memcpy(bytes+1040,&observerView,8); std::memcpy(bytes+1056,&observerProjection,8);
+    const bool result = orig(model);
+    std::memcpy(bytes+1040,&view,8); std::memcpy(bytes+1056,&projection,8);
+    return result;
+};
+}
+void installCullingHook() {
+    const auto* module = hk::ro::getMainModule();
+    if (!nativeFunction<void*>(cUpdateSubMesh) || sUpdateSubMeshHook.installAtOffset(module,cUpdateSubMesh.offset).failed())
+        Logger::log("Observer culling hook unavailable\n");
 }
 bool enabled() { return sEnabled.load(std::memory_order_acquire); }
 void setEnabled(bool value) { sEnabled.store(value,std::memory_order_release); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
@@ -673,7 +732,7 @@ void update(al::Scene* scene) {
     }
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
-    if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true; setStatus(Status::Following); }
+    if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true; setStatus(Status::Following); publishCullingView(outputPose,*updater,fovy); }
     // Per-frame observer view for diagnosing visible jumps.
     const auto d = outputPose.position-outputPose.target;
     char line[200];
