@@ -1,5 +1,8 @@
 #include "smo-tas/STAS.h"
 
+#include <cctype>
+#include <cstring>
+
 #include "hk/Result.h"
 #include "hk/ValueOrResult.h"
 #include "hk/hook/Trampoline.h"
@@ -98,6 +101,18 @@ bool STAS::updateDir() {
     }
 
     nn::fs::CloseDirectory(handle);
+    // Only .stas files are scripts; notes, exports and backups stay hidden.
+    s64 scriptCount = 0;
+    for (s64 i = 0; i < entryCount; ++i) {
+        const char* name = entryBuffer[i].mName;
+        const size_t length = std::strlen(name);
+        bool script = length > 5;
+        for (size_t c = 0; script && c < 5; ++c)
+            script = std::tolower(static_cast<unsigned char>(name[length-5+c])) == ".stas"[c];
+        if (script)
+            entryBuffer[scriptCount++] = entryBuffer[i];
+    }
+    entryCount = scriptCount;
     delete[] mEntries;
     mEntries = entryBuffer;
     mEntryCount = entryCount;
