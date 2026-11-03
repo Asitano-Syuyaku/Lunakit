@@ -171,7 +171,13 @@ bool freecamEnabled() {
     auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
     return freecam && freecam->mEnabled;
 }
+// The pose last shown by the observer. A newly active native clone starts here
+// so a camera ticket change continues from the visible view, as in the game.
+ObserverDrawPose sLastPose{};
+bool sLastPoseValid = false;
 void passthrough(Status status) {
+    sLastPoseValid = false;
+    sNativeActiveTicket = 0;
     sReady.update(false);
     sInput.clear();
     setStatus(status);
@@ -334,11 +340,17 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player,
     if (!poser) return fail("poser unavailable");
     slot->clone.clone.input->setSample(input);
     slot->clone.clone.input->beginStep();
-    if (!slot->clone.started || reset) {
+    const auto ticket = reinterpret_cast<std::uintptr_t>(updater->mTicket);
+    if (!slot->clone.started || reset || ticket != sNativeActiveTicket) {
         auto* privateView = slot->clone.view.view;
         auto* camera = slot->clone.view.camera;
-        camera->mPos = updater->mLookAtCamera.mPos; camera->mAt = updater->mLookAtCamera.mAt; camera->mUp = updater->mLookAtCamera.mUp;
-        camera->getMatrix() = updater->mLookAtCamera.getMatrix();
+        if (!reset && sLastPoseValid) {
+            camera->mPos = sLastPose.position; camera->mAt = sLastPose.target; camera->mUp = sLastPose.up;
+            camera->updateViewMatrix();
+        } else {
+            camera->mPos = updater->mLookAtCamera.mPos; camera->mAt = updater->mLookAtCamera.mAt; camera->mUp = updater->mLookAtCamera.mUp;
+            camera->getMatrix() = updater->mLookAtCamera.getMatrix();
+        }
         slot->clone.view.projection->copyFrom(*updater->mProjection);
         privateView->isFirstCalc = updater->mViewInfo->isFirstCalc;
         poser->setViewInfo(privateView);
@@ -470,7 +482,7 @@ void update(al::Scene* scene) {
     }
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
-    if (sMailbox.tryPublish(snap)) setStatus(Status::Following);
+    if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastPoseValid = true; setStatus(Status::Following); }
 }
 bool prepareDraw(Draw& out) {
     if (!enabled() || sStatus.load(std::memory_order_acquire) != Status::Following || freecamEnabled()) return false;
