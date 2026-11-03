@@ -28,6 +28,7 @@
 #include "devgui/windows/WindowFreecam.h"
 #include "game/Util/PlayerUtil.h"
 #include "game/Util/DemoUtil.h"
+#include "game/System/GameDataFunction.h"
 #include "helpers/GetHelper.h"
 #include "hk/ro/RoUtil.h"
 #include "hk/svc/api.h"
@@ -271,7 +272,7 @@ void logPoolLayout(const unsigned char* holder) {
                   tasFrame(),count,capacity,(unsigned long)pointers,(unsigned long)head,(unsigned long)base);
     output(line);
 }
-void logPoser(const al::CameraDirector* director) {
+void logPoser(const al::CameraDirector* director, const char* stage) {
     const auto* updater = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0 ? director->mPoseUpdaters[0] : nullptr;
     const auto* ticket = updater ? updater->mTicket : nullptr;
     const auto* poser = ticket ? ticket->mPoser : nullptr;
@@ -279,7 +280,8 @@ void logPoser(const al::CameraDirector* director) {
     if (std::strncmp(sLastPoser,name,sizeof(sLastPoser)-1) == 0) return;
     std::snprintf(sLastPoser,sizeof(sLastPoser),"%s",name);
     char line[320];
-    std::snprintf(line,sizeof(line),"OBSERVER_POSER frame=%lld name=%s\n",tasFrame(),sLastPoser);
+    std::snprintf(line,sizeof(line),"OBSERVER_POSER frame=%lld name=%s native=%d stage=%s\n",tasFrame(),sLastPoser,
+                  isObserverNativeCameraSupported(poser ? poser->mPoserName : nullptr) ? 1 : 0,stage ? stage : "unknown");
     output(line);
 }
 
@@ -594,7 +596,7 @@ void update(al::Scene* scene) {
     if (!scene || scene != tryGetScene() || !scene->mIsAlive || !isInStageScene(scene)) { passthrough(Status::Scene); return; }
     auto* kit = scene->getLiveActorKit();
     auto* director = kit ? kit->getCameraDirector() : nullptr;
-    logPoser(director);
+    logPoser(director,GameDataFunction::getCurrentStageName(scene));
     if (!enabled()) { passthrough(Status::Off); return; }
     if (freecamEnabled()) { passthrough(Status::Freecam); return; }
     if (al::isNerve(scene,&StageSceneNrvStagePause::sInstance)) { passthrough(Status::Paused); return; }

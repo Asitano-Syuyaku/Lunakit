@@ -420,7 +420,12 @@ ON回で複製が実際に使われていた（ログで確認）、ユーザー
 
 ## 7. S4以降
 
-- S4（任意）：2D・レール・水中・デモでの観賞用操作、cullされた遠方actorの表示。
+- S4（2026-11-03ユーザー決定：**純正の対象カメラを増やす**のみ。遠方actorの表示、2Dは対象外）。
+  1. 調査（Yuzu 1起動）：ユーザーが普段使うTASを観賞用ONで再生し、`OBSERVER_POSER name=… native=0/1 stage=…`で
+     出現するカメラ種類と自前追従で代用している区間を集める。
+  2. Opusが種類ごとに、movement/start/appearが触る共有状態（衝突以外のactor・area・rail・audio等への書込み）を静的に確認し、
+     安全なものからallow-listに追加。共有状態に書き込むものは対象外として記録。
+  3. 検証（Yuzu）：追加した種類が出るTASごとに、捨て回・基準OFF・ON操作の3回でリプレイ一致と不一致カウンタ0を確認。
 - S5：Switch実機でS3の完了条件と同じ比較を1回。
 
 ## 8. 進捗記録（Terraが追記）
@@ -448,6 +453,7 @@ ON回で複製が実際に使われていた（ログで確認）、ユーザー
 | 2026-11-03 | 再確認 | （このコミット） | testd（起動直後の1回、ON・デモ中継続）はテストCの捨て回run-1と差0（基準run-2との差115は起動直後特有の既知の差と同一）。演出・切替のJUMPは解消。残りはframe 58の追従開始時のみ：開始デモ後、TASカメラ（pitch約21°・距離約2100、TASスクリプトの操作で上げた角度と推定）から複製の既定（pitch 11°・距離1745）へ急変。TASカメラ表示から観賞用へ移る時もTASカメラの姿勢から30フレームで補間するよう変更。 |
 | 2026-11-03 | 純正補間 | （このコミット） | ユーザー決定「ゲームの補間処理そのものを使う」。自作の30フレーム補間を削除し、観賞用専用の`al::CameraInterpole`（ctor 0xa49ca4、start 0xa49e24、update 0xa4a264、makeLookAtCamera 0xa4a9dc、isActive 0xa4a9b8）をscene heapに生成。`CameraPoseUpdater::exeActive`(0x837f90)と同じく毎フレーム poser計算→interpole update→make、補間中のfovyはinterpoleの値。clone切替は`trySwitchCamera`(0x837a88)を再現：前のcloneからCameraStartInfo（priority・名前・flag 2/7/8/3・keepPreSelfPose・垂直吸収・swing角・switcherのnextPose・StartParamCtrlの読み取りのみ）を作ってappear、switcherのstepでinterpole start、`CameraParamTransfer::tryTransferParam`。TASカメラ・自前追従からの切替は、その姿勢をinterpoleに入れてから新cloneの既定stepで補間。clone同士は純正と同じく1つのviewを共有する扱いで、結果を全private viewへ書く。interpoleの衝突照会は共有衝突領域の退避・復元の範囲内。 |
 | 2026-11-03 | 純正補間の確認 | `14484ba` | teste（起動直後の1回、ON・Record）はテストCの起動直後run-1と差0。`OBSERVER_INTERPOLE result=created`、state/restore mismatches 0、fallbackは`プログラマブル`区間（405〜612・1100〜1307）のみ。clone切替（130/251/612/718/731/790/986/1307）で画角の飛びなし。frame 58は開始時のTASカメラと同じ姿勢（pitch 11°・距離約1794）で飛びなし。残る1フレームの変化はframe 368（回転中の横回転量が約2.4°多い）とframe 1034（回転中に距離1748→1511）で、ticket変更はなく、純正cloneの処理（壁で距離を縮める動き等）によるもの。ユーザー所見も飛びなし。 |
+| 2026-11-03 | S3完了・S4開始 | （このコミット） | ユーザー了承でS3完了。S4は対象カメラの拡大。`OBSERVER_POSER`にnative対応可否とステージ名を追加し、調査用ログを取る。 |
 
 ## 9. 未決事項（Opusへ戻す）
 
