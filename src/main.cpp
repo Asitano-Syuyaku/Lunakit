@@ -7,6 +7,7 @@
 #include "hk/gfx/ImGuiBackendNvn.h"
 #include "hk/hook/Replace.h"
 #include "hk/hook/Trampoline.h"
+#include "hk/svc/api.h"
 
 #include "nn/fs/fs_mount.h"
 #include "nn/nifm.h"
@@ -23,6 +24,8 @@
 #include "al/Library/Base/StringUtil.h"
 #include "al/Library/LiveActor/ActorInitInfo.h"
 #include "al/Library/LiveActor/LiveActor.h"
+#include "al/Library/LiveActor/LiveActorKit.h"
+#include "al/Library/Camera/CameraDirector.h"
 #include "al/Library/Memory/HeapUtil.h"
 #include "al/Library/Nerve/NerveUtil.h"
 #include "al/Library/Scene/Scene.h"
@@ -46,6 +49,7 @@
 #include "custom/game/Scene/StageScene.h"
 
 #include <cstring>
+#include <cstdio>
 #include <cxxabi.h>
 
 #include "Imgui.hpp"
@@ -67,6 +71,39 @@
 #include "imgui.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/STAS.h"
+
+static void logTestBCamera(al::Scene* scene) {
+    auto* tas = STAS::instance();
+    if (!tas || !tas->isRunning()) return;
+    const auto frame = static_cast<long long>(tas->getCurFrame());
+    if (!scene || scene != tryGetScene() || !scene->mIsAlive || !isInStageScene(scene)) {
+        char line[96];
+        std::snprintf(line,sizeof(line),"OBSERVER_TESTB frame=%lld unavailable\n",frame);
+        hk::svc::OutputDebugString(line,std::strlen(line));
+        return;
+    }
+    auto* kit = scene->getLiveActorKit();
+    auto* director = kit ? kit->getCameraDirector() : nullptr;
+    auto* updater = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0 ? director->mPoseUpdaters[0] : nullptr;
+    if (!updater || !updater->mProjection) {
+        char line[96];
+        std::snprintf(line,sizeof(line),"OBSERVER_TESTB frame=%lld unavailable\n",frame);
+        hk::svc::OutputDebugString(line,std::strlen(line));
+        return;
+    }
+    const auto& camera = updater->mLookAtCamera;
+    const auto* projection = updater->mProjection;
+    const float values[] = {camera.mPos.x,camera.mPos.y,camera.mPos.z,camera.mAt.x,camera.mAt.y,camera.mAt.z,
+                            camera.mUp.x,camera.mUp.y,camera.mUp.z,projection->getFovy(),projection->getNear(),projection->getFar()};
+    unsigned bits[12];
+    static_assert(sizeof(bits) == sizeof(values));
+    std::memcpy(bits,values,sizeof(bits));
+    char line[256];
+    std::snprintf(line,sizeof(line),"OBSERVER_TESTB frame=%lld abs=%u pose=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x\n",
+                frame, static_cast<unsigned>(tas->mIsUseAbsJoystick),bits[0],bits[1],bits[2],bits[3],bits[4],bits[5],
+                bits[6],bits[7],bits[8],bits[9],bits[10],bits[11]);
+    hk::svc::OutputDebugString(line,std::strlen(line));
+}
 
 void runTas(al::Scene* scene) {
     auto* tas = STAS::instance();
@@ -120,6 +157,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     ObserverCameraResearch::runPrivateCollisionCloneTest(scene);
     const auto phaseFrame = ObserverCameraResearch::beginPhaseFrame(scene);
     orig(scene);
+    logTestBCamera(scene);
     ObserverCamera::update(scene);
     ObserverCameraResearch::endPhaseFrame(scene, phaseFrame);
     if (auto* tas = STAS::instance())
