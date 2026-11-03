@@ -18,6 +18,17 @@ command = entry.get("arguments") or shlex.split(entry["command"])
 output_index = command.index("-o")
 with tempfile.TemporaryDirectory(prefix="lunakit-observer-symbols-") as directory:
     source, obj = Path(directory) / "test.cpp", Path(directory) / "test.o"
+    source.write_text('#include "camera/ObserverArrowScratch.h"\n'
+                      'bool check(ObserverArrowScratch& s, const void* h, unsigned n) { '
+                      'ObserverArrowScratch::Access a(s,h); '
+                      'ObserverArrowScratch::Access::Part p(a,h,n,512); return p && p.ring(); }\n')
+    subprocess.run(command[:output_index] + ["-c", str(source), "-o", str(obj)],
+                   cwd=entry["directory"], check=True)
+    symbols = subprocess.run(["llvm-nm", "--undefined-only", str(obj)], text=True,
+                             capture_output=True, check=True).stdout
+    unexpected = [line for line in symbols.splitlines() if line.strip() and line.split()[-1] != "memset"]
+    if unexpected:
+        raise SystemExit("unexpected private Arrow scratch dependency: " + ", ".join(unexpected))
     source.write_text('#include "camera/ObserverCameraInput.h"\n'
                       'ObserverCameraInput test;\n'
                       'al::ICameraInput* get() { return &test; }\n')

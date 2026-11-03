@@ -6,6 +6,8 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
+2026-11-03: 最新コミット`019c783`までの地形・holder調査を読み、代表命令を独立照合。未接続の[専用Arrow scratchと受付ガード](../include/camera/ObserverArrowScratch.h)を実装。1つのscratchに対する同時使用と再入、holder不一致・残容量0を拒否し、利用後にring内の参照値を消去する。ホストのASan/UBSanと対象アーキテクチャでコンパイル検証済み。**native hook/queryには接続しておらず、地形やholder寿命は保証しない**。1 holderに1 scratchという所有契約も実利用側で保証する必要がある。観賞用カメラはまだ使用不可。
+
 2026-11-03: [KCL供給源の2系統 (§11)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#11-追補actor-collisionの2つのkcl供給源までbackward-slice2026-11-03)を実NSOで追跡。`initActorCollisionWithResource`のKCLは`Resource::tryGetKcl`戻りから、`WithFilePtr`は呼出元ポインタをそのまま`CollisionParts`へ渡し、下位serverが元アドレスを保持する。元KCL byte列の独立寿命を保障せず、Stage世代チェックだけでは不十分。Markdownのみ更新。
 
 2026-11-03: [KCollisionServerのsource KCL借用関係 (§10)](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#10-追補kcollisionserverはkclを所有コピーしない--source資源寿命の別ゲート2026-11-03)を実NSOで確定。CollisionParts+0x130のserverは0x50バイト確保されるが、server+0x10に元KCL先頭を保存し、+0x20/+0x28および内部PtrArrayに元KCL内の参照を保持する。serverの浅いコピーは独立geometryではなく、KCL byte列の実寿命は別条件。コード変更なし。

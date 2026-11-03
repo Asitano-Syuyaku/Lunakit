@@ -417,3 +417,19 @@ NSO `main-100`（SHAは前節と同じ）で`CollisionParts::CollisionParts(0x84
 **設計への確定制約**：native borrow方式なら `CollisionParts* / KCollisionServer* / source KCL bytes / source attrs` の4層の参照期間をそれぞれ追い、scene actor updateとの排他も必要。独立snapshot方式では供給元から自前KCL byte列へdeep copyし、全内部offset/pointerを再構築してから利用する。ただし採取中の同期と動的地形の更新を解決することが別の必須条件。いずれの方式も現行の未実装observer cameraが既に安全だという意味ではない。
 
 再現箇所（実textをread-onlyで逆アセンブル）：`0x8DB4E0–0x8DB500`、`0x8DB584–0x8DB5A0`、`0x8DB6B0–0x8DB6D0`、`0x84763C–0x8476B4`、`0x851E68–0x851E84`。KCL供給源の2系統は今回の直接callsiteの範囲で確定したのであって、外部モジュールの全参照者や全リソース解放経路の閉集合証明ではない。
+
+## 12. 未接続のprivate scratch実装（2026-11-03）
+
+§9–11の結論を受け、`ObserverArrowScratch`に512×24 byteの専用entryと観察した
+headerの配置を用意した。`Access`は指定holderと一致する場合だけ非blockingで
+取得でき、同一scratch上の同時利用・再入を拒否する。各part queryに対応する
+`Part`は、holder一致、capacity 512、countがcapacity未満であることを確認し、
+失敗すると当該Accessを失敗状態に固定する。`Part`が有効な間だけring pointerを
+取得でき、Access終了時にentry内の参照値を消去する。
+
+これは**未接続の部品**でありnative hook、parts列挙、query、描画は行わない。
+holderの正当性や寿命、同一holderに別scratchを作らない所有契約、AccessとPartの
+寿命、借用したKCL/Actorの同期、pointerをscope外に使わないことは呼出側の責任。
+クラス自体はこれらを証明できず、失敗時のゲーム描画の制御も行わない。
+外部から得たholderのcount/capacityが安全な時点の値であることも別途必要で、
+このガードだけを理由にnative queryを有効化しない。
