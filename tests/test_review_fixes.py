@@ -80,7 +80,8 @@ check('recorded frames save nonzero bytes, skip missing players and restart safe
 using u32=uint32_t;
 struct Vec {};
 namespace sead {struct ScopedCurrentHeapSetter {ScopedCurrentHeapSetter(void*){}};struct SafeString {const char* cstr(){return "idle";}};template<int N>struct FormatFixedSafeString:SafeString {FormatFixedSafeString(const char*,const char*){}};}
-struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager g;return &g;}void* getHeap(){return nullptr;}};
+struct Heap {size_t max=1<<20;size_t getFreeSize(){return max;}size_t getMaxAllocatableSize(int){return max;}};
+struct DevGuiManager {Heap heap;static DevGuiManager* instance(){static DevGuiManager g;return &g;}Heap* getHeap(){return &heap;}};
 struct Logger {static void log(const char*,...){}};
 struct Script {u32 frames=3;u32 getFrames(){return frames;}};
 struct STAS {Script script;bool running=true;u32 frame=0;static STAS* instance(){static STAS t;return &t;}bool hasScript(){return true;}bool isRunning(){return running;}const char* getScriptName(){return "test";}Script* getScript(){return &script;}u32 getCurFrame(){return frame;}u32 getFrameCount(){return script.getFrames();}};
@@ -94,7 +95,7 @@ struct ReplayFrame {int playerAnim=0,capAnim=0;float blendWeights[6];Vec pTrans,
 struct {int Record=1,RecordEnd=2;}NrvGhostManager;
 int* currentNerve=nullptr;
 namespace al {void setNerve(void*,int* nerve){currentNerve=nerve;}int getNerveStep(void*){return 0;}const char* getActionName(Cap*){return "idle";}template<class T>Vec getTrans(T*){return {};}template<class T>Vec getQuat(T*){return {};}}
-namespace hk {using Result=size_t;}
+namespace hk {using Result=size_t;inline Result ResultFailed(){return 0;}}
 namespace FsHelper {size_t writeFileToPath(void*,size_t size,const char*){return size;}}
 #define REPLAY_SAVEPATH "test"
 struct GhostManager {ReplayFrame* mFrames=nullptr;u32 mFrameLength=0,mFrameCapacity=0;Player* mPlayer=nullptr;void* mScene=nullptr;sead::SafeString mReplayPath;
@@ -110,7 +111,9 @@ int main(){GhostManager g;g.mFrameLength=77;assert(g.tryStartRecord());assert(g.
  for(int i=0;i<3;++i)g.exeRecord();assert(g.mFrameLength==3 && g.mFrameCapacity==3);
  tas->script.frames=20;currentNerve=nullptr;g.exeRecord();
  assert(currentNerve==&NrvGhostManager.RecordEnd && g.mFrameLength==3);
- g.recordEnd();assert(!g.mFrames && g.mFrameCapacity==0);}
+ g.recordEnd();assert(!g.mFrames && g.mFrameCapacity==0);
+ assert(g.tryStartRecord());assert(g.write()==0);
+ DevGuiManager::instance()->heap.max=2*sizeof(ReplayFrame);assert(!g.tryStartRecord() && !g.mFrames && g.mFrameCapacity==0);}
 ''')
 
 # Follow the compiled instructions, including SP updates and a clobbering call.

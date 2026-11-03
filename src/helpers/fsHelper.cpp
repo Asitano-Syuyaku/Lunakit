@@ -1,6 +1,7 @@
 #include "helpers/fsHelper.h"
 
 #include "hk/Result.h"
+#include "sead/heap/seadHeapMgr.h"
 
 #include "nn/fs/fs_directories.h"
 #include "nn/fs/fs_files.h"
@@ -62,14 +63,24 @@ hk::Result loadFileFromPath(LoadData& loadData) {
 
     long size = 0;
     nn::fs::GetFileSize(&size, handle);
+    // A failed allocation halts the game, so a file that does not fit is refused.
+    auto* heap = sead::HeapMgr::instance()->getCurrentHeap();
+    if (size < 0 || !heap || static_cast<size_t>(size) > heap->getMaxAllocatableSize(alignof(u8))) {
+        nn::fs::CloseFile(handle);
+        return hk::ResultFailed();
+    }
     loadData.bufSize = size;
     loadData.buffer = new u8[size];
 
-    if (!loadData.buffer)
+    if (!loadData.buffer) {
+        nn::fs::CloseFile(handle);
         return hk::ResultFailed();
+    }
 
-    if (hk::Result r = nn::fs::ReadFile(handle, 0, loadData.buffer, size).GetInnerValueForDebug(); r.failed())
+    if (hk::Result r = nn::fs::ReadFile(handle, 0, loadData.buffer, size).GetInnerValueForDebug(); r.failed()) {
+        nn::fs::CloseFile(handle);
         return r;
+    }
 
     nn::fs::CloseFile(handle);
     return hk::ResultSuccess();

@@ -82,9 +82,17 @@ bool GhostManager::tryStartRecord() {
     // mFrameLength = script->mFrames[script->mFrameCount - 1].mStep;
 
     delete[] mFrames;
-    mFrameCapacity = tas->getScript()->getFrames();
-    mFrames = new ReplayFrame[mFrameCapacity];
+    mFrames = nullptr;
+    mFrameCapacity = 0;
     mFrameLength = 0;
+    // A failed allocation halts the game, so a long script that does not fit is not recorded.
+    const size_t frames = tas->getScript()->getFrames();
+    if (frames > heap->getMaxAllocatableSize(alignof(ReplayFrame)) / sizeof(ReplayFrame)) {
+        Logger::log("Recording skipped: not enough contiguous LunaKit heap\n");
+        return false;
+    }
+    mFrameCapacity = frames;
+    mFrames = new ReplayFrame[mFrameCapacity];
     //    static const uint workBufSize = sizeof(ReplayFrame)* mFrameLength;
     //    mWorkBuf = new u8[workBufSize];
     //    sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
@@ -137,6 +145,11 @@ void GhostManager::tryStartReplay() {
             continue;
         }
 
+        if (static_cast<size_t>(frameCount) > DevGuiManager::instance()->getHeap()->getMaxAllocatableSize(alignof(ReplayFrame)) / sizeof(ReplayFrame)) {
+            nn::fs::CloseFile(handle);
+            Logger::log("Ghost skipped: not enough contiguous LunaKit heap\n");
+            continue;
+        }
         auto* frames = new ReplayFrame[frameCount];
         r = nn::fs::ReadFile(handle, 0, frames, frameCount * sizeof(ReplayFrame)).GetInnerValueForDebug();
         nn::fs::CloseFile(handle);
@@ -251,6 +264,9 @@ bool GhostManager::updateDir() {
 }
 
 hk::Result GhostManager::write() {
+    // An empty recording (Record without a running TAS) must not replace an existing replay.
+    if (!mFrames || mFrameLength == 0)
+        return hk::ResultFailed();
     return FsHelper::writeFileToPath(mFrames, sizeof(ReplayFrame) * mFrameLength, mReplayPath.cstr());
 }
 
