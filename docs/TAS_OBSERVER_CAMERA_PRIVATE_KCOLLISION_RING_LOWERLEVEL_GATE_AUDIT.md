@@ -454,3 +454,26 @@ private keeperへ**要素0個のPtrArray**を設定し、異なる2本のArrow�
 private objectの試験中の生存・排他は呼出側の前提で、scene generationの照合は
 その保証ではない。YuzuではTASを停止し、通常ステージにとどまって操作する。
 ホストのgame-doubleテストとtarget buildは実施するが、それはnative実行の代わりにならない。
+
+Yuzu `d4481cd`では、select、2回のquery、restore、probe終了が順に記録され、
+`collision=0; empty arrow=0; clone=0; input=0; camera=0; collider=0; primary unchanged=1; prepared=1`
+だった。ユーザーも試験後のゲーム動作を報告。これらは空配列と検査した値に限り、
+実地形・壁判定・TAS非干渉を保証しない。
+
+## 14. 独立した三角形のnative判定診断（2026-11-03）
+
+`d4481cd`のYuzu成功を受け、同じprivate collision camera testに
+`ObserverSyntheticTriangleProbe`を追加。0x853D20–0x853F18のnative
+`KCollisionServer::KCHitArrow`を、ゲーム地形からのborrowをせず呼ぶ。実NSOのこの
+関数には他関数へのBL/BLRがなく、server引数を参照せず、与えたprism/header/位置・
+法線、RO定数を読み、結果ポインタへ書く。build ID、関数全体のFNV、ROの0.01fを照合。
+
+自前の水平三角形と独立した位置・法線配列を作り、垂直と斜めの命中について
+距離比0.5・面判定を要求する。さらに三角形外、離れる方向、裏面からの3つの
+不命中を確認し、fixtureが変更されなかったことを各call後に確認する。各段階を
+debug logへ記録し、最終`synthetic triangle=0`を成功とする。
+
+これは**単一の三角形に対する下位predicateのテスト**。元のKCL・Octree・shared ring・
+filter・ArrowHitInfo・実地形の動的更新・ゲーム描画は使用しない。したがって、この
+判定の成功だけで、マリオ追従カメラの壁判定・TAS非干渉・地形参照の寿命が成立
+したとは言えない。Yuzuと実機での実行結果はまだない。

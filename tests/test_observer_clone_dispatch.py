@@ -33,6 +33,7 @@ program = r'''
 #include <cstdint>
 #include <cstdarg>
 #include <cstring>
+#include <new>
 #include <vector>
 namespace al {struct CameraTicket {void* mPoser=nullptr;};}
 struct Vector {int x=0,y=0,z=0;};
@@ -56,12 +57,12 @@ struct DevGuiManager {WindowFreecam camera;static DevGuiManager* instance(){stat
 namespace hk::ro {
 struct Range {std::uintptr_t begin=0;std::size_t length=0;std::uintptr_t start()const{return begin;}std::size_t size()const{return length;}};
 struct Module {bool supported=true;Range range;unsigned char buildId[16]{0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
- bool isVersion(const char*)const{return supported;}Range text()const{return range;}const unsigned char* getBuildId()const{return buildId;}};
+ bool isVersion(const char*)const{return supported;}Range text()const{return range;}Range rodata()const{return range;}const unsigned char* getBuildId()const{return buildId;}};
 Module module;const Module* getMainModule(){return &module;}
 }
 namespace sead {
-struct Heap {std::size_t free=3*1024*1024,max=200*1024;std::size_t getFreeSize(){return free;}std::size_t getMaxAllocatableSize(int){return max;}
- void* tryAlloc(std::size_t,int){alignas(8) static unsigned char storage[32];return storage;}};
+struct Heap {std::size_t freeBytes=3*1024*1024,max=200*1024;std::size_t getFreeSize(){return freeBytes;}std::size_t getMaxAllocatableSize(int){return max;}
+ void* tryAlloc(std::size_t,int){alignas(8) static unsigned char storage[32];return storage;} void free(void*){}};
 Heap* activeHeap=nullptr;
 struct ScopedCurrentHeapSetter {Heap* previous;explicit ScopedCurrentHeapSetter(Heap* h):previous(activeHeap){activeHeap=h;}~ScopedCurrentHeapSetter(){activeHeap=previous;}};
 }
@@ -102,6 +103,21 @@ PrivateCollisionResult createObserverPrivateCollision(Collision* original,const 
 enum class ObserverPrivateColliderStatus {Matched,MissingData,Failed};
 bool colliderMatches=true;
 bool isObserverSceneHeapRange(void*,const void*,std::size_t){return true;}
+struct ObserverArrowScratch { explicit ObserverArrowScratch(const void*) {} };
+namespace ObserverEmptyArrowProbe {
+enum class Status {Passed,MissingData,NativeMismatch,AllocationFailed,RestoreFailed,QueryFailed};
+struct Functions {}; bool ready=true; Status outcome=Status::Passed; int calls=0;
+bool resolve(const unsigned char*,bool,const unsigned char*,std::size_t,Functions&){return ready;}
+Status run(Collision*,Collision*,const Functions&,ObserverArrowScratch&,std::uintptr_t,std::uintptr_t,
+           bool(*)(void*,const void*,std::size_t),void*,void(*)(int)){++calls;return outcome;}
+}
+void logEmptyArrowProgress(int){}
+namespace ObserverSyntheticTriangleProbe {
+enum class Status {Passed,NativeMismatch,UnexpectedMiss}; bool ready=true; Status outcome=Status::Passed; int calls=0;
+void* resolve(const unsigned char*,bool,const unsigned char*,std::size_t,const unsigned char*,std::size_t){return ready?reinterpret_cast<void*>(1):nullptr;}
+Status run(void* fn,void(*)(int)){++calls;return fn?outcome:Status::NativeMismatch;}
+}
+void logSyntheticTriangleProgress(int){}
 ObserverPrivateColliderStatus checkObserverPrivateCollider(const void*,const void* director,std::uintptr_t, bool(*)(void*,const void*,std::size_t),void*){
  assert(director==&fakePrivateCollision);return colliderMatches?ObserverPrivateColliderStatus::Matched:ObserverPrivateColliderStatus::Failed;}
 ObserverCloneRequest sObserverCloneRequest;
@@ -131,7 +147,7 @@ int main(){
  DevGuiManager::instance()->camera.mEnabled=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);DevGuiManager::instance()->camera.mEnabled=false;
  hk::ro::module.buildId[0]=0;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);hk::ro::module.buildId[0]=0x3c;
  text[offset]=0;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);text[offset]=expected[0];
- al::heap.free=1;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);al::heap.free=3*1024*1024;
+ al::heap.freeBytes=1;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);al::heap.freeBytes=3*1024*1024;
  al::heap.max=1;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);al::heap.max=200*1024;
  readiness=ObserverCameraPreflight::Failed;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);assert(cloneCalls==0);readiness=ObserverCameraPreflight::Ready;
  modifyRegistry=true;assert(sObserverCloneRequest.request(&scene));ObserverCameraResearch::runCloneTest(&scene);
@@ -147,7 +163,7 @@ int main(){
  STAS::instance()->running=true;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);
  STAS::instance()->running=false;nativeReady=false;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);nativeReady=true;
  DevGuiManager::instance()->camera.mEnabled=true;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);DevGuiManager::instance()->camera.mEnabled=false;
- al::heap.free=1;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);al::heap.free=3*1024*1024;
+ al::heap.freeBytes=1;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);assert(privateCalls==0);al::heap.freeBytes=3*1024*1024;
  modifyPrivateInput=true;assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);
  assert(privateCalls==1 && !ObserverCameraResearch::getPreparedPrivateClone(&scene));modifyPrivateInput=false;inputs.slots[0]=0;sObserverPrivateCloneRequest.resetForScene(&scene);
  assert(sObserverPrivateCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCloneTest(&scene);
@@ -156,7 +172,7 @@ int main(){
  ObserverCameraResearch::resetForScene(&scene);assert(!ObserverCameraResearch::getPreparedPrivateClone(&scene));
  STAS::instance()->running=true;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);
  STAS::instance()->running=false;ObserverPrivateCollisionNative::ready=false;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);ObserverPrivateCollisionNative::ready=true;
- al::heap.free=2*1024*1024;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);al::heap.free=3*1024*1024;
+ al::heap.freeBytes=2*1024*1024;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);assert(!collisionCalls);al::heap.freeBytes=3*1024*1024;
  modifyCollision=true;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
  assert(collisionCalls==1 && !ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));modifyCollision=false;originalCollision.mTriangleFilterBase=nullptr;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
  colliderMatches=false;assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
@@ -164,6 +180,13 @@ int main(){
  assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
  assert(collisionCalls==3 && ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene)==&fakePrivateClone && !sObserverPrivateCollisionCloneRequest.request(&scene));
  ObserverCameraResearch::resetForScene(&scene);assert(!ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
+ ObserverEmptyArrowProbe::outcome=ObserverEmptyArrowProbe::Status::RestoreFailed;int before=privateCalls;
+ assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
+ assert(privateCalls==before && !ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
+ ObserverEmptyArrowProbe::outcome=ObserverEmptyArrowProbe::Status::Passed;sObserverPrivateCollisionCloneRequest.resetForScene(&scene);
+ ObserverSyntheticTriangleProbe::outcome=ObserverSyntheticTriangleProbe::Status::UnexpectedMiss;
+ assert(sObserverPrivateCollisionCloneRequest.request(&scene));ObserverCameraResearch::runPrivateCollisionCloneTest(&scene);
+ assert(!ObserverCameraResearch::getPreparedPrivateCollisionClone(&scene));
 }
 '''
 with tempfile.TemporaryDirectory(prefix="lunakit-clone-dispatch-") as directory:

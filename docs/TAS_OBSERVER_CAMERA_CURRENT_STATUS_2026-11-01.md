@@ -6,7 +6,9 @@
 
 > **この文書を最初に読む。** 多数の詳細な逆アセンブル監査を「何が分かった／何が危険／どの方式を進める／何を次に確認する」に整理した入口。正確な命令・オフセットの根拠は個別監査と[研究インデックス](TAS_OBSERVER_CAMERA_RESEARCH_INDEX.md)に残す。既存資料やコードは削除・書き換えない。
 
-2026-11-03: private collision cloneテストに、native PtrArray keeperへ**空の**配列を設定してArrow queryを2回呼ぶ診断を追加。元地形・CollisionParts・KCLに触れず、専用holder、keeperの復元、scratchガードを同じ操作で確認する。[詳細と条件](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#13-空のprivate-keeperを使うnative-arrow-query診断2026-11-03)。Yuzu・実機未確認。観賞用カメラや実地形の壁判定にはまだ接続していない。
+2026-11-03: 空の衝突問い合わせの成功に続き、同じ診断操作へ自前の1枚の三角形を使うnativeのhit/miss判定を追加。2種類の命中、3種類の不命中、geometryの値不変を確認する。実ゲームの地形・camera・scratch ringとは未接続。[詳細](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#14-独立した三角形のnative判定診断2026-11-03)。Yuzu・実機未確認。
+
+2026-11-03: Yuzu `d4481cd`で空private keeperへの2回のnative Arrow query、復元、private camera生成が成功（`empty arrow=0`、`primary unchanged=1`、`prepared=1`）。ユーザーも操作後の動作を確認した。[詳細と制限](TAS_OBSERVER_CAMERA_PRIVATE_KCOLLISION_RING_LOWERLEVEL_GATE_AUDIT.md#13-空のprivate-keeperを使うnative-arrow-query診断2026-11-03)。実地形の壁判定、観賞用カメラ、実機は未確認。
 
 2026-11-03: 最新コミット`019c783`までの地形・holder調査を読み、代表命令を独立照合。未接続の[専用Arrow scratchと受付ガード](../include/camera/ObserverArrowScratch.h)を実装。1つのscratchに対する同時使用と再入、holder不一致・残容量0を拒否し、利用後にring内の参照値を消去する。ホストのASan/UBSanと対象アーキテクチャでコンパイル検証済み。**native hook/queryには接続しておらず、地形やholder寿命は保証しない**。1 holderに1 scratchという所有契約も実利用側で保証する必要がある。観賞用カメラはまだ使用不可。
 

@@ -42,6 +42,7 @@
 #include "camera/ObserverPhaseTrace.h"
 #include "camera/ObserverPhaseTraceSite.h"
 #include "camera/ObserverSphereTraceSite.h"
+#include "camera/ObserverSyntheticTriangleProbe.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowBase.h"
@@ -392,6 +393,19 @@ static void logEmptyArrowProgress(ObserverEmptyArrowProbe::Step step) {
     if (message) hk::svc::OutputDebugString(message, std::strlen(message));
 }
 
+static void logSyntheticTriangleProgress(ObserverSyntheticTriangleProbe::Step step) {
+    const char* message = nullptr;
+    switch (step) {
+    case ObserverSyntheticTriangleProbe::Step::InteriorHit: message = "Observer synthetic triangle: interior hit\n"; break;
+    case ObserverSyntheticTriangleProbe::Step::AngledHit: message = "Observer synthetic triangle: angled hit\n"; break;
+    case ObserverSyntheticTriangleProbe::Step::OutsideMiss: message = "Observer synthetic triangle: outside miss\n"; break;
+    case ObserverSyntheticTriangleProbe::Step::WrongDirectionMiss: message = "Observer synthetic triangle: wrong direction miss\n"; break;
+    case ObserverSyntheticTriangleProbe::Step::BackFaceMiss: message = "Observer synthetic triangle: back face miss\n"; break;
+    case ObserverSyntheticTriangleProbe::Step::Finished: message = "Observer synthetic triangle: probe returned\n"; break;
+    }
+    if (message) hk::svc::OutputDebugString(message, std::strlen(message));
+}
+
 void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
     std::uint64_t generation = 0;
     if (!sObserverPrivateCloneRequest.consume(scene, &generation))
@@ -565,6 +579,10 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
             arrowStatus = ObserverEmptyArrowProbe::Status::AllocationFailed;
         }
     }
+    const auto rodata = module->rodata();
+    const auto triangleNative = ObserverSyntheticTriangleProbe::resolve(module->getBuildId(), true, code, text.size(),
+        reinterpret_cast<const std::uint8_t*>(rodata.start()), rodata.size());
+    const auto triangleStatus = ObserverSyntheticTriangleProbe::run(triangleNative, logSyntheticTriangleProgress);
     ObserverPrivateCloneResult clone;
     if (collision.status == ObserverPrivateCollisionStatus::Created && arrowStatus != ObserverEmptyArrowProbe::Status::RestoreFailed)
         clone = createObserverPrivateClone(director, cameraNative, allocateObserverSceneMemory, heap,
@@ -596,9 +614,10 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
     const bool prepared = collision.status == ObserverPrivateCollisionStatus::Created &&
         clone.status == ObserverPrivateCloneStatus::Created && clone.ticket && primaryUnchanged &&
         colliderStatus == ObserverPrivateColliderStatus::Matched && arrowStatus == ObserverEmptyArrowProbe::Status::Passed &&
+        triangleStatus == ObserverSyntheticTriangleProbe::Status::Passed &&
         sObserverPrivateCollisionClone.publish(scene, clone.ticket, generation, sObserverPrivateCollisionCloneRequest);
-    Logger::log("Observer collision clone test: collision=%d; empty arrow=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no world geometry or camera start\n",
-                static_cast<int>(collision.status), static_cast<int>(arrowStatus), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
+    Logger::log("Observer collision clone test: collision=%d; empty arrow=%d; synthetic triangle=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no world geometry or camera start\n",
+                static_cast<int>(collision.status), static_cast<int>(arrowStatus), static_cast<int>(triangleStatus), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
                 static_cast<int>(clone.cloneStatus), static_cast<int>(colliderStatus), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
@@ -756,7 +775,7 @@ bool WindowTASTools::tryUpdateWinDisplay() {
             else
                 Logger::log("Observer private clone test: queued\n");
         }
-        ImGui::TextWrapped("Experimental: creates an inactive camera and tests an empty private collision query; no world geometry.");
+        ImGui::TextWrapped("Experimental: tests an empty private query and a synthetic triangle; no world geometry or camera start.");
         if (ImGui::Button("Test private collision camera creation")) {
             if (tas->isRunning())
                 Logger::log("Observer collision clone test: not queued (TAS running)\n");
