@@ -629,6 +629,12 @@ void update(al::Scene* scene) {
         ObserverFollow::initialize(sFollow,value(sLastPose.position),value(sLastPose.target));
     if (!sFollow.initialized || sInput.isTriggerReset())
         if (!ObserverFollow::initialize(sFollow,value(updater->mLookAtCamera.mPos),value(updater->mLookAtCamera.mAt))) { passthrough(Status::Camera); return; }
+    // A demo keeps the observer's angle but takes the TAS camera's distance, so
+    // a camera that was close just before (a narrow area) does not stay close.
+    if (demo) {
+        const auto d = updater->mLookAtCamera.mPos-updater->mLookAtCamera.mAt;
+        sFollow.distance = ObserverFollow::clamp(std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z),150.f,2500.f);
+    }
     sead::Vector2f stick; sInput.calcInputStick(&stick);
     ObserverFollow::Input input{stick.x,stick.y,sInput.isHoldSnapShotZoomIn(),sInput.isHoldSnapShotZoomOut(),false};
     auto playerPos = value(al::getTrans(player));
