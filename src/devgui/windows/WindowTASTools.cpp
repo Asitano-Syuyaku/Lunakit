@@ -32,6 +32,7 @@
 #include "camera/ObserverCloneRequest.h"
 #include "camera/ObserverDrawSite.h"
 #include "camera/ObserverDiagnosticLease.h"
+#include "camera/ObserverEmptyArrowProbe.h"
 #include "camera/ObserverPrivateClone.h"
 #include "camera/ObserverPreparedClone.h"
 #include "camera/ObserverPrivateColliderCheck.h"
@@ -379,6 +380,18 @@ static void logPrivateCollisionProgress(ObserverPrivateCollisionStage stage) {
         hk::svc::OutputDebugString(message, std::strlen(message));
 }
 
+static void logEmptyArrowProgress(ObserverEmptyArrowProbe::Step step) {
+    const char* message = nullptr;
+    switch (step) {
+    case ObserverEmptyArrowProbe::Step::Select: message = "Observer empty arrow: select private keeper\n"; break;
+    case ObserverEmptyArrowProbe::Step::QueryFirst: message = "Observer empty arrow: first native query\n"; break;
+    case ObserverEmptyArrowProbe::Step::QuerySecond: message = "Observer empty arrow: second native query\n"; break;
+    case ObserverEmptyArrowProbe::Step::Restore: message = "Observer empty arrow: restore private keeper\n"; break;
+    case ObserverEmptyArrowProbe::Step::Finished: message = "Observer empty arrow: probe returned\n"; break;
+    }
+    if (message) hk::svc::OutputDebugString(message, std::strlen(message));
+}
+
 void ObserverCameraResearch::runPrivateCloneTest(al::Scene* scene) {
     std::uint64_t generation = 0;
     if (!sObserverPrivateCloneRequest.consume(scene, &generation))
@@ -536,8 +549,24 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
     sead::ScopedCurrentHeapSetter heapSetter(heap);
     const auto collision = createObserverPrivateCollision(originalCollision, collisionNative,
         allocateObserverSceneMemory, heap, logPrivateCollisionProgress);
+    auto arrowStatus = ObserverEmptyArrowProbe::Status::MissingData;
+    if (collision.status == ObserverPrivateCollisionStatus::Created) {
+        ObserverEmptyArrowProbe::Functions arrowNative;
+        if (!ObserverEmptyArrowProbe::resolve(module->getBuildId(), true, code, text.size(), arrowNative)) {
+            arrowStatus = ObserverEmptyArrowProbe::Status::NativeMismatch;
+        } else if (void* storage = heap->tryAlloc(sizeof(ObserverArrowScratch), alignof(ObserverArrowScratch))) {
+            auto* scratch = ::new (storage) ObserverArrowScratch(collision.collision->mStrikeArrowHitInfos);
+            arrowStatus = ObserverEmptyArrowProbe::run(originalCollision, collision.collision, arrowNative, *scratch,
+                reinterpret_cast<std::uintptr_t>(code) + 0x1ddc618,
+                reinterpret_cast<std::uintptr_t>(code) + 0x84b798, isObserverSceneHeapRange, heap, logEmptyArrowProgress);
+            scratch->~ObserverArrowScratch();
+            heap->free(storage);
+        } else {
+            arrowStatus = ObserverEmptyArrowProbe::Status::AllocationFailed;
+        }
+    }
     ObserverPrivateCloneResult clone;
-    if (collision.status == ObserverPrivateCollisionStatus::Created)
+    if (collision.status == ObserverPrivateCollisionStatus::Created && arrowStatus != ObserverEmptyArrowProbe::Status::RestoreFailed)
         clone = createObserverPrivateClone(director, cameraNative, allocateObserverSceneMemory, heap,
                                            logPrivateCloneProgress, collision.collision);
     auto colliderStatus = ObserverPrivateColliderStatus::MissingData;
@@ -566,10 +595,10 @@ void ObserverCameraResearch::runPrivateCollisionCloneTest(al::Scene* scene) {
         originalCollision->mStrikeDiskHitInfos == originalDisk;
     const bool prepared = collision.status == ObserverPrivateCollisionStatus::Created &&
         clone.status == ObserverPrivateCloneStatus::Created && clone.ticket && primaryUnchanged &&
-        colliderStatus == ObserverPrivateColliderStatus::Matched &&
+        colliderStatus == ObserverPrivateColliderStatus::Matched && arrowStatus == ObserverEmptyArrowProbe::Status::Passed &&
         sObserverPrivateCollisionClone.publish(scene, clone.ticket, generation, sObserverPrivateCollisionCloneRequest);
-    Logger::log("Observer collision clone test: collision=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no geometry, query, or camera start\n",
-                static_cast<int>(collision.status), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
+    Logger::log("Observer collision clone test: collision=%d; empty arrow=%d; clone=%d; input=%d; camera=%d; collider=%d; subsequent preflight=%d; primary unchanged=%d; prepared=%d; no world geometry or camera start\n",
+                static_cast<int>(collision.status), static_cast<int>(arrowStatus), static_cast<int>(clone.status), static_cast<int>(clone.inputStatus),
                 static_cast<int>(clone.cloneStatus), static_cast<int>(colliderStatus), static_cast<int>(after), primaryUnchanged ? 1 : 0, prepared ? 1 : 0);
 }
 
@@ -691,7 +720,7 @@ bool WindowTASTools::tryUpdateWinDisplay() {
         ImGui::SetTooltip("Stops the speedup at the given frame");
     ImGui::PopItemWidth();
 
-    if (ImGui::CollapsingHeader("Observer camera diagnostics (read-only)")) {
+    if (ImGui::CollapsingHeader("Observer camera diagnostics")) {
         auto* scene = tryGetScene();
         const auto* kit = scene ? scene->getLiveActorKit() : nullptr;
         const auto* director = kit ? kit->getCameraDirector() : nullptr;
@@ -727,7 +756,7 @@ bool WindowTASTools::tryUpdateWinDisplay() {
             else
                 Logger::log("Observer private clone test: queued\n");
         }
-        ImGui::TextWrapped("Experimental: creates an inactive camera and empty private collision state; no wall query.");
+        ImGui::TextWrapped("Experimental: creates an inactive camera and tests an empty private collision query; no world geometry.");
         if (ImGui::Button("Test private collision camera creation")) {
             if (tas->isRunning())
                 Logger::log("Observer collision clone test: not queued (TAS running)\n");

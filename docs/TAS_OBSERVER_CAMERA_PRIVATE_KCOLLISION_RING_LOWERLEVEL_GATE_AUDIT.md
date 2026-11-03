@@ -433,3 +433,24 @@ holderの正当性や寿命、同一holderに別scratchを作らない所有契�
 クラス自体はこれらを証明できず、失敗時のゲーム描画の制御も行わない。
 外部から得たholderのcount/capacityが安全な時点の値であることも別途必要で、
 このガードだけを理由にnative queryを有効化しない。
+
+## 13. 空のprivate keeperを使うnative Arrow query診断（2026-11-03）
+
+既存の`Test private collision camera creation`に、別途構築したprivate
+CollisionDirector上でのnative Arrow query診断をまとめた。対象build IDと
+`checkStrikeArrow`、PtrArray選択/復元関数、PtrArray keeperのArrow実装のコードを
+確認し、keeperのvptrと実dispatch先も検査する。private holderのcountが0、capacityが
+512、privateと元のholder・keeper・rootが異なることなどを前提にする。
+
+private keeperへ**要素0個のPtrArray**を設定し、異なる2本のArrowを順にnativeの
+`CollisionDirector::checkStrikeArrow`へ渡す。nativeの空keeperはpart処理へ入らず0を
+返す想定。終了後はprivate directorのactive keeperを戻し、nativeのinvalidateだけでは
+残る一時PtrArray参照も明示的に元のnullへ戻す。scratchの取得、容量チェック、
+使用後の値消去もあわせて調べる。結果は`empty arrow=0`が成功、それ以外は拒否・失敗。
+途中のselect/query/restoreは個別のdebug文字列で記録する。
+
+**この試験は空配列の経路のみ**。scratchのリングをnative下位計算へ渡しておらず、
+実際の地形・KCLや共有ringとの競合、壁判定、描画やTAS非干渉を試すものではない。
+private objectの試験中の生存・排他は呼出側の前提で、scene generationの照合は
+その保証ではない。YuzuではTASを停止し、通常ステージにとどまって操作する。
+ホストのgame-doubleテストとtarget buildは実施するが、それはnative実行の代わりにならない。
