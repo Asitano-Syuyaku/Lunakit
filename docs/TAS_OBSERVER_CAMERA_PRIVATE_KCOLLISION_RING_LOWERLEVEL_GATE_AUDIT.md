@@ -500,3 +500,8 @@ build ID、下位query・triangle本体、直接helperの先頭とRO定数を照
 借りない。構築したKCLのlayoutと結果の期待はホストdoubleで検査したが、native関数の
 実行結果はYuzu・実機でまだ未確認。これは元stageへの接続・壁制約・TAS非干渉を
 意味せず、失敗しても衝突なしとしてobserver viewを表示してはならない。
+
+Yuzu `37e2b99`ではhit and ring write、outside miss、zero delta、probe returnedが
+順に記録され、`Observer synthetic KCL result: status=0`だった。triangleも`status=0`。
+同じ操作でのprivate camera生成は、当時のcameraが`UnsupportedCamera`（preflight 9）で
+拒否された。これは合成KCLが実stageやcameraの壁制約へ接続された証拠ではない。
