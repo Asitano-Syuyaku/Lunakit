@@ -76,6 +76,8 @@ bool GhostManager::tryStartRecord() {
         return false;
     mReplayPath = sead::FormatFixedSafeString<256>(REPLAY_SAVEPATH "/%s", tas->getScriptName());
     Logger::log("%s\n", mReplayPath.cstr());
+    auto* heap = DevGuiManager::instance()->getHeap();
+    Logger::log("LunaKit heap before recording: free=%zu max=%zu\n", (size_t)heap->getFreeSize(), (size_t)heap->getMaxAllocatableSize(8));
     // OScript* script = tas->getScript();
     // mFrameLength = script->mFrames[script->mFrameCount - 1].mStep;
 

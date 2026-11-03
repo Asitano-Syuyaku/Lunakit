@@ -184,9 +184,18 @@ bool DevGuiSaveData::trySave() {
 }
 
 hk::Result DevGuiSaveData::write() {
+    // A failed heap allocation halts the game, so a fragmented LunaKit heap
+    // (long TAS scripts and recordings) postpones the save instead.
+    constexpr size_t writerHeapSize = 1500000;
+    if (mHeap->getMaxAllocatableSize(8) < writerHeapSize + 0x1000) {
+        Logger::log("Save postponed: not enough contiguous LunaKit heap\n");
+        queueSaveWrite();
+        return hk::ResultFailed();
+    }
+
     mWriteStream->rewind();
 
-    sead::Heap* writerHeap = sead::ExpHeap::create(1500000, "GDWriterHeap", mHeap, 8, sead::Heap::HeapDirection::cHeapDirection_Forward, false);
+    sead::Heap* writerHeap = sead::ExpHeap::create(writerHeapSize, "GDWriterHeap", mHeap, 8, sead::Heap::HeapDirection::cHeapDirection_Forward, false);
 
     al::ByamlWriter* file = new (writerHeap) al::ByamlWriter(writerHeap, false);
 
