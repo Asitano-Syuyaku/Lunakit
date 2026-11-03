@@ -11,6 +11,9 @@ source = r'''
 int main() {
  assert(isObserverNativeCameraSupported("制限付きフォロー"));
  assert(isObserverNativeCameraSupported("制限付き平行"));
+ assert(isObserverNativeCameraSupported("固定"));
+ assert(isObserverNativeCameraSupported("完全固定"));
+ assert(isObserverNativeCameraSupported("スタート"));
  assert(!isObserverNativeCameraSupported("プログラマブル"));
  assert(!isObserverNativeCameraSupported(nullptr));
  ObserverCloneRegistry<int,2> registry;

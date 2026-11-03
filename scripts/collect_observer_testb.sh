@@ -8,11 +8,12 @@ import time
 import sys
 
 root = Path(__import__('os').environ['YUZU_DATA_DIR'])
-replay = root / 'sdmc/smo/tas/replay/billding.stas'
 log = root / 'log/yuzu_log.txt'
-if len(sys.argv) > 2:
-    raise SystemExit('Usage: collect_observer_testb.sh [output-directory]')
-output = Path(sys.argv[1]) if len(sys.argv) == 2 else Path('build-hakkun/research/testb')
+if len(sys.argv) > 3:
+    raise SystemExit('Usage: collect_observer_testb.sh [output-directory] [script-name]')
+script = sys.argv[2] if len(sys.argv) == 3 else 'billding.stas'
+replay = root / 'sdmc/smo/tas/replay' / script
+output = Path(sys.argv[1]) if len(sys.argv) >= 2 else Path('build-hakkun/research/testb')
 output.mkdir(parents=True, exist_ok=True)
 if any(output.glob('run-*.replay')) or (output / 'yuzu_log.txt').exists():
     raise SystemExit(f'{output} already contains results; move them before starting another collection.')
@@ -28,7 +29,7 @@ previous = signature()
 pending = previous
 changed = time.monotonic()
 count = 0
-print('Waiting for billding.stas recordings. Press Ctrl+C after all runs.', flush=True)
+print(f'Waiting for {script} recordings. Press Ctrl+C after all runs.', flush=True)
 try:
     while True:
         time.sleep(.25)
