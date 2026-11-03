@@ -53,7 +53,8 @@ ObserverCameraInput sInput;
 std::uint64_t sStateEpoch = 0, sSequence = 0;
 std::uint64_t sCloneSceneEpoch = 0;
 struct NativeCloneState { ObserverPrivateCloneResult clone{}; ObserverPrivateView view{}; bool started = false; };
-ObserverCloneRegistry<NativeCloneState> sClones;
+// Long stages switch between many camera areas; each clone stays in the scene heap.
+ObserverCloneRegistry<NativeCloneState,32> sClones;
 bool sCloneLimitReported = false;
 std::uintptr_t sNativeActiveTicket = 0;
 std::atomic_flag sCollisionBusy = ATOMIC_FLAG_INIT;
@@ -116,6 +117,7 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
         output("OBSERVER_CLONE result=scene_heap_unavailable\n");
         return;
     }
+    const auto freeBefore = heap->getFreeSize();
     sead::ScopedCurrentHeapSetter setter(heap);
     auto clone = createObserverPrivateClone(director,native,allocateClone,heap,nullptr,nullptr,nativeClonePreflight);
     if (sceneEpoch != sSceneEpoch.load(std::memory_order_acquire)) return;
@@ -125,8 +127,9 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
             reinterpret_cast<const std::uint8_t*>(text.start()),text.size(),allocateClone,heap))
         slot->failed = true;
     char line[160];
-    std::snprintf(line,sizeof(line),"OBSERVER_CLONE frame=%lld result=%s status=%d\n",tasFrame(),
-                  slot->failed ? "failed" : "created",static_cast<int>(clone.status));
+    std::snprintf(line,sizeof(line),"OBSERVER_CLONE frame=%lld result=%s status=%d used=%zu free=%zu\n",tasFrame(),
+                  slot->failed ? "failed" : "created",static_cast<int>(clone.status),
+                  (size_t)(freeBefore-heap->getFreeSize()),(size_t)heap->getFreeSize());
     output(line);
 }
 // Game functions called directly, each checked against the 1.0.0 code.

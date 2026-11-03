@@ -455,6 +455,7 @@ ON回で複製が実際に使われていた（ログで確認）、ユーザー
 | 2026-11-03 | 純正補間の確認 | `14484ba` | teste（起動直後の1回、ON・Record）はテストCの起動直後run-1と差0。`OBSERVER_INTERPOLE result=created`、state/restore mismatches 0、fallbackは`プログラマブル`区間（405〜612・1100〜1307）のみ。clone切替（130/251/612/718/731/790/986/1307）で画角の飛びなし。frame 58は開始時のTASカメラと同じ姿勢（pitch 11°・距離約1794）で飛びなし。残る1フレームの変化はframe 368（回転中の横回転量が約2.4°多い）とframe 1034（回転中に距離1748→1511）で、ticket変更はなく、純正cloneの処理（壁で距離を縮める動き等）によるもの。ユーザー所見も飛びなし。 |
 | 2026-11-03 | S3完了・S4開始 | （このコミット） | ユーザー了承でS3完了。S4は対象カメラの拡大。`OBSERVER_POSER`にnative対応可否とステージ名を追加し、調査用ログを取る。 |
 | 2026-11-03 | S4調査・追加 | （このコミット） | `shop - tower.stas`（ForestWorldHomeStage）・LakeWorldHomeStageで未対応は`スタート`・`固定`・`完全固定`・`プログラマブル`。factory表のrelocから`固定`/`完全固定`=`al::CameraPoserFix`、`スタート`=`al::CameraPoserEntrance`と特定。両者のstart/update/movement/exe*は自身（this）とstackのみに書き込み、他は読み取り（target・zone・入力・pre camera）。allow-listに追加。`プログラマブル`はデモ用で対象外のまま。検証は`shop - tower.stas`で3回（収集スクリプトにscript名の引数を追加）。 |
+| 2026-11-03 | S4検証1 | `3a42870` | testf：2回目（OFF）のframe 1246でDevGui設定保存の1.5MB ExpHeap確保失敗によるabort（観賞用カメラと無関係、LunaKitHeap断片化と推定）。保存を延期する修正。testg（起動直後1回、ON）とtestf/run-1の比較は無効：このTASは開始位置が直前の状態に依存し、frame 1〜191は開始位置、192〜639はblendWeightsの持ち越し差。6509〜6513にCappyの1e-4程度の差があるが同条件比較ではない。ユーザー指摘の5600付近は、clone上限8に2432で達し（`scene_limit`）、以後の`制限付き平行`等が自前追従になり壁で距離1484→39に急変したもの。上限を32に拡大し、clone毎のscene heap使用量をログ化。次は捨て回・基準OFF・ONの3回で比較。 |
 
 ## 9. 未決事項（Opusへ戻す）
 
