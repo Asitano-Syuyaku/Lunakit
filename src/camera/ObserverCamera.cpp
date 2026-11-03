@@ -142,6 +142,18 @@ bool arrowFailure(const char* reason) {
     sArrowFailure = reason;
     return false;
 }
+void logPoolLayout(const unsigned char* holder) {
+    static int sLogged = 0;
+    if (sLogged >= 16) return;
+    ++sLogged;
+    std::uint32_t count, capacity; std::uintptr_t pointers, head, base;
+    std::memcpy(&count,holder,4); std::memcpy(&capacity,holder+4,4);
+    std::memcpy(&pointers,holder+8,8); std::memcpy(&head,holder+0x10,8); std::memcpy(&base,holder+0x18,8);
+    char line[200];
+    std::snprintf(line,sizeof(line),"OBSERVER_POOL frame=%lld count=%u capacity=%u pointers=%lx head=%lx base=%lx\n",
+                  tasFrame(),count,capacity,(unsigned long)pointers,(unsigned long)head,(unsigned long)base);
+    output(line);
+}
 void logPoser(const al::CameraDirector* director) {
     const auto* updater = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0 ? director->mPoseUpdaters[0] : nullptr;
     const auto* ticket = updater ? updater->mTicket : nullptr;
@@ -185,7 +197,7 @@ public:
         if (entries != address+0x18 || capacity != 512) { arrowFailure("unexpected ring layout"); return; }
         if (!director || !director->mStrikeArrowHitInfos || !director->mCollisionPartsKeeperPtrArray) { arrowFailure("missing collision director or holder"); return; }
         mHolder = reinterpret_cast<unsigned char*>(director->mStrikeArrowHitInfos);
-        if (!observerArrowPool(mHolder,mPool)) { arrowFailure("unexpected result pool layout"); return; }
+        if (!observerArrowPool(mHolder,mPool)) { logPoolLayout(mHolder); arrowFailure("unexpected result pool layout"); return; }
         if (sCollisionBusy.test_and_set(std::memory_order_acquire)) { arrowFailure("query busy"); return; }
         mActive = true;
         mKeeperSlot = reinterpret_cast<unsigned char*>(director->mCollisionPartsKeeperPtrArray)+8;
@@ -412,9 +424,7 @@ void update(al::Scene* scene) {
     prepareNativeClone(director,sceneEpoch);
     auto* updater = director->mPoseUpdaters[0];
     if (!updater || !updater->mProjection) { passthrough(Status::Camera); return; }
-    auto* manager = DevGuiManager::instance();
-    if (manager && manager->isMenuActive()) sInput.clear();
-    else sampleObserverPhysicalInput(sInput);
+    sampleObserverPhysicalInput(sInput);
     sInput.beginStep();
     if (!sFollow.initialized || sInput.isTriggerReset())
         if (!ObserverFollow::initialize(sFollow,value(updater->mLookAtCamera.mPos),value(updater->mLookAtCamera.mAt))) { passthrough(Status::Camera); return; }

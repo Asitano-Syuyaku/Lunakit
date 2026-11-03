@@ -14,7 +14,5 @@ inline void sampleObserverPhysicalInput(ObserverCameraInput& observer) {
     ObserverCameraInput::Sample sample;
     sample.rightStick = InputHelper::getRightStick();
     sample.resetRight = InputHelper::isHoldStickR();
-    sample.zoomIn = InputHelper::isHoldZL();
-    sample.zoomOut = InputHelper::isHoldZR();
     observer.setSample(sample);
 }

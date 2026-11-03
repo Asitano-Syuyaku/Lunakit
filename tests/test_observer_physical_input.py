@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify observer sampling drops stale input when a controller disappears."""
+"""Verify observer sampling drops stale input and ignores ZL/ZR (no zoom)."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -37,7 +37,7 @@ int main(){
  assert(stick.x==0 && stick.y==0 && !observer.isTriggerReset() && !observer.isHoldZoom());
  InputHelper::connected=true; sampleObserverPhysicalInput(observer); observer.beginStep();
  observer.calcInputStick(&stick);
- assert(stick.x==.7f && stick.y==-.4f && observer.isTriggerReset() && observer.isHoldZoom());
+ assert(stick.x==.7f && stick.y==-.4f && observer.isTriggerReset() && !observer.isHoldZoom());
  observer.beginStep();assert(!observer.isTriggerReset());
  InputHelper::connected=false; sampleObserverPhysicalInput(observer); observer.beginStep();
  observer.calcInputStick(&stick);
@@ -46,7 +46,7 @@ int main(){
  InputHelper::l=true; InputHelper::r=true; InputHelper::zr=true; sampleObserverPhysicalInput(observer); observer.beginStep();
  assert(!observer.isTriggerReset());
  InputHelper::stickR=true; sampleObserverPhysicalInput(observer); observer.beginStep();
- assert(observer.isTriggerReset() && observer.isHoldSnapShotZoomOut() && !observer.isHoldSnapShotZoomIn());
+ assert(observer.isTriggerReset() && !observer.isHoldZoom());
 }
 '''
 with tempfile.TemporaryDirectory(prefix="lunakit-observer-physical-") as directory:
