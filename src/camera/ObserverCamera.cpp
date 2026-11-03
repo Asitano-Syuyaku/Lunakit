@@ -448,8 +448,13 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     if (!targetHolder || targetHolder->mViewTargetSize < 2 || !targetHolder->mViewTargetArray || !targetHolder->mViewTargetInfo) return fail("target unavailable");
     auto* fallback = targetHolder->mTargetArray.isEmpty() ? nullptr : targetHolder->mTargetArray.front();
     auto* target0 = targetHolder->mViewTargetArray[0] ? targetHolder->mViewTargetArray[0] : fallback;
-    auto* target1 = targetHolder->mViewTargetArray[1] ? targetHolder->mViewTargetArray[1] : fallback;
-    if (!target0 || target0 != target1 || slot->clone.clone.sceneInfo->collisionDirector != player->getCollisionDirector()) return fail("target or collision mismatch");
+    if (slot->clone.clone.sceneInfo->collisionDirector != player->getCollisionDirector()) return fail("collision mismatch");
+    // The private view has index 1, so its poser reads view 1's target. The
+    // TAS camera's target (view 0) changes on captures and the like; view 1 is
+    // pointed at it only for this update and restored before the comparison.
+    if (!target0) return false;
+    auto*& viewTarget1 = targetHolder->mViewTargetArray[1];
+    al::CameraTargetBase* const savedTarget1 = viewTarget1;
     auto* module = hk::ro::getMainModule();
     if (!module || module->text().size() < 0x833534+16) return fail("start unavailable");
     auto* code = reinterpret_cast<const std::uint8_t*>(module->text().start()) + 0x833534;
@@ -470,6 +475,7 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     auto* previous = switched && !reset ? sClones.usable(sNativeActiveTicket) : nullptr;
     if (previous && (!previous->clone.started || !previous->clone.clone.ticket || !previous->clone.clone.ticket->mPoser)) previous = nullptr;
     auto* work = sInterpoleCamera;
+    viewTarget1 = target0;
     auto setWork = [&](const sead::Vector3f& pos, const sead::Vector3f& at, const sead::Vector3f& up) {
         work->mPos = pos; work->mAt = at; work->mUp = up; work->updateViewMatrix();
     };
@@ -518,6 +524,7 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     poser->calcCameraPose(work);
     interpole.update(sInterpole,*work);
     interpole.make(sInterpole,work);
+    viewTarget1 = savedTarget1;
     const bool interpolating = interpole.isActive(sInterpole);
     const float nativeFovy = interpolating ? sInterpole->getFovyDegree() : poser->mFovyDegree;
     const bool restored = collision.restore();
