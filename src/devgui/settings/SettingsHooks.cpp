@@ -1,3 +1,6 @@
+#include "compat/v130/Reimpl.h"
+#include "custom/Hook130.h"
+#include "devgui/categories/edit/EditLayout.h"
 #include "devgui/settings/SettingsHooks.h"
 
 #include "hk/hook/InstrUtil.h"
@@ -30,21 +33,30 @@
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 
+namespace {
+auto clearLimits = +[](PlayerCapActionHistory* history) {
+    history->clearCapJump();
+    history->clearWallAirLimit();
+};
+auto power = &al::powerIn;
+ptr moonTextOffset;
+}  // namespace
+
 HkTrampoline ControlHook = [](TrampolineStatic(), StageScene* scene) -> void {
     PlayerActorHakoniwa* player = tryGetPlayerActorHakoniwa(scene);
     DevGuiSettings* set = DevGuiManager::instance()->getSettings();
 
     if (player && set->getStateByName("Infinite Cap Bounce")) {
-        player->mCapActionHistory->clearCapJump();
-        player->mCapActionHistory->clearWallAirLimit();
+        clearLimits(player->mCapActionHistory);
     }
 
     if (player && set->getStateByName("Clear Wall Jump Limits"))
         player->mWallActionHistory->reset();
 
-    if (!set->getStateByName("Display HUD") && scene->mStageSceneLayout->isWait()) {
-        scene->mStageSceneLayout->end();
-        MapMini* compass = scene->mStageSceneLayout->mMapMini;
+    auto* layout = edit::field<StageSceneLayout*>(scene, edit::layout->StageScene_mStageSceneLayout);
+    if (!set->getStateByName("Display HUD") && layout->isWait()) {
+        layout->end();
+        MapMini* compass = layout->mMapMini;
         if (compass->mIsAlive)
             compass->end();
     }
@@ -82,7 +94,7 @@ HkTrampoline NoclipMovementHook = [](TrampolineStatic(), PlayerActorHakoniwa* pl
 
         player->startDemoPuppetable();
 
-        float d = sqrt(al::powerIn(playerPos->x - cameraPos->x, 2) + (al::powerIn(playerPos->z - cameraPos->z, 2)));
+        float d = sqrt(power(playerPos->x - cameraPos->x, 2) + (power(playerPos->z - cameraPos->z, 2)));
         float vx = ((speed + speedGain) / d) * (playerPos->x - cameraPos->x);
         float vz = ((speed + speedGain) / d) * (playerPos->z - cameraPos->z);
 
@@ -135,11 +147,9 @@ HkTrampoline ShineRefreshHook = [](TrampolineStatic(), GameDataHolderWriter writ
         return;
     }
 
-    ptr addr = hk::sail::lookupSymbolFromDb<>("$MoonRefreshText");
-    ptr offset = addr - hk::ro::getMainModule()->range().start();
     const char* text = win->getRefreshText();
     // The original patch reserves 24 bytes, including the terminating NUL.
-    hk::ro::getMainModule()->writeRo(offset, text, strlen(text) + 1);
+    hk::ro::getMainModule()->writeRo(moonTextOffset, text, strlen(text) + 1);
 
     if (!win->getIsRefreshEnabled())
         orig(writer, shineInfo);
@@ -171,6 +181,7 @@ int LoadCurrentFilePatch(GameDataHolder* holder) {
 }
 
 void exlSetupSettingsHooks() {
+    moonTextOffset = hk::sail::lookupSymbolFromDb<>("$MoonRefreshText") - hk::ro::getMainModule()->range().start();
     ControlHook.installAtSym<"_ZN10StageScene7controlEv">();
     NoclipMovementHook.installAtSym<"_ZN19PlayerActorHakoniwa8movementEv">();
     SaveHook.installAtSym<"_ZNK10StageScene12isEnableSaveEv">();
@@ -183,4 +194,31 @@ void exlSetupSettingsHooks() {
     exlSetupDemoHooks();
 
     hk::hook::writeBranchLinkAtSym<"$loadCurrentFileHook">(LoadCurrentFilePatch);
+}
+
+bool installSettingsHooks130() {
+    if (!compat::isV130() || !hk::ro::getMainModule())
+        return false;
+    using namespace lunakit::detail;
+    const auto* module = hk::ro::getMainModule();
+    const auto text = compat::patchSites[20 - 2].offset130;
+    const auto& placeholder = compat::moonRefreshOriginal;
+    const auto target = reinterpret_cast<uintptr_t>(LoadCurrentFilePatch);
+    const auto delta = target - (module->text().start() + compat::patchSites[30 - 2].offset130);
+    // Verify the entire group before writing even the first trampoline.
+    if ((delta & 3) || delta + (1u << 27) >= (1u << 28) ||
+        text + sizeof(placeholder) > module->range().size() ||
+        !checkSites(15, 19) || !checkSites(21, 30) ||
+        memcmp(reinterpret_cast<const void*>(module->range().start() + text), placeholder, sizeof(placeholder)))
+        return false;
+
+    edit::selectLayout();
+    clearLimits = compat::v130::clearCapJumpAndWallAirLimit;
+    power = compat::v130::powerIn;
+    moonTextOffset = text;
+    return installDemoSettings130() && hookAt(21, ControlHook) && hookAt(22, NoclipMovementHook) &&
+           hookAt(23, SaveHook) && hookAt(24, CheckpointWarpHook) && hookAt(25, GreyShineRefreshHook) &&
+           hookAt(26, ShineRefreshHook) && hookAt(27, DisableMoonLockHook) && hookAt(28, ButtonMotionRollHook) &&
+           hookAt(29, NoDamageHook) &&
+           compat::applyPatch130(30, target);
 }

@@ -1,3 +1,4 @@
+#include "custom/Hook130.h"
 #include "hk/hook/Trampoline.h"
 
 #include "devgui/DevGuiManager.h"
@@ -23,4 +24,10 @@ void exlSetupDemoHooks() {
     FirstDemoWorldHook.installAtSym<"_ZN2rs27isFirstDemoWorldIntroCameraEPKN2al5SceneE">();
     FirstDemoMoonRockHook.installAtSym<"_ZNK12MoonRockData38isEnableShowDemoAfterOpenMoonRockFirstEv">();
     ShowDemoHackHook.installAtSym<"_ZNK18DemoStateHackFirst20isEnableShowHackDemoEv">();
+}
+
+bool installDemoSettings130() {
+    using lunakit::detail::hookAt;
+    return hookAt(15, RsDemoHook) && hookAt(16, FirstDemoScenarioHook) && hookAt(17, FirstDemoWorldHook) &&
+           hookAt(18, FirstDemoMoonRockHook) && hookAt(19, ShowDemoHackHook);
 }

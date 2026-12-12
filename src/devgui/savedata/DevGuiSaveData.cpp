@@ -1,3 +1,5 @@
+#include "compat/GameVersion.h"
+#include "compat/v130/GameFunctions.h"
 #include "devgui/savedata/DevGuiSaveData.h"
 
 #include "nn/oe.h"
@@ -27,7 +29,21 @@ void DevGuiSaveData::init(DevGuiManager* parent) {
     mParent = parent;
 
     sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
-    mRamStream = new (mHeap) sead::RamStreamSrc(&mWorkBuf, sizeof(mWorkBuf));
+    if (compat::isV130()) {
+        // D-removed #43: embedded RamStreamSrc constructor, vtable + 16.
+        struct StreamStorage {
+            void* vptr;
+            void* buffer;
+            u32 size;
+            u32 position;
+        };
+        static_assert(sizeof(StreamStorage) == sizeof(sead::RamStreamSrc));
+        auto* stream = new (mHeap) StreamStorage{
+            compat::v130::game::bind<void*>(0x1353318), &mWorkBuf, sizeof(mWorkBuf), 0};
+        mRamStream = reinterpret_cast<sead::RamStreamSrc*>(stream);
+    } else {
+        mRamStream = new (mHeap) sead::RamStreamSrc(&mWorkBuf, sizeof(mWorkBuf));
+    }
     mWriteStream = new (mHeap) DevGuiWriteStream(mRamStream, streamMode);
 }
 
@@ -223,7 +239,8 @@ hk::Result DevGuiSaveData::write() {
 
     // General information
     file->addString("Version", GIT_VER);
-    file->addString("Theme", mParent->getTheme()->getThemeName());
+    if (mParent->getTheme()->getThemeCount() > 0)
+        file->addString("Theme", mParent->getTheme()->getThemeName());
     file->addFloat("Opacity", ImGui::GetStyle().Alpha);
     file->addFloat("DockSize", *mParent->getScreenSizeMultiDocked());
     file->addFloat("HandSize", *mParent->getScreenSizeMultiHandheld());
@@ -321,6 +338,10 @@ hk::Result DevGuiSaveData::write() {
     file->write(mWriteStream);
 
     u32 size = file->calcPackSize();
+    if (!size || size > sizeof(mWorkBuf)) {
+        writerHeap->destroy();
+        return hk::ResultFailed();
+    }
     hk::Result result = FsHelper::writeFileToPath(mWorkBuf, size, SAVEPATH);
 
     Logger::log("Saved data to %s\n", SAVEPATH);

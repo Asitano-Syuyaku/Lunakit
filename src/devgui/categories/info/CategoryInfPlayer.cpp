@@ -1,3 +1,4 @@
+#include "devgui/GuiCompat.h"
 #include "devgui/categories/info/CategoryInfPlayer.h"
 
 #include "sead/gfx/seadCamera.h"
@@ -97,7 +98,7 @@ void CategoryInfPlayer::updateCatDisplay() {
     playerName = abi::__cxa_demangle(typeid(*player).name(), nullptr, nullptr, &status);
 
     if (player->getNerveKeeper()->mStateCtrl) {
-        al::NerveStateCtrl::State* state = player->getNerveKeeper()->mStateCtrl->findStateInfo(playerNerve);
+        al::NerveStateCtrl::State* state = gui::findStateInfo(player->getNerveKeeper()->mStateCtrl, playerNerve);
         if (state) {
             const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
             stateName = abi::__cxa_demangle(typeid(*state->state).name(), nullptr, nullptr, &status);

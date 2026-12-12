@@ -197,10 +197,11 @@ bool WindowFreecam::tryUpdateWinDisplay() {
     return true;
 }
 
-HkTrampoline drawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
+template <class Draw>
+static void drawWithFreecam(GameSystem* system, Draw orig) {
     WindowFreecam* freecam = DevGuiManager::instance()->getWindow<WindowFreecam>("Freecam");
 
-    if (!freecam->mEnabled) {
+    if (!freecam || !freecam->mEnabled) {
         orig(system);
         return;
     }
@@ -211,7 +212,12 @@ HkTrampoline drawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
         return;
     }
 
-    auto* poseUpdater = scene->getCameraDirector()->getPoseUpdater(0);
+    auto* director = scene->getCameraDirector();
+    auto* poseUpdater = director ? director->getPoseUpdater(0) : nullptr;
+    if (!poseUpdater || !poseUpdater->mProjection) {
+        orig(system);
+        return;
+    }
 
     // Backup
     freecam->mOrigPos = poseUpdater->mLookAtCamera.mPos;
@@ -242,6 +248,15 @@ HkTrampoline drawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
     poseUpdater->mLookAtCamera.mUp = freecam->mOrigUp;
     poseUpdater->mLookAtCamera.updateViewMatrix();
     poseUpdater->mProjection->copyFrom(freecam->mOrigProj);
+}
+
+// 130 already intercepts GameSystem::drawMain. Wrap the original draw only.
+void drawWithFreecam130(GameSystem* system, void (*draw)(GameSystem*)) {
+    drawWithFreecam(system, draw);
+}
+
+HkTrampoline drawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
+    drawWithFreecam(system, [=](GameSystem* game) { orig(game); });
 };
 
 void WindowFreecam::installHooks() {

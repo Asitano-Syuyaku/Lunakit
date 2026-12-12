@@ -58,6 +58,8 @@ void orig(GameSystem*){++draws;if(capture){auto* p=currentSystem->mSequence->mCu
 #define TrampolineStatic() int
 '''
 program += method('static const al::Scene* getScene(') + '\n'
+program += method('template <class Draw>') + '\n'
+program += method('void drawWithFreecam130(') + '\n'
 program += method('HkTrampoline drawMainHook =') + ';\n'
 program += r'''
 bool eq(sead::Vector3f a,sead::Vector3f b){return a.x==b.x && a.y==b.y && a.z==b.z;}
@@ -76,7 +78,10 @@ int main(){
  assert(projection.aspect==originalProjection.aspect && projection.offsetX==originalProjection.offsetX && projection.offsetY==originalProjection.offsetY && projection.matrix==originalProjection.matrix);
  cam.mMode=WindowFreecam::Mode::OrbitPlayer;drawMainHook(0,&system);
  assert(draws==3 && eq(observedCamera.mPos,{100,200,290}) && eq(pose.mLookAtCamera.mPos,original.mPos));
- seq.mCurrentScene=nullptr;capture=false;drawMainHook(0,&system);assert(draws==4);
+ drawWithFreecam130(&system,orig);
+ assert(draws==4 && eq(observedCamera.mPos,{100,200,290}) && eq(pose.mLookAtCamera.mPos,original.mPos));
+ assert(projection.matrix==originalProjection.matrix && projection.fov==originalProjection.fov);
+ seq.mCurrentScene=nullptr;capture=false;drawMainHook(0,&system);assert(draws==5);
 }
 '''
 

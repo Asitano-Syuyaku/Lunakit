@@ -1,3 +1,7 @@
+#include "devgui/categories/edit/EditLayout.h"
+#include "game/MapObj/ChangeStageInfo.h"
+#include "game/System/GameDataFunction.h"
+#include "custom/game/Scene/StageScene.h"
 #include "devgui/categories/tas/CategoryTASReplay.h"
 
 #include "nn/fs/fs_types.h"
@@ -25,7 +29,14 @@ void CategoryTASReplay::updateCatDisplay() {
         selectedReplays += activeReplays[i] ? 1 : 0;
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         DevGuiManager::instance()->getSaveData()->queueSaveWrite();
-        tryReloadStage();
+        auto* holder = tryGetGameDataHolder();
+        auto* scene = tryGetStageScene();
+        if (holder && scene) {
+            auto accessor = edit::field<GameDataHolderAccessor>(scene, edit::layout->StageScene_mGameDataHolder);
+            ChangeStageInfo info(holder, "start", GameDataFunction::getCurrentStageName(accessor), false, -1,
+                                 ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
+            GameDataFunction::tryChangeNextStage(accessor.mData, &info);
+        }
         for (int i = 0; i < entryCount; i++)
             activeReplays[i] = false;
         selectedReplays = 0;

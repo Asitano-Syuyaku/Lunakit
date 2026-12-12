@@ -68,6 +68,7 @@
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowActorBrowse2.h"
 #include "devgui/windows/WindowFreecam.h"
+#include "devgui/settings/SettingsHooks.h"
 #include "devgui/windows/WindowInput.h"
 #include "devgui/windows/WindowStagePause.h"
 #include "devgui/windows/WindowTAS.h"
@@ -637,6 +638,11 @@ void installGui130() {
     bootLog("[LunaKit] StageScene hooks %s\n", installStageScene130() ? "installed" : "skipped");
     bootLog("[LunaKit] TAS hooks %s\n", STAS::installHooks130() ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
+    bootLog("[LunaKit] settings hooks %s\n", installSettingsHooks130() ? "installed" : "skipped");
+    // As on 1.0.0, freecam stacks a second trampoline on drawMain after
+    // DrawMainHook, which installGui130 has already placed and verified.
+    WindowFreecam::installHooks();
+    bootLog("[LunaKit] freecam hook installed\n");
     // Speedup calls DrawMainHook.orig, so drawMain must be installed first.
     installChecked130({"al::Scene::endInit", 0x74cc20, 0xa9be4ff4,
         [] { return hk::util::lookupSymbol<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">(); },

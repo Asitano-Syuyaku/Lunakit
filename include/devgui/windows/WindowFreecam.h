@@ -44,3 +44,6 @@ public:
     sead::Vector3f mOrigUp;
     al::Projection mOrigProj;
 };
+
+class GameSystem;
+void drawWithFreecam130(GameSystem* system, void (*draw)(GameSystem*));

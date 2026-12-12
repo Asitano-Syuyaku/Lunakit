@@ -15,20 +15,27 @@ void DevGuiTheme::init() {
     Logger::log("Starting theme loader from %s\n", THEMEPATH);
 
     setupDirectoryInfo();
-    mThemes = (al::ByamlIter*)malloc(sizeof(al::ByamlIter) * mEntryCount);
+    if (mEntryCount <= 0)
+        return;
+    mThemes = new al::ByamlIter[mEntryCount];
+    const auto files = mEntryCount;
+    mEntryCount = 0;
 
-    for (int i = 0; i < mEntryCount; i++) {
+    for (int i = 0; i < files; i++) {
         Logger::log("   Loading theme %s\n", getFileName(i));
         sead::FormatFixedSafeString<0xff> filePath("%s%s", THEMEPATH, getFileName(i));
         FsHelper::LoadData loadData = {.path = filePath.cstr()};
 
-        FsHelper::loadFileFromPath(loadData);
-        mThemes[i] = al::ByamlIter(loadData.buffer);
+        if (FsHelper::loadFileFromPath(loadData).failed() || !loadData.buffer || loadData.bufSize == 0)
+            continue;
+        // Keep the backing bytes alive for the lifetime of the iterator.
+        auto& theme = mThemes[mEntryCount++];
+        theme = al::ByamlIter(loadData.buffer);
 
-        if (mThemes[i].isExistKey("Flags")) {
-            al::ByamlIter iterFlags = mThemes[i].getIterByKey("Flags");
+        if (theme.isExistKey("Flags")) {
+            al::ByamlIter iterFlags = theme.getIterByKey("Flags");
             if (iterFlags.isExistKey("DefaultTheme"))
-                mThemeIdx = i;
+                mThemeIdx = mEntryCount - 1;
         }
     }
 
@@ -44,7 +51,7 @@ void DevGuiTheme::tryUpdateTheme() {
         mIsRefreshTheme = true;
     }
 
-    if (!mIsRefreshTheme || !mThemes)
+    if (!mIsRefreshTheme || mEntryCount <= 0)
         return;
 
     ImGuiStyle& style = ImGui::GetStyle();
@@ -236,18 +243,22 @@ void DevGuiTheme::setupDirectoryInfo() {
         return;
     s64 entryCount;
     r = nn::fs::GetDirectoryEntryCount(&entryCount, handle).GetInnerValueForDebug();
-    if (r.failed()) {
+    if (r.failed() || entryCount <= 0) {
         nn::fs::CloseDirectory(handle);
         return;
     }
     nn::fs::DirectoryEntry* entryBuffer = (nn::fs::DirectoryEntry*)malloc(sizeof(nn::fs::DirectoryEntry) * entryCount);
+    if (!entryBuffer) {
+        nn::fs::CloseDirectory(handle);
+        return;
+    }
     r = nn::fs::ReadDirectory(&entryCount, entryBuffer, handle, entryCount).GetInnerValueForDebug();
     nn::fs::CloseDirectory(handle);
     if (r.failed()) {
-        delete[] entryBuffer;
+        free(entryBuffer);
         return;
     }
-    delete[] mEntries;
+    free(mEntries);
     mEntries = entryBuffer;
     mEntryCount = entryCount;
 }

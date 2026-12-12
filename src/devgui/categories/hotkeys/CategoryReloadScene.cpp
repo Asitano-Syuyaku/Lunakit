@@ -1,4 +1,4 @@
-#include "compat/v130/Reimpl.h"
+#include "devgui/GuiCompat.h"
 #include "devgui/categories/edit/EditLayout.h"
 #include "devgui/categories/hotkeys/CategoryReloadScene.h"
 
@@ -69,7 +69,7 @@ void CategoryReloadScene::hotkeyFunc() {
         if (!sceneNerve || sceneNerve == edit::nativePause)
             return;
         auto* ctrl = sceneNerveKeeper->mStateCtrl;
-        auto* state = edit::nativePause ? compat::v130::findStateInfo(ctrl, sceneNerve) : ctrl->findStateInfo(sceneNerve);
+        auto* state = gui::findStateInfo(ctrl, sceneNerve);
         if (state && state->state && state->state->getNerveKeeper()) {
             const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
             if (!stateNerve)

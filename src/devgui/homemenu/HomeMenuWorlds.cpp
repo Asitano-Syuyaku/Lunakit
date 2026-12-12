@@ -1,3 +1,4 @@
+#include "devgui/categories/edit/EditLayout.h"
 #include "devgui/homemenu/HomeMenuWorlds.h"
 
 #include "hk/ro/RoUtil.h"
@@ -41,7 +42,7 @@ void HomeMenuWorlds::updateMenuDisplay() {
         }
         ImGui::BeginChild("Sub-Area Child", ImVec2(525, 325), false, ImGuiWindowFlags_NoBackground);
 
-        for (auto& dbEntry : holder->getWorldList()->mWorldList[worldID]->stageList) {
+        for (auto& dbEntry : edit::field<WorldList*>(holder.mData, edit::layout->GameDataHolder_mWorldList)->mWorldList[worldID]->stageList) {
             bool isDemo = al::isEqualString(dbEntry.category, "Demo");
 
             if (ImGui::MenuItem(dbEntry.name.cstr(), dbEntry.name.cstr(), false, !isDemo))

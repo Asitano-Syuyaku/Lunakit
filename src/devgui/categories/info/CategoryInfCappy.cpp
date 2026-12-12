@@ -1,3 +1,4 @@
+#include "devgui/GuiCompat.h"
 #include "devgui/categories/info/CategoryInfCappy.h"
 
 #include "sead/math/seadVectorFwd.h"
@@ -60,7 +61,7 @@ void CategoryInfCappy::updateCatDisplay() {
     const al::Nerve* cappyNerve = cappy->getNerveKeeper()->getCurrentNerve();
 
     if (cappy->getNerveKeeper()->mStateCtrl) {
-        al::NerveStateCtrl::State* state = cappy->getNerveKeeper()->mStateCtrl->findStateInfo(cappyNerve);
+        al::NerveStateCtrl::State* state = gui::findStateInfo(cappy->getNerveKeeper()->mStateCtrl, cappyNerve);
         if (state) {
             const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
             stateName = abi::__cxa_demangle(typeid(*state->state).name(), nullptr, nullptr, &status);

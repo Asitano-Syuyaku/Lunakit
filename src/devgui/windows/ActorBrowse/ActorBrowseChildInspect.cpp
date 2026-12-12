@@ -1,3 +1,4 @@
+#include "devgui/GuiCompat.h"
 #include "al/Library/Base/StringUtil.h"
 #include "al/Library/LiveActor/ActorPoseKeeper.h"
 #include "al/Library/LiveActor/LiveActorInfo.h"
@@ -186,10 +187,10 @@ inline void WindowActorBrowse::drawActorInspectorTreeRail(al::RailRider* railRid
             railRide->reverse();
 
         if (ImGui::Button("Go Start"))
-            railRide->setMoveGoingStart();
+            gui::railStart(railRide);
         ImGui::SameLine();
         if (ImGui::Button("Go End"))
-            railRide->setMoveGoingEnd();
+            gui::railEnd(railRide);
 
         ImGui::TreePop();
     }

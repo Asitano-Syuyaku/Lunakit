@@ -1,3 +1,4 @@
+#include "devgui/GuiCompat.h"
 #include "devgui/windows/WindowMemoryManage.h"
 
 #include "hk/prim/traits/Integer.h"
@@ -62,7 +63,7 @@ void WindowMemoryManage::drawSimpleHeapView() {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("- Scene Heap -\nHolds current stage memory\n(or any other type of scene)");
 
-    drawProgressBarPerc(al::getSceneResourceHeap());
+    drawProgressBarPerc(gui::sceneHeap());
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("- Scene Resource Heap -\nAll resources (archives) requested\nby scene, not world loader");
 

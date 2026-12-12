@@ -1,3 +1,4 @@
+#include "devgui/categories/edit/EditLayout.h"
 #include "devgui/homemenu/HomeMenuFile.h"
 
 #include "game/Scene/StageSceneStateOption.h"
@@ -26,7 +27,7 @@ void HomeMenuFile::updateMenuDisplay() {
         SaveFileIdx targetIdx = selectSaveFile(holder, true);
 
         if (StageScene* scene = tryGetStageScene(); scene && targetIdx != SaveFileIdx::NONE) {
-            scene->mStagePauseMenu->mStateOption->mIsLoadData = true;
+            edit::field<StageSceneStateOption*>(scene->mStagePauseMenu, edit::layout->StageSceneStatePauseMenu_mStateOption)->mIsLoadData = true;
             holder->requestSetPlayingFileId(targetIdx);
             scene->kill();
         }

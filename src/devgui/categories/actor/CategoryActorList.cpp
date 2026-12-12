@@ -1,3 +1,4 @@
+#include "devgui/GuiCompat.h"
 #include "devgui/categories/actor/CategoryActorList.h"
 
 #include "sead/heap/seadDisposer.h"
@@ -126,13 +127,15 @@ void CategoryActorList::updateCatDisplay() {
         // Draw actor positions
         const auto& camera = al::getLookAtCamera(scene, 0);
         const auto& projection = al::getProjection(scene, 0);
-        al::FrustumRadar radar;
-        radar.calcFrustumArea(camera.getMatrix(), projection.getMtxStd(), al::getNear(scene, 0), al::getFar(scene, 0));
+        alignas(al::FrustumRadar) unsigned char storage[sizeof(al::FrustumRadar)];
+        gui::initRadar(storage);
+        auto& radar = *reinterpret_cast<al::FrustumRadar*>(storage);
+        radar.calcFrustumArea(camera.getMatrix(), projection.getMtxStd(), al::getNear(scene, 0), gui::farPlane(scene, 0));
 
         sead::Vector2f targetScreenPos;
         InputHelper::getMouseCoords(&targetScreenPos.x, &targetScreenPos.y);
         sead::Vector3f targetWorldPos;
-        al::calcWorldPosFromScreenPos(&targetWorldPos, scene, targetScreenPos, 1.0f);
+        gui::screenToWorld(&targetWorldPos, scene, targetScreenPos, 1.0f);
 
         sead::Vector3f worldDir = camera.getPos() - targetWorldPos;
         worldDir.normalize();
@@ -144,7 +147,7 @@ void CategoryActorList::updateCatDisplay() {
             auto pose = actor->getPoseKeeper();
             if (!pose)
                 continue;
-            if (!radar.judgeInArea(pose->getTrans(), mPickRadius))
+            if (!gui::inArea(&radar, pose->getTrans(), mPickRadius))
                 continue;
 
             sead::Vector3f camDelta = pose->getTrans() - camera.getPos();

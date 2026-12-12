@@ -1,6 +1,9 @@
 #include "compat/GameVersion.h"
 #include "compat/v130/Reimpl.h"
 #include "devgui/DevGuiManager.h"
+#include "devgui/GuiCompat.h"
+#include "devgui/categories/edit/EditLayout.h"
+#include "helpers/TasController.h"
 
 #include <cstddef>
 
@@ -106,26 +109,16 @@ void DevGuiManager::init(sead::Heap* heap) {
 
     mHooks = new DevGuiHooks();
 
-    if (compat::gameVersion() == compat::GameVersion::V130) {
-        // Empty registries until the feature installers are ready. BYML settings,
-        // themes and the primitive queue still depend on removed game functions.
-        if (!compat::v130::tryAllocBuffer(&mWindows, 0x20, heap, 8) ||
-            !compat::v130::tryAllocBuffer(&mWindowGroups, 0x10, heap, 8) ||
-            !compat::v130::tryAllocBuffer(&mHomeMenuTabs, 0x10, heap, 8))
-            return;
-        mDockSystem = new DevGuiDocking(this);
-        mTheme = new DevGuiTheme(this);
-        mPopupKeyboard = new PopupKeyboard();
-        // Layout reads only need the heap. Leave the BYML writer uninitialized.
-        mSaveData = new DevGuiSaveData(heap);
+    const bool v130 = compat::isV130();
+    gui::initBindings(v130);
+    edit::selectLayout();
+    if (!mWindows.tryAllocBuffer(0x20, heap) ||
+        !mWindowGroups.tryAllocBuffer(0x10, heap) ||
+        !mHomeMenuTabs.tryAllocBuffer(0x10, heap))
         return;
-    }
 
-    // Allocate 0x20 (32) slots for windows, 0x10 (16) slots for win groups, and 0x10 (16) for tabs at the top
-    // Please don't increase these unless you REALLY need more space for some ungodly reason
-    mWindows.tryAllocBuffer(0x20, mHeap);
-    mWindowGroups.tryAllocBuffer(0x10, mHeap);
-    mHomeMenuTabs.tryAllocBuffer(0x10, mHeap);
+    if (v130)
+        TasController::getAddonByOrder = compat::v130::getAddonByOrder;
 
     mDockSystem = new DevGuiDocking(this);
 

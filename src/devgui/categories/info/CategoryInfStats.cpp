@@ -1,3 +1,4 @@
+#include "devgui/categories/edit/EditLayout.h"
 #include "devgui/categories/info/CategoryInfStats.h"
 
 #include "game/System/GameDataFunction.h"
@@ -16,11 +17,12 @@ void CategoryInfStats::updateCatDisplay() {
         return;
     }
 
-    jumpCount = rs::getPlayerJumpCount(stageScene->mGameDataHolder);
-    throwCapCount = rs::getPlayerThrowCapCount(stageScene->mGameDataHolder);
-    playTimeTotal = GameDataFunction::getPlayTimeTotal(stageScene->mGameDataHolder);
-    playTimeAcrossFile = GameDataFunction::getPlayTimeAcrossFile(stageScene->mGameDataHolder);
-    totalCoinNum = rs::getTotalCoinNum(stageScene->mGameDataHolder);
+    auto holder = edit::field<GameDataHolderAccessor>(stageScene, edit::layout->StageScene_mGameDataHolder);
+    jumpCount = rs::getPlayerJumpCount(holder);
+    throwCapCount = rs::getPlayerThrowCapCount(holder);
+    playTimeTotal = GameDataFunction::getPlayTimeTotal(holder);
+    playTimeAcrossFile = GameDataFunction::getPlayTimeAcrossFile(holder);
+    totalCoinNum = rs::getTotalCoinNum(holder);
 
     ImGui::Text("Jump Count: %d", jumpCount);
     ImGui::Text("Throw Cap Count: %d", throwCapCount);

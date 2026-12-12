@@ -1,3 +1,5 @@
+#include "devgui/categories/edit/EditLayout.h"
+#include "devgui/GuiCompat.h"
 #include "devgui/categories/info/CategoryInfScene.h"
 
 #include "al/Library/Nerve/Nerve.h"
@@ -34,8 +36,8 @@ void CategoryInfScene::updateCatDisplay() {
         return;
     }
 
-    const sead::FixedSafeString<128> stageName = getStageNameFromHakoniwa(seq);
-    s32 nextScenarioNum = getScenarioFromHakoniwa(seq);
+    const sead::FixedSafeString<128> stageName = edit::field<sead::FixedSafeString<128>>(seq, edit::layout->HakoniwaSequence_mStageName);
+    s32 nextScenarioNum = edit::field<s32>(seq, edit::layout->HakoniwaSequence_mNextScenarioNum);
     GameDataHolder* holder = tryGetGameDataHolder(seq);
 
     ImGui::Text("Name: %s", stageName.cstr());
@@ -60,7 +62,7 @@ void CategoryInfScene::updateCatDisplay() {
             ImGui::Text("\tStep: %d", sceneNerveKeeper->mStep);
 
             if (scene->getNerveKeeper()->mStateCtrl) {
-                al::NerveStateCtrl::State* state = scene->getNerveKeeper()->mStateCtrl->findStateInfo(sceneNerve);
+                al::NerveStateCtrl::State* state = gui::findStateInfo(scene->getNerveKeeper()->mStateCtrl, sceneNerve);
                 if (state) {
                     const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
                     char* stateName = abi::__cxa_demangle(typeid(*state->state).name(), nullptr, nullptr, nullptr);
