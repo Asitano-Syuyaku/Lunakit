@@ -1,3 +1,16 @@
+#include <nvn/nvn_CppMethods.h>
+#include <nvn/nvn_FuncPtrInline.h>
+
+// AGL inlines these C calls in its headers. Route only those calls through
+// Hakkun's table, populated before nvnDeviceInitialize returns.
+static inline void drawCollisionArrays(NVNcommandBuffer* cmd, NVNdrawPrimitive mode, int first, int count) {
+    reinterpret_cast<nvn::CommandBuffer*>(cmd)->DrawArrays(static_cast<nvn::DrawPrimitive::Enum>(mode), first, count);
+}
+
+#define nvnBufferGetAddress(buffer) reinterpret_cast<const nvn::Buffer*>(buffer)->GetAddress()
+#define nvnMemoryPoolMap(pool) reinterpret_cast<const nvn::MemoryPool*>(pool)->Map()
+#define nvnCommandBufferDrawArrays drawCollisionArrays
+
 #include "custom/al/Library/Collision/CustomKCollisionServer.h"
 
 #include "hk/hook/Trampoline.h"
@@ -21,6 +34,10 @@
 
 #include "helpers/ShaderHelper.h"
 #include "math/seadVectorCalcCommon.h"
+
+#undef nvnCommandBufferDrawArrays
+#undef nvnMemoryPoolMap
+#undef nvnBufferGetAddress
 
 namespace al {
 
