@@ -97,11 +97,6 @@ bool GhostManager::tryStartRecord() {
     }
     mFrameCapacity = frames;
     mFrames = new ReplayFrame[mFrameCapacity];
-    //    static const uint workBufSize = sizeof(ReplayFrame)* mFrameLength;
-    //    mWorkBuf = new u8[workBufSize];
-    //    sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
-    //    mRamStream = new sead::RamStreamSrc(mWorkBuf, workBufSize);
-    //    mWriteStream = new DevGuiWriteStream(mRamStream, streamMode);
     al::setNerve(this, &NrvGhostManager.Record);
     return true;
 }
@@ -118,9 +113,6 @@ void GhostManager::recordEnd() {
     delete[] mFrames;
     mFrames = nullptr;
     mFrameCapacity = 0;
-    //    delete[] mWorkBuf;
-    //    delete mRamStream;
-    //    delete mWriteStream;
 }
 
 void GhostManager::tryStartReplay() {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <array>
-#include <string_view>
+#include "devgui/settings/SettingKey.h"
 
 class DevGuiManager;  // Forward declaration (include is in cpp file)
 
@@ -27,8 +27,6 @@ public:
     bool isTrue() { return mValue; }
 
     bool* getValuePtr() { return &mValue; }
-
-    void setValue(bool newValue) { mValue = newValue; }
 
     void toggleValue() { mValue = !mValue; }
 
@@ -84,17 +82,8 @@ class PrimMenuSettings {
     });
 
 public:
-    struct Key {
-        unsigned index;
-        consteval Key(const char* name) : index(0) {
-            for (const auto& entry : defaults) {
-                if (std::string_view(entry.getName()) == name)
-                    return;
-                ++index;
-            }
-            __builtin_unreachable(); // Unknown literal is a compile-time error.
-        }
-    };
+    using Key = SettingKey<defaults>;
+
     PrimMenuSettings(DevGuiManager* parent);
 
     PrimMenuEntry* getSettingEntry(int idx) { return &mSettings[idx]; }

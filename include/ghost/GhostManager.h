@@ -6,13 +6,11 @@
 
 #include "sead/container/seadPtrArray.h"
 #include "sead/heap/seadDisposer.h"
-#include "sead/stream/seadRamStream.h"
 
 #include "al/Library/Scene/Scene.h"
 
 #include "game/Player/PlayerActorHakoniwa.h"
 
-#include "devgui/savedata/DevGuiWriteStream.h"
 #include "ghost/Ghost.h"
 
 #define REPLAY_SAVEPATH "sd:/smo/tas/replay"
@@ -74,8 +72,5 @@ private:
     sead::FixedSafeString<256> mReplayPath;
     u32 mFrameLength = 0;
     u32 mFrameCapacity = 0;
-    u8* mWorkBuf = nullptr;
-    sead::RamStreamSrc* mRamStream = nullptr;
-    DevGuiWriteStream* mWriteStream = nullptr;
     ReplayFrame* mFrames = nullptr;
 };

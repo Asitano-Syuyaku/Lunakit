@@ -15,7 +15,7 @@
 #pragma once
 
 #include <array>
-#include <string_view>
+#include "devgui/settings/SettingKey.h"
 
 class DevGuiManager;  // Forward declaration (include is in cpp file)
 
@@ -37,9 +37,6 @@ public:
 
     bool* getValuePtr() { return &mValue; }
 
-    void setValue(bool newValue) { mValue = newValue; }
-
-    void toggleValue() { mValue = !mValue; }
 
     // Name related functions
     constexpr const char* getName() const { return mName; }
@@ -69,17 +66,8 @@ class DevGuiSettings {
     });
 
 public:
-    struct Key {
-        unsigned index;
-        consteval Key(const char* name) : index(0) {
-            for (const auto& entry : defaults) {
-                if (std::string_view(entry.getName()) == name)
-                    return;
-                ++index;
-            }
-            __builtin_unreachable(); // Unknown literal is a compile-time error.
-        }
-    };
+    using Key = SettingKey<defaults>;
+
     DevGuiSettings(DevGuiManager* parent);
 
     DevGuiSettingsEntry* getSettingEntry(int idx) { return &mSettings[idx]; }
@@ -94,9 +82,6 @@ public:
 
     bool* getStatePtrByIdx(int idx) { return mSettings[idx].getValuePtr(); }
 
-    void setStateByIdx(int idx, bool state) { return mSettings[idx].setValue(state); }
-
-    const char* getNameByIdx(int idx) { return mSettings[idx].getName(); }
 
 private:
     std::array<DevGuiSettingsEntry, defaults.size()> mSettings = defaults;
