@@ -43,7 +43,7 @@ boot = boot[:boot.index('HkTrampoline UpdateLunaKit130')] + r"""
 int common, gui;
 bool ready;
 void installAllocFailedLogger() {}
-bool initCommon130() { ++common; return ready; }
+bool initCommon130(InitTimes& times) { ++common; times.heap = 123; return ready; }
 void installGui130() { ++gui; }
 HkTrampoline ReplaceSeadPrint = [](TrampolineStatic(), GameSystem*) {};
 auto CreateFileDeviceMgr = ReplaceSeadPrint, RedirectFileDevice = ReplaceSeadPrint;
@@ -59,14 +59,18 @@ mock = r'''
 #include <cstdio>
 #include <string>
 inline std::string debug, disk;
-inline int mounts;
+inline int mounts, opens, closes, writes;
+inline bool opened, failOpen, failWrite;
 namespace hk::svc {
     inline void OutputDebugString(const char* msg, size_t size) { debug.append(msg, size); }
+    inline uint64_t getSystemTick() { static uint64_t tick; return tick += 192; }
+    inline uint64_t getSystemTickFrequency() { return 19200000; }
 }
 namespace nn::fs {
     struct Result {
-        int GetInnerValueForDebug() const { return 0; }
-        bool failed() const { return false; }
+        int error = 0;
+        int GetInnerValueForDebug() const { return error; }
+        bool failed() const { return error; }
     };
     struct FileHandle {};
     enum { OpenMode_Write=2, OpenMode_Append=4, WriteOptionFlag_Flush=1 };
@@ -75,13 +79,20 @@ namespace nn::fs {
     inline void CreateDirectory(const char*) {}
     inline void DeleteFile(const char*) {}
     inline Result CreateFile(const char*, int) { disk.clear(); return {}; }
-    inline Result OpenFile(FileHandle*, const char*, int) { return {}; }
-    inline Result WriteFile(FileHandle, size_t offset, const char* data, size_t size, int) {
-        assert(offset == disk.size());
+    inline Result OpenFile(FileHandle*, const char*, int mode) {
+        assert(!opened && mode == (OpenMode_Write | OpenMode_Append));
+        ++opens;
+        opened = !failOpen;
+        return {failOpen};
+    }
+    inline Result WriteFile(FileHandle, size_t offset, const char* data, size_t size, int flags) {
+        assert(opened && offset == disk.size() && flags == WriteOptionFlag_Flush);
+        ++writes;
+        if (failWrite) return {1};
         disk.append(data, size);
         return {};
     }
-    inline void CloseFile(FileHandle) {}
+    inline void CloseFile(FileHandle) { assert(opened); opened = false; ++closes; }
 }
 struct Range {
     uintptr_t base, length;
@@ -154,17 +165,24 @@ int main(int argc, char**) {
     assert(compat::gameVersion() == Unknown);
     auto run = [](compat::GameVersion expected, int count=0) {
         legacy = installed = calls = 0;
-        mounts = 0;
+        mounts = opens = closes = writes = 0;
         debug.clear();
         disk.clear();
         hkMain();
+        assert(!opened && opens == mounts && closes == opens);
         assert(mounts == (expected != V100));
         assert(debug.empty() == (expected == V100));
         if (expected != V100)
             assert(debug.find(expected == V130 ? "version=1.3.0" : "version=Unknown") != debug.npos);
+        if (expected == V130) {
+            assert(debug.find("build_id=b424be150a8e7d78701cbe7a439d9ebf00000000000000000000000000000000 ") != debug.npos);
+            assert(debug.find("boot us logStart=30 ") != debug.npos);
+            assert(writes > opens);
+        }
         if (count) {
             assert(debug.find("installed") != debug.npos);
             auto original = [](GameSystem*) {
+                assert(!opened && disk == debug);
                 assert(debug.find("entered") != debug.npos);
                 if (!calls)
                     assert(debug.find("original returned") == debug.npos);
@@ -172,6 +190,8 @@ int main(int argc, char**) {
             };
             GameSystemInit130.callback(original, nullptr);
             assert(debug.find("original returned") != debug.npos);
+            assert(debug.find("boot us heap=123 ") != debug.npos && debug.find(" original=10 ") != debug.npos);
+            assert(!opened && opens == 3 && closes == opens);
             auto first = debug;
             GameSystemInit130.callback(original, nullptr);
             assert(debug == first);
@@ -207,6 +227,20 @@ int main(int argc, char**) {
     game.code.length--;
     run(V130);
     game.code.length++;
+    failOpen = true;
+    opens = closes = writes = 0;
+    debug.clear();
+    hkMain();
+    assert(!opened && opens == 1 && !writes && !closes && disk.empty());
+    assert(debug.find("boot us logStart=") != debug.npos);
+    failOpen = false;
+    failWrite = true;
+    opens = closes = writes = 0;
+    debug.clear();
+    hkMain();
+    assert(!opened && opens == 1 && writes == 1 && closes == 1 && disk.empty());
+    assert(debug.find("boot us logStart=") != debug.npos);
+    failWrite = false;
     assert(sdkEntry130("sdk", address));
     word = 0xa9be4ffc;
     assert(sdkEntry130("sdk", address));

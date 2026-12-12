@@ -29,6 +29,25 @@ target_link_libraries(${PROJECT_NAME} PRIVATE OdysseyHeaders)
 include_directories(src)
 
 include(sys/cmake/module.cmake)
+
+# Apply the version-candidate fix to a build-local copy, leaving sys/ pristine.
+option(LUNAKIT_SAIL_SKIP_RETRIES "Skip redundant sail version probes and their diagnostics" ON)
+if(USE_SAIL AND LUNAKIT_SAIL_SKIP_RETRIES)
+    set(sail_source src/hk/sail/detail.cpp)
+    set(sail_patch "${PROJECT_SOURCE_DIR}/tools/patches/hakkun-sail-candidates.patch")
+    set(sail_work "${PROJECT_BINARY_DIR}/sail-patched")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${sail_patch}")
+    configure_file("sys/hakkun/${sail_source}" "${sail_work}/hakkun/${sail_source}" COPYONLY)
+    execute_process(COMMAND git apply --no-index "${sail_patch}"
+                    WORKING_DIRECTORY "${sail_work}" RESULT_VARIABLE patch_result)
+    get_target_property(hakkun_sources LibHakkun SOURCES)
+    if(NOT patch_result EQUAL 0 OR NOT sail_source IN_LIST hakkun_sources)
+        message(FATAL_ERROR "Check the sail candidate patch against the Hakkun revision in sys/")
+    endif()
+    list(REMOVE_ITEM hakkun_sources "${sail_source}")
+    set_property(TARGET LibHakkun PROPERTY SOURCES ${hakkun_sources} "${sail_work}/hakkun/${sail_source}")
+endif()
+
 include(sys/cmake/deploy.cmake)
 include(sys/cmake/sail.cmake)
 usesail(${PROJECT_NAME})

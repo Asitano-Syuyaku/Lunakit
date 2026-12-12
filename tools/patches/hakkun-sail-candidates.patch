@@ -1,0 +1,25 @@
+--- a/hakkun/src/hk/sail/detail.cpp
++++ b/hakkun/src/hk/sail/detail.cpp
+@@ -210,10 +210,6 @@
+                     HK_ABORT("UnresolvedSymbol: %s (Immediate_WrongVersion)", cast<const char*>(destSymbol));
+                 }
+-            } else {
+-                if (IsPreCalc) {
+-                    diag::logLine("hk::sail: UnresolvedSymbol: %08x (Immediate_WrongVersion)", *destSymbol);
+-                } else {
+-                    diag::logLine("hk::sail: UnresolvedSymbol: %s (Immediate_WrongVersion)", cast<const char*>(destSymbol));
+-                }
+-            }
++            }
++            // A non-fatal version miss is normal while probing alternatives.
++            // The caller reports an error if none of the candidates resolve.
+         }
+@@ -310,4 +306,8 @@
+             for (fs32 i = 0; i < sym->numCandidates; i++) {
+                 SymbolEntry& cur = cast<SymbolEntry*>(uintptr_t(gSymbols) + sym->offsetToCandidates)[i];
++                // Already tried above for this version.
++                if (cur.getType() == Symbol::Type_Immediate)
++                    continue;
++
+                 cur.apply(false, out, destSymbol);
+                 if (*out)

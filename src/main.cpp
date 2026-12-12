@@ -10,6 +10,7 @@
 #include "hk/hook/Replace.h"
 #include "hk/hook/Trampoline.h"
 #include "hk/svc/api.h"
+#include "hk/svc/cpu.h"
 
 #include "nn/fs/fs_directories.h"
 #include "nn/fs/fs_files.h"
@@ -475,31 +476,73 @@ HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void 
 namespace {
 constexpr char bootPath[] = "lk130:/lunakit130/boot.log";
 bool bootFileReady;
+bool bootFileOpen;
+nn::fs::FileHandle bootFile;
 size_t bootOffset;
+uint64_t bootWriteTicks;
 
-template <typename... Args>
-void bootLog(const char* format, Args... args) {
-    char line[384];
-    if constexpr (sizeof...(args) == 0)
-        std::snprintf(line, sizeof(line), "%s", format);
-    else
-        std::snprintf(line, sizeof(line), format, args...);
-    const size_t size = std::strlen(line);
+unsigned long bootUs(uint64_t ticks) {
+    return ticks * 1000000 / hk::svc::getSystemTickFrequency();
+}
+
+struct BootTimer {
+    uint64_t start = hk::svc::getSystemTick();
+
+    unsigned long lapUs() {
+        const auto now = hk::svc::getSystemTick();
+        const auto elapsed = now - start;
+        start = now;
+        return bootUs(elapsed);
+    }
+};
+
+struct InitTimes {
+    unsigned long heap, logger, imgui, helpers, gui;
+};
+
+// Reuse one handle per install phase, never across the game's own initialization.
+void closeBootLog() {
+    if (bootFileOpen) {
+        nn::fs::CloseFile(bootFile);
+        bootFileOpen = false;
+    }
+}
+
+void writeBootLine(const char* line, size_t size) {
     hk::svc::OutputDebugString(line, size);
     if (!bootFileReady)
         return;
 
-    nn::fs::FileHandle file;
-    if (nn::fs::OpenFile(&file, bootPath, nn::fs::OpenMode_Write | nn::fs::OpenMode_Append)
-            .GetInnerValueForDebug()) {
+    const auto start = hk::svc::getSystemTick();
+    if (!bootFileOpen) {
+        if (nn::fs::OpenFile(&bootFile, bootPath, nn::fs::OpenMode_Write | nn::fs::OpenMode_Append)
+                .GetInnerValueForDebug()) {
+            bootFileReady = false;
+            return;
+        }
+        bootFileOpen = true;
+    }
+    // Keep the last diagnostic on disk even if the next hook fails to return.
+    const auto result = nn::fs::WriteFile(bootFile, bootOffset, line, size,
+        nn::fs::WriteOption::CreateOption(nn::fs::WriteOptionFlag_Flush));
+    bootWriteTicks += hk::svc::getSystemTick() - start;
+    if (result.GetInnerValueForDebug()) {
         bootFileReady = false;
+        closeBootLog();
         return;
     }
-    const auto result = nn::fs::WriteFile(file, bootOffset, line, size,
-        nn::fs::WriteOption::CreateOption(nn::fs::WriteOptionFlag_Flush));
-    nn::fs::CloseFile(file);
-    bootFileReady = !result.GetInnerValueForDebug();
     bootOffset += size;
+}
+
+template <typename... Args>
+void bootLog(const char* format, Args... args) {
+    if constexpr (sizeof...(args) == 0) {
+        writeBootLine(format, std::strlen(format));
+    } else {
+        char line[384];
+        std::snprintf(line, sizeof(line), format, args...);
+        writeBootLine(line, std::strlen(line));
+    }
 }
 
 void startBootLog(const char* version) {
@@ -508,13 +551,17 @@ void startBootLog(const char* version) {
     const auto* name = main ? main->getVersionName() : nullptr;
     char hex[65] = "unavailable";
     if (id) {
-        for (size_t i = 0; i < 32; ++i)
-            std::snprintf(hex + i * 2, 3, "%02x", unsigned(id[i]));
+        constexpr char digits[] = "0123456789abcdef";
+        for (size_t i = 0; i < 32; ++i) {
+            hex[i * 2] = digits[id[i] >> 4];
+            hex[i * 2 + 1] = digits[id[i] & 15];
+        }
     }
     nn::fs::MountSdCardForDebug("lk130");
     nn::fs::CreateDirectory("lk130:/lunakit130");
     nn::fs::DeleteFile(bootPath);
     bootOffset = 0;
+    bootWriteTicks = 0;
     bootFileReady = !nn::fs::CreateFile(bootPath, 0).GetInnerValueForDebug();
     bootLog("[LunaKit] hkMain version=%s main=0x%lx build_id=%s sail=%s index=%d\n",
             version, main ? main->text().start() : 0UL, hex, name ? name : "unavailable",
@@ -586,7 +633,8 @@ HkTrampoline UpdateLunaKit130 = [](TrampolineStatic(), HakoniwaSequence* sequenc
     DevGuiManager::instance()->update();
 };
 
-bool initCommon130() {
+bool initCommon130(InitTimes& times) {
+    BootTimer timer;
     auto* parent = al::getStationedHeap();
     if (parent)
         lkHeap = sead::ExpHeap::create(10_MB, "LunaKitHeap", parent, 8, sead::Heap::cHeapDirection_Forward, false);
@@ -595,6 +643,7 @@ bool initCommon130() {
         return false;
     }
     lkHeap->enableLock(true);
+    times.heap = timer.lapUs();
     const auto socket = hk::util::lookupSymbol<"_ZN2nn6socket10InitializeEPvmmi">();
     if (sdkEntry130("DisableSocketInit", socket)) {
         nn::nifm::Initialize();
@@ -608,11 +657,13 @@ bool initCommon130() {
         }
     }
 
+    times.logger = timer.lapUs();
     if (!hk::gfx::ImGuiBackendNvn::instance()->getDevice()) {
         bootLog("[LunaKit] GUI skipped: missing NVN device\n");
         return false;
     }
     imgui::setup(lkHeap);
+    times.imgui = timer.lapUs();
 
     // Same order as 1.0.0: the helpers exist before the collision and
     // execute-list hooks, which read the collision shader from ShaderHelper.
@@ -620,6 +671,7 @@ bool initCommon130() {
     ShaderHelper::createInstance(lkHeap);
     bootLog("[LunaKit] collision and execute hooks %s\n",
             lunakit::installCollisionAndExecute130() ? "installed" : "skipped");
+    times.helpers = timer.lapUs();
 
     DevGuiManager::createInstance(lkHeap);
     auto* gui = DevGuiManager::instance();
@@ -630,6 +682,7 @@ bool initCommon130() {
     }
     STAS::createInstance(lkHeap);
     GhostManager::createInstance(lkHeap);
+    times.gui = timer.lapUs();
     return true;
 }
 
@@ -704,12 +757,19 @@ HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> v
     }
     bootLog("[LunaKit] GameSystem::init entered\n");
     installAllocFailedLogger();
-    const bool ready = initCommon130();
+    InitTimes times{};
+    const bool ready = initCommon130(times);
+    closeBootLog();
+    BootTimer timer;
     orig(system);
+    const auto original = timer.lapUs();
     bootLog("[LunaKit] GameSystem::init original returned\n");
     installAllocFailedLogger();
     if (ready)
         installGui130();
+    bootLog("[LunaKit] boot us heap=%lu logger=%lu imgui=%lu helpers=%lu gui=%lu original=%lu guiHooks=%lu logWritesTotal=%lu\n",
+            times.heap, times.logger, times.imgui, times.helpers, times.gui, original, timer.lapUs(), bootUs(bootWriteTicks));
+    closeBootLog();
 };
 
 void installBootHooks130() {
@@ -758,14 +818,21 @@ extern "C" void hkMain() {
     case compat::GameVersion::Unknown:
         startBootLog("Unknown");
         bootLog("[LunaKit] hooks skipped: unknown version\n");
+        closeBootLog();
         return;
-    case compat::GameVersion::V130:
+    case compat::GameVersion::V130: {
+        BootTimer timer;
 #ifdef LUNAKIT_TAS_DETERMINISM
         TasDeterminism::init(true);
 #endif
         startBootLog("1.3.0");
+        const auto logStart = timer.lapUs();
         installBootHooks130();
+        bootLog("[LunaKit] boot us logStart=%lu bootHooks=%lu logWritesTotal=%lu\n",
+                logStart, timer.lapUs(), bootUs(bootWriteTicks));
+        closeBootLog();
         return;
+    }
     case compat::GameVersion::V100:
 #ifdef LUNAKIT_TAS_DETERMINISM
         TasDeterminism::init(false);
