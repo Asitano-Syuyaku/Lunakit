@@ -1,6 +1,7 @@
 #pragma once
 
-#include "sead/container/seadPtrArray.h"
+#include <array>
+#include <string_view>
 
 class DevGuiManager;  // Forward declaration (include is in cpp file)
 
@@ -15,7 +16,7 @@ enum PrimMenuCategories {
 
 class PrimMenuEntry {
 public:
-    PrimMenuEntry(bool initState, const char* name, PrimMenuCategories category, bool dependency) {
+    constexpr PrimMenuEntry(bool initState, const char* name, PrimMenuCategories category, bool dependency) {
         mValue = initState;
         mName = name;
         mCategory = category;
@@ -32,7 +33,7 @@ public:
     void toggleValue() { mValue = !mValue; }
 
     // Name related functions
-    const char* getName() { return mName; }
+    constexpr const char* getName() const { return mName; }
 
     PrimMenuCategories getCategory() { return mCategory; }
 
@@ -41,27 +42,70 @@ public:
 private:
     bool mValue = false;
     bool mIsDependent = false;
-    const char* mName = nullptr;
     PrimMenuCategories mCategory = PrimMenuCat_NONE;
+    const char* mName = nullptr;
 };
 
 // Main class holding all settings
 class PrimMenuSettings {
+    // Save keys are positional. Keep registration order stable.
+    static constexpr auto defaults = std::to_array<PrimMenuEntry>({
+        {false, "Is Enabled", PrimMenuCat_NONE, false},
+        {false, "Player Axis", PrimMenuCat_PLAYER, false},
+        {false, "World Axis", PrimMenuCat_PLAYER, false},
+        {false, "Player Front", PrimMenuCat_PLAYER, false},
+        {false, "Player Velocity (XZ)", PrimMenuCat_PLAYER, false},
+        {false, "Player Velocity (XYZ)", PrimMenuCat_PLAYER, false},
+        {false, "Cappy Info", PrimMenuCat_PLAYER, false},
+        {false, "Assist Bubble", PrimMenuCat_PLAYER, false},
+        {false, "Collision", PrimMenuCat_TRIANGLE, false},
+        {false, "Areas", PrimMenuCat_AREA, false},
+        {false, "DeathArea", PrimMenuCat_AREA, true},
+        {false, "RecoveryArea", PrimMenuCat_AREA, true},
+        {false, "CameraArea", PrimMenuCat_AREA, true},
+        {false, "ChangeStageArea", PrimMenuCat_AREA, true},
+        {false, "WarpArea", PrimMenuCat_AREA, true},
+        {false, "WorldEndBorderArea", PrimMenuCat_AREA, true},
+        {false, "WaterArea", PrimMenuCat_AREA, true},
+        {false, "2DMoveArea", PrimMenuCat_AREA, true},
+        {false, "CameraArea2D", PrimMenuCat_AREA, true},
+        {false, "SnapMoveArea", PrimMenuCat_AREA, true},
+        {false, "Draw Sensors", PrimMenuCat_HITSENSOR, false},
+        {false, "Attack", PrimMenuCat_HITSENSOR, true},
+        {false, "Eye", PrimMenuCat_HITSENSOR, true},
+        {false, "NPC", PrimMenuCat_HITSENSOR, true},
+        {false, "Trample", PrimMenuCat_HITSENSOR, true},
+        {false, "Bind", PrimMenuCat_HITSENSOR, true},
+        {false, "Enemy Body", PrimMenuCat_HITSENSOR, true},
+        {false, "Map Obj", PrimMenuCat_HITSENSOR, true},
+        {false, "Player All", PrimMenuCat_HITSENSOR, true},
+        {false, "Hold Obj", PrimMenuCat_HITSENSOR, true},
+        {false, "Misc", PrimMenuCat_HITSENSOR, true},
+    });
+
 public:
+    struct Key {
+        unsigned index;
+        consteval Key(const char* name) : index(0) {
+            for (const auto& entry : defaults) {
+                if (std::string_view(entry.getName()) == name)
+                    return;
+                ++index;
+            }
+            __builtin_unreachable(); // Unknown literal is a compile-time error.
+        }
+    };
     PrimMenuSettings(DevGuiManager* parent);
 
-    PrimMenuEntry* getSettingEntry(int idx) { return mSettings.at(idx); }
+    PrimMenuEntry* getSettingEntry(int idx) { return &mSettings[idx]; }
 
     PrimMenuEntry* getSettingEntryInCat(int idx, PrimMenuCategories cat);
-    PrimMenuEntry* getSettingEntryByName(const char* name);
+    PrimMenuEntry* getSettingEntryByName(Key key) { return &mSettings[key.index]; }
 
     int getTotalSettings() { return mSettings.size(); }
 
     int getTotalSettingsInCat(PrimMenuCategories cat);
 
 private:
-    void registerNewSetting(bool isEnabledByDefault, const char* settingName, PrimMenuCategories cat, bool dependency);
-
-    DevGuiManager* mParent;
-    sead::PtrArray<PrimMenuEntry> mSettings;
+    std::array<PrimMenuEntry, defaults.size()> mSettings = defaults;
 };
