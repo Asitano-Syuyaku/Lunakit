@@ -58,6 +58,7 @@ static_assert(offsetof(TempSaveData, mWorldValues) == 0x20);
 static_assert(offsetof(GameProgressData, mHomeStatus) == 0x34);
 static_assert(offsetof(GameProgressData, mIsFirstTimeWorld) == 0x48);
 static_assert(offsetof(GameProgressData, mWaterfallWorldProgress) == 0x50);
+static_assert(offsetof(PlayerActorHakoniwa, mRippleGenerator) == 0x278);
 
 template<class T>
 T& field(void* obj, unsigned offset) {
@@ -171,7 +172,7 @@ struct SceneEntry {
     TalkState talk;
     Text<> sourceStage;
     int requestScenario, coins, hp;
-    bool hasHp, maxUp, forced, hasSeed, hasCamera;
+    bool hasHp, maxUp, forced, hasSeed, hasCamera, seedApplied;
     u32 seed[4];
     u8 cameraPlayed[16];
     Text<> stage, start, checkpoint, checkpointStage, restart, previous, returnId;
@@ -252,11 +253,16 @@ void startStage(GameDataHolder* holder, const char* stage, int scenario) {
     current = {};
     // GameDataHolder::startStage is before placement and actor initialization.
     // Restoring only the first-movement RNG cannot undo their random choices.
-    const bool resume = seedPending.exchange(false, std::memory_order_acquire);
-    const bool same = resume && initSeed.file == file && initSeed.scenario == scenario && !strcmp(initSeed.stage.value, stage);
+    // Only the requested load may consume the one-shot seed and camera
+    // state. End All cancels an outstanding request.
+    const bool same = seedPending.load(std::memory_order_acquire) && initSeed.file == file &&
+                      initSeed.scenario == scenario && !strcmp(initSeed.stage.value, stage) &&
+                      seedPending.exchange(false, std::memory_order_acquire);
     if (auto* random = TasRandom::state()) {
-        if (same)
+        if (same) {
             memcpy(random, initSeed.words, sizeof(initSeed.words));
+            current.seedApplied = true;
+        }
         memcpy(current.seed, random, sizeof(current.seed));
         current.hasSeed = true;
     }
@@ -429,7 +435,7 @@ struct MovementTrace {
         ++sites[i].count;
     }
 
-    void compare(const MovementTrace& ref, const u32* start) const {
+    bool orderDiffers(const MovementTrace& ref, const u32* start) const {
         unsigned prefix = 0;
         while (prefix < draws && prefix < ref.draws && prefix < sizeof(order)) {
             const unsigned a = order[prefix], b = ref.order[prefix];
@@ -441,6 +447,8 @@ struct MovementTrace {
                     "start=%08x,%08x,%08x,%08x nerve=%s/%s\n",
                     hooked, ref.hooked, draws, ref.draws, dropped, ref.dropped, prefix,
                     start[0], start[1], start[2], start[3], nerve ? nerve : "-", ref.nerve ? ref.nerve : "-");
+        if (prefix == draws && prefix == ref.draws)
+            return false;
         Logger::log("Rewind: rng camera pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g at=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
                     pos.x, pos.y, pos.z, ref.pos.x, ref.pos.y, ref.pos.z,
                     at.x, at.y, at.z, ref.at.x, ref.at.y, ref.at.z);
@@ -461,6 +469,8 @@ struct MovementTrace {
         for (unsigned i = 0; i < ref.used; ++i)
             if (find(ref.sites[i].path) == used)
                 report(ref.sites[i].path);
+        // A truncated or unavailable trace cannot establish a different order.
+        return hooked && ref.hooked && !dropped && !ref.dropped && prefix < sizeof(order);
     }
 };
 
@@ -584,6 +594,26 @@ struct PadState {
     }
 };
 
+// PlayerRippleGenerator (100: 461400, 130: 404210) allocates two hand
+// positions and a Spine1 quaternion without initializing their contents.
+// updateAndGenerate reads them before writing them. A spine delta > 20
+// degrees alone consumes three global draws, before the birds pick actions.
+// Resolve these scene-owned buffers afresh on each side of the reload.
+struct RippleBuffers {
+    void* hands;
+    void* spine;
+};
+
+RippleBuffers getRippleBuffers() {
+    auto* actor = tryGetPlayerActor();
+    if (!actor || strcmp(typeid(*actor).name(), typeid(PlayerActorHakoniwa).name()))
+        return {};
+    auto* generator = static_cast<PlayerActorHakoniwa*>(actor)->mRippleGenerator;
+    if (!generator || field<const al::LiveActor*>(generator, 0) != actor)
+        return {};
+    return {field<void*>(generator, 0x40), field<void*>(generator, 0x48)};
+}
+
 const char* saveError(const u8* data) {
     // ByamlIter verifies the header. The game's reader resets empty files
     // (IsPlayDemoOpening), so such a file cannot be a restore point.
@@ -600,8 +630,15 @@ const char* saveError(const u8* data) {
 struct STAS::Snapshot {
     SceneEntry entry;
     Temporary temporary;
+    struct {
+        // Preserve the original bit patterns, even for non-finite floats.
+        u8 hands[0x18], spine[0x10];
+        bool present;
+    } ripple;
 #ifdef LUNAKIT_TAS_DETERMINISM
     MovementTrace trace;
+    u32 endInitRandom[4];
+    bool hasEndInitRandom;
 #endif
     struct Observation {
         s64 frame;
@@ -611,7 +648,7 @@ struct STAS::Snapshot {
         const char* nerve;
         bool player;
     } after;
-    bool recorded, initMatched;
+    bool recorded, initMatched, seedMatched;
     int arrivalWorld;
     TalkState talk;
     GameDataFile* file;
@@ -631,6 +668,10 @@ struct STAS::Snapshot {
     u32 speed, until;
     bool done;
     PadState pads[2];
+
+    const char* entryError() const;
+    bool restoreRipple() const;
+    void checkInit(const STAS& tas, const void* random, bool direct);
 
     const char* unsafeArrival(GameDataHolder* holder) const {
         // The hole flag is a separate test immediately after H1.
@@ -670,18 +711,125 @@ struct STAS::Snapshot {
     }
 };
 
+const char* STAS::Snapshot::entryError() const {
+    if (strcmp(entry.stage.value, current.stage.value))
+        return "stage";
+    if (entry.scenario != current.scenario)
+        return "scenario";
+    if (entry.warp != current.warp)
+        return "arrival";
+    if (entry.request && !entry.warp && strcmp(entry.placement.value, current.placement.value))
+        return "placement";
+    if (strcmp(entry.start.value, current.start.value))
+        return "start";
+    if (strcmp(entry.checkpoint.value, current.checkpoint.value))
+        return "checkpoint";
+    if (strcmp(entry.restart.value, current.restart.value))
+        return "restart";
+    return nullptr;
+}
+
+bool STAS::Snapshot::restoreRipple() const {
+    if (!ripple.present)
+        return true;
+    const auto buffers = getRippleBuffers();
+    if (!buffers.hands || !buffers.spine)
+        return false;
+#ifdef LUNAKIT_TAS_DETERMINISM
+    Logger::log("Rewind: ripple frame=%u spine-diff=%d hands-diff=%d\n", static_cast<u32>(frame + 1),
+                memcmp(buffers.spine, ripple.spine, sizeof(ripple.spine)) != 0,
+                memcmp(buffers.hands, ripple.hands, sizeof(ripple.hands)) != 0);
+#endif
+    memcpy(buffers.hands, ripple.hands, sizeof(ripple.hands));
+    memcpy(buffers.spine, ripple.spine, sizeof(ripple.spine));
+    return true;
+}
+
+void STAS::Snapshot::checkInit([[maybe_unused]] const STAS& tas, const void* live, bool direct) {
+    // Compare before restoring the movement seed. A later difference does
+    // not imply startStage missed the request.
+    seedMatched = !entry.hasSeed || (current.hasSeed && (!direct || current.seedApplied) &&
+                                    !memcmp(current.seed, entry.seed, sizeof(entry.seed)));
+    initMatched = !memcmp(live, random, sizeof(random));
+#ifdef LUNAKIT_TAS_DETERMINISM
+    const int endMatch = hasEndInitRandom && tas.mHasEndInitRandom
+        ? int(!memcmp(tas.mEndInitRandom, endInitRandom, sizeof(endInitRandom))) : -1;
+    const auto* words = static_cast<const u32*>(live);
+    Logger::log("Rewind: init frame=%u direct=%d applied=%d seed-match=%d end-init-match=%d "
+                "entry=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x\n",
+                static_cast<u32>(frame + 1), direct, current.seedApplied, seedMatched, endMatch,
+                words[0], words[1], words[2], words[3], random[0], random[1], random[2], random[3]);
+    if (!seedMatched || !initMatched || endMatch == 0) {
+        const auto* end = tas.mEndInitRandom;
+        Logger::log("Rewind: startStage=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x "
+                    "endInit=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x\n",
+                    current.seed[0], current.seed[1], current.seed[2], current.seed[3],
+                    entry.seed[0], entry.seed[1], entry.seed[2], entry.seed[3],
+                    end[0], end[1], end[2], end[3],
+                    endInitRandom[0], endInitRandom[1], endInitRandom[2], endInitRandom[3]);
+    }
+#endif
+}
+
 void STAS::clearCheckpoints() {
 #ifdef LUNAKIT_TAS_DETERMINISM
     endMovementTrace();
 #endif
     seedPending.store(false, std::memory_order_release);
     mFirstMovement = nullptr;
+    mRecordedThrough = mExpectedFrame = mDivergedAt = -1;
     mCheckpoints.clear(&history);
+}
+
+void STAS::expectNextCheckpoint(u32 frame) {
+    const auto* next = mCheckpoints.after(frame);
+    mExpectedFrame = next ? static_cast<s64>(next->frame) : -1;
+}
+
+void STAS::markDivergence(s64 frame, const char* reason) {
+    if (mDivergedAt >= 0)
+        return;
+    mDivergedAt = frame;
+    Logger::log("Rewind: path diverged frame=%lld reason=%s expected=%lld\n",
+                static_cast<long long>(frame), reason, static_cast<long long>(mExpectedFrame));
+}
+
+// A normal scene change during replay may cross a recorded checkpoint.
+// Keep the original save, inputs and observations. Restore only the scratch
+// history that the game left uninitialized, then verify this movement too.
+bool STAS::replayBoundary(Timeline::Entry* point, GameDataHolder* holder, const void* random) {
+    auto& s = point->state;
+    const char* error = s.entryError();
+    if (!error && (!s.sceneStart || !s.recorded || s.file != holder->getGameDataFile() ||
+                   s.slot != holder->getPlayingFileId() || s.entry.miss != current.miss ||
+                   strcmp(s.entry.sourceStage.value, current.sourceStage.value)))
+        error = "scene-entry";
+    if (!error && (s.cursor != mScript->cursor() || s.next != mNextFrame))
+        error = "script-cursor";
+    if (!error && !s.restoreRipple())
+        error = "ripple-buffers";
+    if (error) {
+        markDivergence(point->frame, error);
+        return false;
+    }
+    s.checkInit(*this, random, false);
+    expectNextCheckpoint(point->frame);
+    mFirstMovement = &s;
+#ifdef LUNAKIT_TAS_DETERMINISM
+    beginMovementTrace();
+#endif
+    return true;
 }
 
 bool STAS::captureCheckpoint(bool first) {
     LK_SCOPE(STAS_captureCheckpoint);
     const u32 frame = static_cast<u32>(mCurFrame + 1);
+    if (mDivergedAt >= 0)
+        return false;
+    if (mExpectedFrame >= 0 && mCurFrame >= mExpectedFrame) {
+        markDivergence(mExpectedFrame, "missed-scene");
+        return false;
+    }
     auto fail = [frame](const char* reason) {
         Logger::log("TAS checkpoint failed frame=%u reason=%s\n", frame, reason);
         return false;
@@ -699,6 +847,16 @@ bool STAS::captureCheckpoint(bool first) {
     auto* random = TasRandom::state();
     if (!random)
         return fail("no-rng");
+    if (first && (mExpectedFrame >= 0 || frame <= mRecordedThrough)) {
+        if (frame && frame <= mCheckpoints.evictedThrough())
+            return false; // History gap. Wait for the first retained boundary.
+        auto* point = mCheckpoints.atOrBefore(frame);
+        if (frame != mExpectedFrame || !point || point->frame != frame) {
+            markDivergence(frame, "unexpected-scene");
+            return false;
+        }
+        return replayBoundary(point, holder, random);
+    }
     const int slot = holder->getPlayingFileId();
     if (slot < 0 || slot >= 5)
         return fail("invalid-slot");
@@ -828,8 +986,16 @@ bool STAS::captureCheckpoint(bool first) {
     }
     memcpy(s.random, random, sizeof(s.random));
     if (first) {
+        const auto buffers = getRippleBuffers();
+        if (buffers.hands && buffers.spine) {
+            memcpy(s.ripple.hands, buffers.hands, sizeof(s.ripple.hands));
+            memcpy(s.ripple.spine, buffers.spine, sizeof(s.ripple.spine));
+            s.ripple.present = true;
+        }
         mFirstMovement = &s;
 #ifdef LUNAKIT_TAS_DETERMINISM
+        s.hasEndInitRandom = mHasEndInitRandom;
+        memcpy(s.endInitRandom, mEndInitRandom, sizeof(s.endInitRandom));
         beginMovementTrace();
 #endif
     }
@@ -936,20 +1102,8 @@ bool STAS::restorePlayback() {
         return fail("no-holder");
     if (holder->getGameDataFile() != s.file)
         return fail("file-changed");
-    if (strcmp(s.entry.stage.value, current.stage.value))
-        return fail("stage");
-    if (s.entry.scenario != current.scenario)
-        return fail("scenario");
-    if (s.entry.warp != current.warp)
-        return fail("arrival");
-    if (s.entry.request && !s.entry.warp && strcmp(s.entry.placement.value, current.placement.value))
-        return fail("placement");
-    if (strcmp(s.entry.start.value, current.start.value))
-        return fail("start");
-    if (strcmp(s.entry.checkpoint.value, current.checkpoint.value))
-        return fail("checkpoint");
-    if (strcmp(s.entry.restart.value, current.restart.value))
-        return fail("restart");
+    if (const char* reason = s.entryError())
+        return fail(reason);
     Addons pairs[2][2];
     al::NpadController* pads[2] = {};
     for (int i = 0; i < (s.separate ? 2 : 1); ++i) {
@@ -962,6 +1116,11 @@ bool STAS::restorePlayback() {
             if (s.pads[i].motion[j].present && !pairs[i][j].find(pads[i], j))
                 return fail(i ? "motion-pad2" : "motion-pad1");
     }
+    if (s.sceneStart && !s.restoreRipple())
+        return fail("ripple-buffers");
+    // This load has reached movement. An unclaimed request must never
+    // apply to a later natural visit to the same stage.
+    seedPending.store(false, std::memory_order_release);
     for (int i = 0; i < (s.separate ? 2 : 1); ++i) {
         mPrevButtons[i] = s.previous[i];
         if (s.pads[i].synthetic) {
@@ -973,6 +1132,12 @@ bool STAS::restorePlayback() {
         s.pads[i].write(pads[i], pairs[i]);
     }
     s.talk.write(s.file);
+    // Record the old high-water mark once per restore, not once per tick.
+    // A bad replay must not extend the trusted part of the route.
+    if (!hasRewindDivergence() && mCurFrame > mRecordedThrough)
+        mRecordedThrough = mCurFrame;
+    mDivergedAt = -1;
+    expectNextCheckpoint(mResume->frame);
     mCurFrame = s.frame;
     mNextFrame = s.next;
     mScript->restoreCursor(s.cursor);
@@ -987,7 +1152,7 @@ bool STAS::restorePlayback() {
     Logger::log("Rewind: resume frame=%u stage=%s scenario=%d start=%s placement=%s warp=%d\n",
                 mResume->frame, current.stage.value, current.scenario, current.start.value, current.placement.value, current.warp);
     if (s.sceneStart) {
-        s.initMatched = !memcmp(random, s.random, sizeof(s.random));
+        s.checkInit(*this, random, true);
         mFirstMovement = &s;
     }
     memcpy(random, s.random, sizeof(s.random));
@@ -1007,8 +1172,11 @@ void STAS::finishFirstMovement() {
     auto& s = *mFirstMovement;
     mFirstMovement = nullptr;
     auto* random = TasRandom::state();
-    if (!random || !mScript)
+    if (!random || !mScript) {
+        if (s.recorded)
+            markDivergence(s.frame + 1, "missing-observation");
         return;
+    }
     Snapshot::Observation now{};
     now.frame = mCurFrame;
     now.cursor = mScript->cursor();
@@ -1029,7 +1197,10 @@ void STAS::finishFirstMovement() {
     const auto& ref = s.after;
     const bool same = now.frame == ref.frame && now.cursor == ref.cursor && now.player == ref.player &&
                       !memcmp(now.random, ref.random, sizeof(now.random)) &&
-                      !memcmp(&now.position, &ref.position, sizeof(now.position));
+                      !memcmp(&now.position, &ref.position, sizeof(now.position)) &&
+                      !memcmp(&now.velocity, &ref.velocity, sizeof(now.velocity)) && now.nerve == ref.nerve;
+    if (!s.seedMatched || !s.initMatched || !same)
+        markDivergence(s.frame + 1, !s.seedMatched ? "start-seed" : !s.initMatched ? "init-rng" : "first-movement");
     Logger::log("Rewind: first movement match=%d init-rng=%d frame=%lld/%lld cursor=%llu/%llu "
                 "rng=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x player=%d/%d pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
                 same, s.initMatched, static_cast<long long>(now.frame), static_cast<long long>(ref.frame),
@@ -1037,16 +1208,16 @@ void STAS::finishFirstMovement() {
                 now.random[0], now.random[1], now.random[2], now.random[3],
                 ref.random[0], ref.random[1], ref.random[2], ref.random[3], now.player, ref.player,
                 now.position.x, now.position.y, now.position.z, ref.position.x, ref.position.y, ref.position.z);
-    if (same)
-        return;
-    // Only on a mismatch: what the player was doing, and how each run entered the scene.
-    Logger::log("Rewind: first movement player vel=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g nerve=%s/%s\n",
-                now.velocity.x, now.velocity.y, now.velocity.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
-                now.nerve ? now.nerve : "-", ref.nerve ? ref.nerve : "-");
-    logEntryDifference(s.entry);
+    if (!same) {
+        Logger::log("Rewind: first movement player vel=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g nerve=%s/%s\n",
+                    now.velocity.x, now.velocity.y, now.velocity.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
+                    now.nerve ? now.nerve : "-", ref.nerve ? ref.nerve : "-");
+        logEntryDifference(s.entry);
+    }
 #ifdef LUNAKIT_TAS_DETERMINISM
-    if (memcmp(now.random, ref.random, sizeof(now.random)))
-        movementTrace.compare(s.trace, s.random);
+    // An equal final RNG can hide two consumers trading places.
+    if (movementTrace.orderDiffers(s.trace, s.random))
+        markDivergence(s.frame + 1, "rng-order");
 #endif
 }
 
@@ -1106,7 +1277,6 @@ bool STAS::installCheckpointHooks(bool v130) {
     return true;
 }
 
-// Outside the host-tested ranges: Restart Scene / Reload Scene entry point.
 bool STAS::canRestartScene() {
     if (!isRunning() || rewinding() || mCurFrame < 0)
         return false;
@@ -1116,7 +1286,9 @@ bool STAS::canRestartScene() {
 void STAS::restartScene() {
     if (!canRestartScene())
         return Logger::log("Restart scene: no checkpoint for the current scene\n");
-    const u32 frame = mCheckpoints.atOrBefore(static_cast<u32>(mCurFrame))->frame;
+    // Don't jump into a later original scene that this replay never entered.
+    const auto limit = mExpectedFrame >= 0 && mCurFrame >= mExpectedFrame ? mExpectedFrame - 1 : mCurFrame;
+    const u32 frame = mCheckpoints.atOrBefore(static_cast<u32>(limit))->frame;
     Logger::log("Restart scene: checkpoint=%u from frame=%lld\n", frame, static_cast<long long>(mCurFrame));
     mPauseAtTarget = false;
     mKeepSpeedAtTarget = mRestartKeepsSpeed;

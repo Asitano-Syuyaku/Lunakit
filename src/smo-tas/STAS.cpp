@@ -51,6 +51,9 @@
 #include "helpers/fsHelper.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/Script.h"
+#ifdef LUNAKIT_TAS_DETERMINISM
+#include "smo-tas/TasRandom.h"
+#endif
 
 // Shared offsets confirmed by the 1.3.0 controller probes.
 static_assert(offsetof(al::NpadController, mPadHold) == 0x114);
@@ -1001,6 +1004,14 @@ void STAS::tryKillForRewind() {
 
 void STAS::stageInitialized(al::Scene* scene) {
     mInitialStage = scene;
+#ifdef LUNAKIT_TAS_DETERMINISM
+    // Published with the scene. This is the entry to Scene::endInit,
+    // before appear and any wait for the first movement.
+    auto* random = TasRandom::state();
+    mHasEndInitRandom = random != nullptr;
+    if (random)
+        memcpy(mEndInitRandom, random, sizeof(mEndInitRandom));
+#endif
     mStartTasks.fetch_or(NewStage, std::memory_order_release);
 }
 

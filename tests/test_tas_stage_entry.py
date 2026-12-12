@@ -116,7 +116,7 @@ struct STAS {
     u32 mTarget=0;bool mRestored=false;
     bool restoreGame(GameDataHolder*);
 };
-''' + between("struct STAS::Snapshot", "void STAS::clearCheckpoints") + between(
+''' + between("struct STAS::Snapshot", "const char* STAS::Snapshot::entryError") + between(
     "bool STAS::restoreGame", "bool STAS::waitingForPlacement") + r'''
 int main(){
     for(auto* version:{&compat::layout100,&compat::layout130})for(bool warp:{false,true}){
@@ -181,11 +181,18 @@ int main(){
         assert(field<int>(file,layout->GameDataFile_mPrevWorldId)==7);
         assert(field<int>(file,layout->GameDataFile_mScenarioNoPlacement)==1);
         TasRandom::words[2]=1234;
+        startStage(&holder,name,2);
+        assert(seedPending && !current.seedApplied && TasRandom::words[2]==1234);
         startStage(&holder,name,1);
-        assert(TasRandom::words[2]==42 && !seedPending && current.warp==warp);
+        assert(TasRandom::words[2]==42 && current.seedApplied && !seedPending && current.warp==warp);
         TasRandom::words[2]=9;
         startStage(&holder,name,1);
-        assert(TasRandom::words[2]==9); // seed consumed once
+        assert(!current.seedApplied && TasRandom::words[2]==9); // seed consumed once
+        // A second restore uses the immutable original, not current.
+        holder.mIsStageChanging=false;
+        assert(tas.restoreGame(&holder));
+        startStage(&holder,name,1);
+        assert(current.seedApplied && !seedPending && TasRandom::words[2]==42);
     }
 }
 '''

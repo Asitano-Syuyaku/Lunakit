@@ -202,6 +202,14 @@ bool WindowTAS::tryUpdateWinDisplay() {
         editing = false;
         ImGui::Text("Rewinding... frame %u / %u", current, tas->target());
     }
+    if (tas->hasRewindDivergence()) {
+        ImGui::TextColored(ImVec4(1.f, 0.8f, 0.3f, 1.f), "Replay left the original run at frame %lld",
+                           static_cast<long long>(tas->rewindDivergenceFrame()));
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Play from here on may not match the original run.\n"
+                              "No new checkpoints are saved until the next rewind,\n"
+                              "so Restart Scene keeps using the original ones.");
+    }
 
     return true;
 }

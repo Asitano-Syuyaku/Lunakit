@@ -68,6 +68,14 @@ public:
     bool mRestartKeepsSpeed = false;
     bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }
     u32 target() const { return mTarget; }
+    // -1 while on the recorded route. A missed scene boundary is visible
+    // even if the replay never enters another scene.
+    s64 rewindDivergenceFrame() const {
+        if (mDivergedAt >= 0)
+            return mDivergedAt;
+        return mCurFrame >= mExpectedFrame ? mExpectedFrame : -1;
+    }
+    bool hasRewindDivergence() const { return rewindDivergenceFrame() >= 0; }
     void applyCommand(const Command* cmd);
     void exeUpdate();
     void exeWait() {};
@@ -168,6 +176,16 @@ private:
     Timeline mCheckpoints;
     Timeline::Entry* mResume = nullptr;
     Snapshot* mFirstMovement = nullptr;
+#ifdef LUNAKIT_TAS_DETERMINISM
+    u32 mEndInitRandom[4]{};
+    bool mHasEndInitRandom = false;
+#endif
+    s64 mRecordedThrough = -1;
+    s64 mExpectedFrame = -1;
+    s64 mDivergedAt = -1;
+    void expectNextCheckpoint(u32 frame);
+    void markDivergence(s64 frame, const char* reason);
+    bool replayBoundary(Timeline::Entry* point, GameDataHolder* holder, const void* random);
     void finishFirstMovement();
     bool mRestored = false;
     void clearCheckpoints();

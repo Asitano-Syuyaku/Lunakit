@@ -61,10 +61,22 @@ public:
         return p;
     }
 
+    Entry* after(unsigned frame) const {
+        auto* p = head;
+        if (!p || p->frame <= frame)
+            return nullptr;
+        while (p->next && p->next->frame > frame)
+            p = p->next;
+        return p;
+    }
+
+    unsigned evictedThrough() const { return lastEvicted; }
+
     template<class Heap>
     void clear(Heap* heap) {
         while (head)
             remove(heap, head);
+        lastEvicted = 0;
     }
 
     template<class Heap>
@@ -74,6 +86,7 @@ public:
             return false;
         while ((*p)->next && (*p)->next->frame)
             p = &(*p)->next;
+        lastEvicted = (*p)->frame;
         remove(heap, *p);
         return true;
     }
@@ -81,12 +94,10 @@ public:
     template<class Heap>
     Entry* allocate(Heap* heap, unsigned frame, unsigned payload) {
         static_assert(sizeof(Entry) <= Limit);
-        if ((!frame && head) || payload > maxPayload)
+        // Replaying a boundary must never truncate the original route.
+        if ((head && frame <= head->frame) || payload > maxPayload)
             return nullptr;
         const unsigned size = sizeof(Entry) + payload;
-        // A newly reached boundary replaces any superseded future branch.
-        while (head && head->frame >= frame)
-            remove(heap, head);
         do {
             if (size <= Limit - bytes) {
                 if (void* ptr = heap->tryAlloc(size, alignof(Entry))) {
@@ -113,5 +124,6 @@ private:
 
     Entry* head = nullptr;
     unsigned bytes = 0;
+    unsigned lastEvicted = 0;
 };
 }

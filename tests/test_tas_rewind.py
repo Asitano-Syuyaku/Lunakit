@@ -40,13 +40,15 @@ int main() {
     assert(points.allocate(&heap,300,16) && heap.balance==3);
     assert(points.atOrBefore(199)==zero && zero->data()[15]==42);
     assert(!points.allocate(&heap,400,121) && heap.balance==3);
-    assert(points.allocate(&heap,200,16) && heap.balance==2);
-    assert(points.atOrBefore(400)->frame==200);
+    assert(!points.allocate(&heap,200,16) && !points.allocate(&heap,250,16));
+    assert(heap.balance==3 && points.atOrBefore(400)->frame==300);
+    assert(points.evictedThrough()==100 && points.after(0)->frame==200);
+    assert(points.after(200)->frame==300 && !points.after(300));
     heap.fail=true;
     assert(!points.allocate(&heap,301,16) && heap.balance==1);
     assert(points.atOrBefore(1000)==zero && !points.evict(&heap));
     points.clear(&heap);
-    assert(heap.balance==0 && !points.atOrBefore(0));
+    assert(heap.balance==0 && !points.atOrBefore(0) && !points.evictedThrough());
 }
 """)
     subprocess.run([str(exe)], check=True)

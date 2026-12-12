@@ -41,8 +41,67 @@ for i, version in enumerate((100, 130)):
     assert unpack_from("<11I", image, rng) == get_u32
     wrapper = (0x9228a0, 0x692f20)[i]  # al::getRandom(int)
     assert word(wrapper + 4) == 0xa9017bfd and word(wrapper + 8) == 0x910043fd
+    # ExecuteDirector::execute selects update table zero. Both actor
+    # executors call movement (+0x38), calcAnim (+0x40) is later.
+    update = (0x8918f8, 0x60e3c4)[i]
+    assert word(update - 8) == 0xf9400a68 and word(update - 4) == 0xf9400100
+    for call, slot in [((0x893930, 0x610790)[i], 0x10), ((0x897488, 0x6145f0)[i], 0),
+                       ((0xa5e7a8, 0x614884)[i], 0x38), ((0xa5e8c4, 0x6149b8)[i], 0x38)]:
+        assert word(call - 4) == 0xf9400108 | (slot << 7)
+        assert word(call) == 0xd63f0100
+    assert word((0xa5e8e0, 0x6149d4)[i]) == 0xf9402108
+    # PlayerActorHakoniwa::initPlayer stores the generator at +0x278.
+    # Its ctor stores the owner, then new[]s 24 and 16 bytes at +0x40/+0x48.
+    assert word((0x41bc3c, 0x3be52c)[i]) == 0xf9013e74
+    assert word((0x41f104, 0x3c1bcc)[i]) == (0xf9413e74, 0xf9413e75)[i]
+    assert word((0x461418, 0x404220)[i]) == (0xa9000a61, 0xa9000801)[i]
+    alloc = (0x461450, 0x404260)[i]
+    assert word(alloc) == 0x321d07e0 and word(alloc + 16) == 0xf9002260
+    assert word(alloc + 20) == 0x321c03e0 and word(alloc + 28) == 0xf9002660
+    # updateAndGenerate reads the old Spine1 quaternion, branches over
+    # tryAddRippleRandomBlur at <=20 degrees, then writes the new sample.
+    angle = (0x461778, 0x404578)[i]
+    assert word(angle - 16) == 0xf9402662  # ldr x2, [x19, #0x48]
+    assert word(angle + 8) == 0x1e269001 and word(angle + 16) == 0x5400038d
+    assert word(angle + 0x80) == 0xf9402668
+    assert word((0x46188c, 0x404644)[i]) == 0xf9402268  # hands
+    new_array = (0x72cc38, 0x93e870)[i]
     for call, target in [
+        ((0x4c8708, 0x46e894)[i], (0x923994, 0x693b80)[i]),  # initRandomSeedByString before startStage
+        ((0x92399c, 0x693b88)[i], (0x815d70, 0x58c690)[i]),  # stage name hash
+        (update, (0x893900, 0x610760)[i]),
+        ((0x41bc34, 0x3be524)[i], (0x461400, 0x404210)[i]),
+        (alloc + 12, new_array),
+        (alloc + 24, new_array),
+        ((0x41f2a0, 0x3c1d74)[i], (0x4615b0, 0x4043c0)[i]),
+        ((0x4615f8, 0x404400)[i], (0x9575f4, 0x6c5880)[i]),  # isExistFluidSurface
+        ((0x46170c, 0x40450c)[i], (0x8e0344, 0x6638f0)[i]),  # calcJointQuat
+        (angle, (0x927674, 0x696b30)[i]),
+        (angle + 0x7c, (0x95809c, 0x6c6320)[i]),
+        ((0x9580c8, 0x6c634c)[i], (0x9229d4, 0x693070)[i]),  # getRandomVector
+        ((0x922a04, 0x6930a0)[i], rng),
+        ((0x922a30, 0x6930cc)[i], rng),
+        ((0x922a50, 0x6930ec)[i], rng),
+        ((0x90d8b0, 0x67f608)[i], (0x959640, 0x6c7650)[i]),  # NerveKeeper::update
+        ((0x37d43c, 0x32be38)[i], (0x95b1f0, 0x6c8d40)[i]),  # Bird::exeWait
+        ((0x9597e4, 0x6c7820)[i], (0x9595d4, 0x6c75e0)[i]),
+        ((0x3d1ae8, 0x37caf0)[i], (0x9239b8, 0x693bb0)[i]),  # SmallBirdStateWait
+        ((0x9239cc, 0x693bc4)[i], rng),
+        ((0x90d96c, 0x67f6c4)[i], (0x7ff500, 0x56b090)[i]),  # updatePost
+        ((0x7ff644, 0x56b1bc)[i], (0xa3af6c, 0x56c080)[i]),
+        ((0xa3afc0, 0x56c0c0)[i], (0xa3a8d0, 0x56b9b0)[i]),
+        ((0xa3ad84, 0x56beb0)[i], (0x9e6ce4, 0x762330)[i]),  # requestPlaySe
+        ((0x9e738c, 0x762a3c)[i], wrapper),
+        ((0x9e7678, 0x7626dc)[i], (0x9e7888, 0x762f30)[i]),
+        ((0x9e4ba8, 0x75f134)[i], (0x9ed8f8, 0x769130)[i]),
+        ((0xa96f4c, 0x76cc48)[i], (0xa98a80, 0x76e4c0)[i]),
+        ((0xa98bb4, 0x76e5f0)[i], (0x922804, 0x692e80)[i]),
+        ((0xa98bf0, 0x76e62c)[i], (0x9e2c74, 0x75b910)[i]),
+        ((0x9e2cb8, 0x75b954)[i], (0x922850, 0x692ed0)[i]),
+        ((0x9e2da8, 0x75ba84)[i], (0x922850, 0x692ed0)[i]),
         ((0x9228bc, 0x692f3c)[i], rng),
+        ((0x922820, 0x692e9c)[i], rng),
+        ((0x922870, 0x692ef0)[i], rng),
         ((0x4a4ddc, 0x444e88)[i], wrapper),  # BirdGatheringSpotDirector::execute
         ((0xa98b54, 0x76e59c)[i], wrapper),  # SeRequest::setNew
         ((0xa98b88, 0x76e5c8)[i], wrapper),

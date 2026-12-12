@@ -33,11 +33,15 @@ program = r'''
 using u8=unsigned char;using u32=unsigned;using s64=long long;using u64=unsigned long long;
 struct Logger {
     static inline int calls;
-    static inline std::string last;
+    static inline std::string last, movement;
     static inline std::vector<std::string> trace;
     template<class... Args> static void log(const char* fmt,Args... args) {
-        char text[512]; std::snprintf(text,sizeof(text),fmt,args...); last=text; ++calls;
+        char text[512];
+        if constexpr(sizeof...(args))std::snprintf(text,sizeof(text),fmt,args...);
+        else std::snprintf(text,sizeof(text),"%s",fmt);
+        last=text; ++calls;
         if(last.starts_with("Rewind: rng "))trace.push_back(last);
+        if(last.starts_with("Rewind: first movement match="))movement=last;
     }
 };
 constexpr unsigned MiB=1024*1024;
@@ -143,10 +147,19 @@ namespace TasController {
     auto get(int i){return pads[i];}
 }
 namespace TasRandom {unsigned stateWords[]={1,2,3,4};unsigned* rng=stateWords;auto state(){return rng;}}
-int playerReads=0;int* tryGetPlayerActorHakoniwa(){++playerReads;return &playerReads;}
-int* tryGetPlayerActor(){return &playerReads;}
+namespace al {struct LiveActor {virtual ~LiveActor()=default;};}
+struct PlayerRippleGenerator {
+    const al::LiveActor* owner;
+    u8 pad[0x38];
+    void *hands,*spine;
+};
+struct PlayerActorHakoniwa : al::LiveActor {PlayerRippleGenerator* mRippleGenerator=nullptr;} mario;
+int playerReads=0;
+auto* tryGetPlayerActorHakoniwa(){++playerReads;return &mario;}
+al::LiveActor* actor=&mario;
+auto* tryGetPlayerActor(){return actor;}
 sead::Vector3f pos{10,0,0};
-namespace al {auto getTrans(int*){return pos;}int getQuat(int*){return 20;}sead::Vector3f getVelocity(int*){return {30,0,0};}}
+namespace al {auto getTrans(LiveActor*){return pos;}int getQuat(LiveActor*){return 20;}sead::Vector3f getVelocity(LiveActor*){return {30,0,0};}}
 struct GameDataFile{int mCurrentHealth=2;GameDataFile* getPlayerHitPointData(){return this;}bool ok=true;bool tryWriteByByaml(al::ByamlWriter*){return ok;}} file;
 struct GameDataHolder {
     GameDataFile* playing=&file;int slot=0;bool mIsRequireSave=false,mNextFile=false,mIsStageChanging=false,busy=false;
@@ -162,14 +175,16 @@ bool installed=true;
 constexpr int maxWorlds=20;
 struct Layout {unsigned GameDataFile_mCurrentWorldId=0,PadGyroAddon_mGyroStatus=0;} offsets,*layout=&offsets;
 int world=2;
+''' + between(source,"template<class T>", "// Never retain") + r'''
 template<class T>T& field(GameDataFile*,unsigned){return world;}
 template<class T>T& field(al::PadGyroAddon* g,unsigned){return g->enabled;}
 struct Temporary{u8 banks[2*3*64*256];} atStart;
 std::atomic<bool> seedPending=false;
 struct TalkState{void read(GameDataFile*){}void write(GameDataFile*)const{}};
-struct SceneEntry{struct Text{const char* value="Stage";} stage,start,placement,checkpoint,restart;
-    int scenario=1,nextWorld=2,home=2;bool warp=false,hole=false,request=true;} current;
-void samplePlayerDetail(int*,sead::Vector3f&,const char*&){}
+struct SceneEntry{struct Text{const char* value="Stage";} stage,start,placement,checkpoint,restart,sourceStage;
+    int scenario=1,nextWorld=2,home=2;bool warp=false,hole=false,request=true,miss=false;
+    bool hasSeed=false,seedApplied=false;u32 seed[4]{};} current;
+void samplePlayerDetail(al::LiveActor*,sead::Vector3f&,const char*&){}
 void logEntryDifference(const SceneEntry&){}
 struct Addons {
     sead::AccelerometerAddon* accel;
@@ -243,7 +258,8 @@ struct HkTrampoline {
 ''' + between(source, "struct MovementTrace {", "#endif") + r'''
 #endif
 struct STAS {
-''' + between(header,"    struct Snapshot;", "    bool restoreGame(") + r'''
+''' + between(header,"    s64 rewindDivergenceFrame()", "    void applyCommand(") + between(
+    header,"    struct Snapshot;", "    bool restoreGame(") + r'''
     Script* mScript=&script; s64 mCurFrame=-1,mNextFrame=-1;u64 mPrevButtons[2]{};
     al::NpadController* mMotionControllers[2]{};bool mActiveMotion[2][2]{};
     const char *mCurMarTASer="",*mCurCapTASer="";
@@ -257,6 +273,10 @@ struct STAS {
     al::Scene* mInitialStage=nullptr;
     bool seeking(){return mFinishTasks&Seek;}
     bool isRunning(){return !mReloading;}
+    bool rewinding(){return mReloading || (mFinishTasks & (Seek|Kill));}
+    bool mRestartKeepsSpeed=false;
+    bool canRestartScene();void restartScene();
+    void rewindTo(u32 frame){mTarget=frame;}
     bool isSeparatePlayScene(){return true;}
     bool waitingForPlacement(){return false;}
     struct Mode {bool failed(){return false;}};Mode applyPlayerMode(){return {};}
@@ -272,15 +292,156 @@ struct STAS {
 };
 ''' + between(source, "const char* saveError(", "} // namespace") + between(
     source, "struct STAS::Snapshot", "bool STAS::restoreGame(") + between(
-    source, "bool STAS::restorePlayback()", "bool STAS::installCheckpointHooks") + "\n".join(
+    source, "bool STAS::restorePlayback()", "bool STAS::installCheckpointHooks") + source[
+    source.index("bool STAS::canRestartScene()"):] + "\n".join(
         method(signature) for signature in ["void STAS::stageInitialized(", "bool STAS::resolvePendingStart(",
             "void STAS::beginSeek()", "void STAS::cancelRewind()", "void STAS::exeUpdate()"]) + r'''
+
+// Restore the inputs to the ripple decision, including heap residue. The
+// second scene has a different player, generator and both allocations.
+void rippleBoundary(){
+    STAS t;
+    t.mCurFrame=4057;
+    u32 hands[]={1,2,3,4,5,0x80000000}, spine[]={0x7fc01234,7,8,9};
+    PlayerRippleGenerator original{&mario,{},hands,spine};
+    mario.mRippleGenerator=&original;
+    assert(t.captureCheckpoint(false));
+    t.mResume=t.mCheckpoints.atOrBefore(4058);
+    assert(!t.mResume->state.ripple.present);
+    t.clearCheckpoints();
+    assert(t.captureCheckpoint(true));
+    t.mResume=t.mCheckpoints.atOrBefore(4058);
+    assert(t.mResume->state.ripple.present);
+    t.finishFirstMovement();
+    hands[0]=spine[0]=0;
+    mario.mRippleGenerator=nullptr;
+    PlayerActorHakoniwa next;
+    u32 h[6]{},q[4]{};
+    PlayerRippleGenerator live{&mario,{},h,q};
+    next.mRippleGenerator=&live;
+    actor=&next;
+    assert(!t.restorePlayback() && !t.mFirstMovement); // wrong owner
+    live.owner=&next;
+    live.spine=nullptr;
+    assert(!t.restorePlayback() && h[0]==0 && !t.mFirstMovement);
+    live.spine=q;
+    for(int i=0;i<2;++i){
+        memset(h,0xff,sizeof(h));memset(q,0xff,sizeof(q));
+        assert(t.restorePlayback() && t.mFirstMovement);
+        assert(h[0]==1 && q[0]==0x7fc01234);
+        assert(!memcmp(h+1,hands+1,sizeof(h)-4) && !memcmp(q+1,spine+1,sizeof(q)-4));
+        assert(!hands[0] && !spine[0] && live.hands==h && live.spine==q);
+        t.finishFirstMovement();
+    }
+    actor=&mario;
+    t.clearCheckpoints();
+}
+
+void historyBoundary(){
+    STAS t;
+    t.mCurFrame=4057;
+    current.hasSeed=true;
+    current.seed[2]=42;
+    auto finish=[&](int frame){
+        assert(t.mFirstMovement);
+        t.mCurFrame=frame;
+        t.finishFirstMovement();
+    };
+    assert(t.captureCheckpoint(true));
+    finish(4058);
+    auto* home=t.mCheckpoints.atOrBefore(4058);
+    auto resume=[&](bool applied=true,bool drift=false){
+        current=home->state.entry;
+        current.seedApplied=applied;
+        t.mResume=home;
+        auto* rng=TasRandom::rng;
+        memcpy(rng,home->state.random,sizeof(home->state.random));
+        if(drift)++rng[0];
+        seedPending=!applied;
+        assert(t.restorePlayback() && t.mCurFrame==4057 && !seedPending);
+        assert(home->state.seedMatched==applied && home->state.initMatched==!drift);
+        assert(rng[0]==home->state.random[0] && !t.hasRewindDivergence());
+        t.mResume=nullptr;
+    };
+    // Restart, then immediately re-seek the same point. Distinguish a
+    // missed startStage from a draw between startStage and movement.
+    t.mCurFrame=4888;
+    resume(false);
+    finish(4058);
+    assert(t.rewindDivergenceFrame()==4058);
+    resume(true,true);
+    finish(4058);
+    assert(t.rewindDivergenceFrame()==4058 && t.mRecordedThrough==4888);
+    resume();
+    finish(4058);
+    t.mCurFrame=4484;
+    assert(!t.captureCheckpoint(true) && t.rewindDivergenceFrame()==4485);
+    assert(!t.mCheckpoints.after(4058)); // even without a later checkpoint
+
+    resume();
+    finish(4058);
+    t.mCurFrame=10915;
+    current.seedApplied=false;
+    current.placement.value="obj93";
+    assert(t.captureCheckpoint(true));
+    finish(10916);
+    auto* secret=t.mCheckpoints.after(4058);
+    assert(secret && secret->frame==10916);
+    t.mCurFrame=11161;
+    for(bool mismatch:{true,false}){
+        resume();
+        if(mismatch)++TasRandom::rng[1];
+        finish(4058);
+        t.mCurFrame=4484;
+        assert(!t.captureCheckpoint(true));
+        t.cancelRewind();
+        assert(t.rewindDivergenceFrame()==(mismatch?4058:4485));
+        assert(t.mCheckpoints.atOrBefore(10753)==home && t.mCheckpoints.after(4058)==secret);
+        t.mCurFrame=11269;
+        assert(!t.captureCheckpoint(true)); // no append beyond the old route either
+        t.restartScene();
+        assert(t.mTarget==4058);
+    }
+    resume();
+    finish(4058);
+    t.mCurFrame=10916; // never entered the expected scene
+    assert(t.rewindDivergenceFrame()==10916);
+    assert(!t.captureCheckpoint(true));
+    t.restartScene();
+    assert(t.mTarget==4058 && t.mRecordedThrough==11161);
+    for(int error:{1,2,0}){
+        resume();
+        finish(4058);
+        t.mCurFrame=10915;
+        current=secret->state.entry;
+        if(error==1)current.placement.value="wrong";
+        if(error==2)++script.index;
+        al::ByamlWriter::shortWrite=true; // a replay must not pack a new save
+        assert(t.captureCheckpoint(true)==!error);
+        al::ByamlWriter::shortWrite=false;
+        assert(t.mCheckpoints.after(4058)==secret);
+        if(error){
+            assert(!t.mFirstMovement && t.rewindDivergenceFrame()==10916);
+        }else{
+            assert(t.mFirstMovement==&secret->state);
+            finish(10916);
+            assert(!t.hasRewindDivergence());
+            t.restartScene();
+            assert(t.mTarget==10916);
+        }
+    }
+    t.clearCheckpoints();
+    assert(!t.hasRewindDivergence() && t.mRecordedThrough==-1);
+    current={};
+}
 
 #ifdef LUNAKIT_TAS_DETERMINISM
 void rngBoundary(){
     STAS t;
+    Logger::trace.clear();
     t.mCurFrame=4057;
     assert(t.captureCheckpoint(false) && !traceDraw.active);
+    t.clearCheckpoints();
     beginMovementTrace();
     assert(!traceDraw.active); // unexpected instructions
     ''' + between(source, "constexpr u32 getU32[]", "    const auto* module = hk::ro::getMainModule();") + r'''
@@ -319,18 +480,25 @@ void rngBoundary(){
         for(int i=0;i<extra;++i)draw(0x300);
         finish();
         assert(ref.draws==4);
+        assert(t.rewindDivergenceFrame()==(extra ? 4058 : -1));
         if(extra){
             const u32 replay[]={0x60236b99,0x44c4ab7d,0x65b1ee72,0xbcc4a5ac};
             assert(!memcmp(TasRandom::rng,replay,sizeof(replay)));
             assert(Logger::trace.size()==3);
             assert(Logger::trace[0].find("hook=1/1 draws=13/4 dropped=0/0 prefix=4")!=std::string::npos);
             assert(Logger::trace[2].find("count=9/0 first-diff=1/0 bl=692f3c,300,")!=std::string::npos);
-            Logger::trace.clear();
-        }else assert(Logger::trace.empty());
+        }else{
+            assert(Logger::trace.size()==1);
+            assert(Logger::trace[0].find("hook=1/1 draws=4/4 dropped=0/0 prefix=4")!=std::string::npos);
+        }
+        Logger::trace.clear();
     }
-    MovementTrace swapped{};
-    for(auto id:{1,0,1,0})swapped.record(ref.sites[id].path);
-    swapped.compare(ref,start);
+    // Identical terminal RNG, but the consumers traded places.
+    assert(t.restorePlayback());
+    for(auto id:{0x200,0x100,0x200,0x100})draw(id);
+    finish();
+    assert(!memcmp(TasRandom::rng,expected,sizeof(expected)));
+    assert(t.rewindDivergenceFrame()==4058);
     assert(Logger::trace.size()==4 && Logger::trace[0].find("prefix=0")!=std::string::npos);
     assert(Logger::trace[2].find("count=2/2 first-diff=1/0")!=std::string::npos);
     assert(Logger::trace[3].find("count=2/2 first-diff=0/1")!=std::string::npos);
@@ -338,7 +506,7 @@ void rngBoundary(){
     for(unsigned i=0;i<1100;++i)full.record({{i+1}});
     full.record({{1}});
     assert(full.draws==1101 && full.dropped==1036 && full.sites[0].count==2);
-    full.compare(full,start);
+    assert(!full.orderDiffers(full,start));
     assert(t.restorePlayback() && traceDraw.active);
     t.clearCheckpoints();
     assert(!traceDraw.active && !t.mFirstMovement);
@@ -387,7 +555,8 @@ void boundary(){
         t.stageInitialized(&al::stage);
         assert(t.resolvePendingStart(&al::old) && t.mReloading && t.mStartTasks);
         assert(run()==ref);
-        assert(Logger::last.find("first movement match=1 init-rng=0 frame=2695/2695")!=std::string::npos);
+        assert(Logger::movement.find("first movement match=1 init-rng=0 frame=2695/2695")!=std::string::npos);
+        assert(t.rewindDivergenceFrame()==2695);
         assert(t.seeking() && !t.mResume && !t.mReloading);
         t.cancelRewind();assert(t.mSpeed==10 && t.mSpeedupFrame==2900);
     }
@@ -459,7 +628,7 @@ int main(){
     t.mCurFrame=3999;assert(!t.captureCheckpoint(true) && Logger::last.find("history-alloc")!=std::string::npos);
     assert(t.mCheckpoints.atOrBefore(4000)->frame==0);
     t.clearCheckpoints();assert(history.room==initial);
-    Writer::len=111916;boundary();
+    Writer::len=111916;boundary();rippleBoundary();historyBoundary();
 #ifdef LUNAKIT_TAS_DETERMINISM
     rngBoundary();
 #endif
