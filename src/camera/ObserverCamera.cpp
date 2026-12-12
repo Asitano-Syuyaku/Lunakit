@@ -437,7 +437,7 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     if (!director || !director->mPoseUpdaters || !director->mPoseUpdaters[0]) return false;
     auto* updater = director->mPoseUpdaters[0];
     // A demo camera is not cloned; the camera active before it keeps following
-    // Mario without input, by its own rules, until the demo ends.
+    // Mario by its own rules, still taking the observer's input, until the demo ends.
     auto ticket = reinterpret_cast<std::uintptr_t>(updater->mTicket);
     if (demo && sNativeActiveTicket && sClones.usable(sNativeActiveTicket)) ticket = sNativeActiveTicket;
     usedTicket = ticket;
@@ -732,8 +732,10 @@ void update(al::Scene* scene) {
     if (al::isNerve(scene,&StageSceneNrvStagePause::sInstance)) { passthrough(Status::Paused); return; }
     auto* player = tryGetPlayerActorHakoniwa(scene);
     if (!player || rs::isPlayer2D(player)) { passthrough(Status::Player); return; }
-    // During a demo the observer keeps its own view without input; only a demo
-    // with no observer view yet (such as a stage start) shows the TAS camera.
+    // During a demo (a moon get, a talk, ...) the observer keeps its own view and
+    // still takes input; only a demo with no observer view yet (such as a stage
+    // start) shows the TAS camera. The input is read from the physical pad and
+    // moves only the observer's private camera, so the demo itself is unchanged.
     const bool demo = rs::isActiveDemo(player);
     if (demo && !sLastPoseValid) { passthrough(Status::Demo); return; }
     if (!director || !director->mPoseUpdaters || director->mCountCameraPoseUpdaters < 1) { passthrough(Status::Camera); return; }
@@ -741,8 +743,7 @@ void update(al::Scene* scene) {
     auto* updater = director->mPoseUpdaters[0];
     if (!updater || !updater->mProjection) { passthrough(Status::Camera); return; }
     prepareInterpole(*updater,sceneEpoch);
-    if (demo) sInput.clear();
-    else sampleObserverPhysicalInput(sInput);
+    sampleObserverPhysicalInput(sInput);
     sInput.beginStep();
     sead::Vector2f stick; sInput.calcInputStick(&stick);
     ObserverFollow::Input input{stick.x,stick.y,sInput.isHoldSnapShotZoomIn(),sInput.isHoldSnapShotZoomOut(),false};
