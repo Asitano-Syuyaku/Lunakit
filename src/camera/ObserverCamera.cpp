@@ -2,6 +2,8 @@
 #include "camera/ObserverCamera.h"
 #include "camera/ObserverClippedDraw.h"
 #include "al/Library/LiveActor/LiveActorFlag.h"
+#include "al/Library/LiveActor/ActorSceneInfo.h"
+#include "al/Library/Clipping/ClippingActorInfo.h"
 #include "camera/ObserverArrowPool.h"
 #include "camera/ObserverCloneRegistry.h"
 #include "camera/ObserverNativeCameraNames.h"
@@ -245,6 +247,83 @@ void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket&
 }
 ClipRecords<al::LiveActor, 4096> sClipped;
 
+// setClippingInfo (8d72c8/65a5e0) follows scene->director+0x18.
+// Holder::setTypeToSphere (8417e0/5b9530) searches four lists linearly.
+// Index their stable info objects once per scene, including group and inactive
+// actors. Moving between lists does not change the object or its live center.
+struct SphereIndex {
+    using Info = al::ClippingActorInfo;
+    static constexpr unsigned capacity = 32768;
+    const Info* entries[capacity]{};
+    const void* holder = nullptr;
+    int registered = 0;
+    unsigned used = 0;
+
+    template<class T>
+    static T read(const void* base, unsigned offset) {
+        T result;
+        std::memcpy(&result, static_cast<const unsigned char*>(base)+offset, sizeof(T));
+        return result;
+    }
+
+    const Info*& slot(const al::LiveActor* actor) {
+        unsigned i = clipHash(actor) % capacity;
+        while (entries[i] && entries[i]->mLiveActor != actor) i = (i+1) % capacity;
+        return entries[i];
+    }
+
+    const Info* find(const al::LiveActor* actor) {
+        auto* scene = actor->mSceneInfo;
+        if (!scene || !scene->clippingDirector) return nullptr;
+        auto* current = read<const void*>(scene->clippingDirector, 0x18);
+        if (!current) return nullptr;
+        if (holder != current) {
+            std::memset(entries, 0, sizeof(entries));
+            holder = current;
+            registered = used = 0;
+        }
+        auto& entry = slot(actor);
+        if (entry) return entry;
+        const int total = read<int>(holder, 4);
+        if (registered == total) return nullptr;
+        registered = total;
+        for (unsigned offset = 8; offset <= 32; offset += 8) {
+            auto* list = read<const void*>(holder, offset);
+            if (!list) continue;
+            const int size = read<int>(list, 4);
+            auto** data = read<const Info**>(list, 8);
+            for (int i = 0; i < size && used < capacity*3/4; ++i) {
+                const auto* info = data[i];
+                if (!info || !info->mLiveActor) continue;
+                auto& dest = slot(info->mLiveActor);
+                if (!dest) ++used;
+                dest = info;
+            }
+        }
+        return slot(actor);
+    }
+} sSpheres;
+
+ClipFrustum sFrustum;
+bool sFrustumValid = false;
+
+bool observerVisible(al::LiveActor* actor) {
+    const auto* info = sSpheres.find(actor);
+    // Synchronized subactors can lack their own registration. Use the
+    // ClippingActorInfo constructor defaults in that case.
+    const auto* center = info ? info->mTransPtr : nullptr;
+    if (!center && actor->mPoseKeeper) center = &al::getTrans(actor);
+    if (!center) return true;
+    return sFrustum.intersects(center->x, center->y, center->z,
+                               info ? info->mClippingRadius : 300.f);
+}
+
+void clearClipped() {
+    sClipped.clear();
+    sSpheres.holder = nullptr;
+    sFrustumValid = false;
+}
+
 void setStatus(Status status) {
     const auto previous = sStatus.exchange(status,std::memory_order_acq_rel);
     if (previous == status) return;
@@ -254,7 +333,7 @@ void setStatus(Status status) {
     // clipped during them that would be retained, because onClipDraw requires Following.
     // A model that is removed twice is harmless: ModelDrawerBase::removeModel only acts on
     // models in its active range.
-    if (status == Status::Scene) sClipped.clear();
+    if (status == Status::Scene) clearClipped();
     else if (status == Status::Off || status == Status::TasIdle || status == Status::Freecam ||
              status == Status::Collision) sClipped.restore(originalRemoveDraw);
 }
@@ -620,6 +699,7 @@ void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdate
     if (!(tanHalf > 0.f) || !(p11 > 0.f)) { sCullingView.store(-1,std::memory_order_release); return; }
     const float scale = 1.f/(tanHalf*1.25f)/p11;
     out.projection.m[0][0] *= scale; out.projection.m[1][1] *= scale;
+    sFrustumValid = sFrustum.build(out.view.m, out.projection.m);
     sCullingView.store(next,std::memory_order_release);
 }
 HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
@@ -702,16 +782,21 @@ const char* statusText() {
     default: return "Passthrough: scene unavailable";
     }
 }
-RemoveDraw originalRemoveDraw = nullptr;
+RemoveDraw originalRemoveDraw = nullptr, originalAddDraw = nullptr;
 
 void onClipDraw(al::LiveActor* actor) {
-    if (sStatus.load(std::memory_order_acquire) == Status::Following && enabled() &&
-        sClipped.retain(actor)) return;
+    if (sStatus.load(std::memory_order_acquire) == Status::Following && enabled()) {
+        const auto* flags = actor->getFlags();
+        if (!flags->isDead) {
+            const bool drawn = !flags->isModelHidden && (!sFrustumValid || observerVisible(actor));
+            if (sClipped.retain(actor, drawn) && drawn) return;
+        }
+    }
     originalRemoveDraw(actor);
 }
 
 void resetScene() {
-    sClipped.clear();
+    clearClipped();
     sStatus.store(Status::Scene, std::memory_order_release);
     sCullingView.store(-1,std::memory_order_release); sSceneEpoch.fetch_add(1,std::memory_order_acq_rel);
     sEpoch.fetch_add(1,std::memory_order_acq_rel);
@@ -804,7 +889,13 @@ void update(al::Scene* scene) {
     }
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
-    if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true; setStatus(Status::Following); publishCullingView(outputPose,*updater,fovy); }
+    sFrustumValid = false;
+    if (sMailbox.tryPublish(snap)) {
+        sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true;
+        setStatus(Status::Following);
+        publishCullingView(outputPose,*updater,fovy);
+        if (sFrustumValid) sClipped.update(64, observerVisible, originalAddDraw, originalRemoveDraw);
+    }
     // Per-frame observer view for diagnosing visible jumps.
     if (frameLogEnabled()) {
         const auto d = outputPose.position-outputPose.target;

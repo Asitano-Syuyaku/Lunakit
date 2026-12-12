@@ -791,12 +791,14 @@ bool initCommon130(InitTimes& times) {
 }
 
 void installClipDraw() {
+    const auto add = compat::isV130() ? ObserverCamera::add130 : ObserverCamera::add100;
     const auto site = compat::isV130() ? ObserverCamera::clip130 : ObserverCamera::clip100;
     auto* module = hk::ro::getMainModule();
     const auto text = module->text();
     const auto address = text.start() + site.offset;
     const auto delta = reinterpret_cast<intptr_t>(&ObserverCamera::onClipDraw) - intptr_t(address);
     if (text.size() < site.offset + 4 || text.size() < site.remove + 4 ||
+        text.size() < add.call + 4 || text.size() < add.target + 4 ||
         delta < -0x8000000 || delta >= 0x8000000 || (delta & 3)) {
         bootLog("[LunaKit] clip draw skipped: address out of range\n");
         return;
@@ -807,6 +809,12 @@ void installClipDraw() {
                 site.offset, site.original, word);
         return;
     }
+    const auto addBranch = 0x94000000u | (((add.target - add.call) >> 2) & 0x03ffffffu);
+    if (*reinterpret_cast<const uint32_t*>(text.start() + add.call) != addBranch) {
+        bootLog("[LunaKit] clip draw skipped: unexpected endClipped call\n");
+        return;
+    }
+    ObserverCamera::originalAddDraw = reinterpret_cast<ObserverCamera::RemoveDraw>(text.start() + add.target);
     ObserverCamera::originalRemoveDraw = reinterpret_cast<ObserverCamera::RemoveDraw>(text.start() + site.remove);
     const uint32_t branch = 0x94000000u | (uint32_t(delta / 4) & 0x03ffffffu);
     if (module->writeRo(site.offset, branch).failed())
