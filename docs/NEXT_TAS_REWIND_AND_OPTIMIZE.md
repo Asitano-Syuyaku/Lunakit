@@ -77,7 +77,7 @@
 ユーザーが Yuzu で確認した（ObserverCamera を切ると軽くなる）。砂の国のような広いステージで長く動くと、TAS の速さが約59fps から約41〜48fps に落ちた（TAS フレーム 5900 前後から）。
 
 - 原因：ObserverCamera を使っている間、ゲームのカメラの外で止まったアクターを描画の一覧に残し続ける（`include/camera/ObserverClippedDraw.h`、上限 4096）。通り過ぎた場所のものもたまり、ステージを移るまで減らない。
-- やること：一覧に残すのは ObserverCamera から近いもの（または ObserverCamera の視界に入りうるもの）だけにし、遠いものは元の `removeFromExecutorDraw` で一覧から外す。近づいたら一覧に戻す（戻し方は `endClipped` の `addToExecutorDraw` を調べて、両方の版で使えるものにする）。判定は毎フレーム全部ではなく、数フレームに分けて少しずつ行う。
+- やること（2026-12-12 ユーザーと決めた方針）：ゲームのカメラに写っているものは止まらないので、もともとゲームが処理する。足すのは「ObserverCamera に写っているもの」だけでよい。止まったアクターのうち、ObserverCamera の視界（少し余裕を持たせた錐台）にクリッピング用の球が入っているものだけを描画の一覧に残し、外に出たら元の `removeFromExecutorDraw` で外す。視界に入ってきたら一覧に戻す（戻し方は `endClipped` の `addToExecutorDraw` を調べて、両方の版で使えるものにする）。判定は毎フレーム全部ではなく、数フレームに分けて少しずつ行う。これで残す数は「ObserverCamera の画面に映る分」に限られ、時間とともに増えない。
 - 守ること：ゲームの判定（クリッピング、動き、当たり判定）は変えない。ObserverCamera を使っていないときの処理は増やさない。TAS の再現性（`-DLUNAKIT_TAS_DETERMINISM=ON` の比較）で一致すること。
 - 計測：`-DLUNAKIT_PROFILE=ON` の版で、同じ場面の前後を比べる。
 
