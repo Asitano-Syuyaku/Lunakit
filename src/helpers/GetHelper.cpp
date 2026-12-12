@@ -1,6 +1,7 @@
 #include "helpers/GetHelper.h"
 
 #include "hk/ro/RoUtil.h"
+#include "compat/Layout.h"
 
 #include "sead/prim/seadSafeString.h"
 
@@ -133,8 +134,16 @@ GameDataHolder* tryGetGameDataHolder(HakoniwaSequence* curSequence) {
     return curSequence->mGameDataHolderAccessor.mData;
 }
 
+// StageScene::mGameDataHolder is at +0x2e0 on 1.3.0 (+0x2d0 on 1.0.0).
+static GameDataHolderAccessor& stageGameDataHolder(StageScene* scene) {
+    if (!compat::isV130())
+        return scene->mGameDataHolder;
+    return *reinterpret_cast<GameDataHolderAccessor*>(reinterpret_cast<unsigned char*>(scene) +
+                                                      compat::layout130.StageScene_mGameDataHolder);
+}
+
 GameDataHolder* tryGetGameDataHolder(StageScene* scene) {
-    return scene->mGameDataHolder;
+    return stageGameDataHolder(scene);
 }
 
 GameDataHolderAccessor* tryGetGameDataHolderAccess() {
@@ -227,9 +236,10 @@ bool tryReloadStage() {
     if (!scene)
         return false;
 
-    ChangeStageInfo stageInfo(holder, "start", GameDataFunction::getCurrentStageName(scene->mGameDataHolder), false, -1,
+    auto& sceneHolder = stageGameDataHolder(scene);
+    ChangeStageInfo stageInfo(holder, "start", GameDataFunction::getCurrentStageName(sceneHolder), false, -1,
                               ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
-    GameDataFunction::tryChangeNextStage(scene->mGameDataHolder.mData, &stageInfo);
+    GameDataFunction::tryChangeNextStage(sceneHolder.mData, &stageInfo);
     return true;
 }
 
@@ -251,6 +261,9 @@ const sead::FixedSafeString<128> getStageNameFromHakoniwa(HakoniwaSequence* seq)
     if (hk::ro::getMainModule()->isVersion("120")) {
         HakoniwaSequence12* seq12 = reinterpret_cast<HakoniwaSequence12*>(seq);
         return seq12->mStageName;
+    } else if (compat::isV130()) {
+        return *reinterpret_cast<decltype(seq->mStageName)*>(reinterpret_cast<unsigned char*>(seq) +
+                                                             compat::layout130.HakoniwaSequence_mStageName);
     } else {
         return seq->mStageName;
     }
@@ -263,6 +276,9 @@ s32 getScenarioFromHakoniwa(HakoniwaSequence* seq) {
     if (hk::ro::getMainModule()->isVersion("120")) {
         HakoniwaSequence12* seq12 = reinterpret_cast<HakoniwaSequence12*>(seq);
         return seq12->mNextScenarioNum;
+    } else if (compat::isV130()) {
+        return *reinterpret_cast<decltype(seq->mNextScenarioNum)*>(reinterpret_cast<unsigned char*>(seq) +
+                                                                   compat::layout130.HakoniwaSequence_mNextScenarioNum);
     } else {
         return seq->mNextScenarioNum;
     }
