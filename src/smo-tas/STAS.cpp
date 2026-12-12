@@ -955,9 +955,7 @@ void STAS::rewindTo(u32 frame) {
         }
     }
 
-    if (waitForStage)
-        Logger::log("Rewind: request deferred target=%u reason=no-stage\n", mTarget);
-    else {
+    if (!waitForStage) {
         // tryUnpauseScene restores the keeper synchronously. Do not let the
         // next TAS command run (it might itself kill the scene).
         tryKillForRewind();

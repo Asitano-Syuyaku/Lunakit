@@ -999,9 +999,6 @@ bool STAS::captureCheckpoint(bool first) {
         beginMovementTrace();
 #endif
     }
-    Logger::log("TAS checkpoint frame=%u stage=%s scenario=%d start=%s placement=%s warp=%d bytes=%u first=%d\n",
-                point->frame, current.stage.value, current.scenario, current.start.value, current.placement.value,
-                current.warp, len, first);
     return true;
 }
 
@@ -1149,8 +1146,6 @@ bool STAS::restorePlayback() {
     mSpeed = mSavedSpeed = s.speed;
     mSavedUntil = s.until;
     mSavedDone = s.done;
-    Logger::log("Rewind: resume frame=%u stage=%s scenario=%d start=%s placement=%s warp=%d\n",
-                mResume->frame, current.stage.value, current.scenario, current.start.value, current.placement.value, current.warp);
     if (s.sceneStart) {
         s.checkInit(*this, random, true);
         mFirstMovement = &s;
@@ -1201,13 +1196,16 @@ void STAS::finishFirstMovement() {
                       !memcmp(&now.velocity, &ref.velocity, sizeof(now.velocity)) && now.nerve == ref.nerve;
     if (!s.seedMatched || !s.initMatched || !same)
         markDivergence(s.frame + 1, !s.seedMatched ? "start-seed" : !s.initMatched ? "init-rng" : "first-movement");
-    Logger::log("Rewind: first movement match=%d init-rng=%d frame=%lld/%lld cursor=%llu/%llu "
-                "rng=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x player=%d/%d pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
-                same, s.initMatched, static_cast<long long>(now.frame), static_cast<long long>(ref.frame),
-                static_cast<unsigned long long>(now.cursor), static_cast<unsigned long long>(ref.cursor),
-                now.random[0], now.random[1], now.random[2], now.random[3],
-                ref.random[0], ref.random[1], ref.random[2], ref.random[3], now.player, ref.player,
-                now.position.x, now.position.y, now.position.z, ref.position.x, ref.position.y, ref.position.z);
+    const bool matched = same && s.initMatched && s.seedMatched;
+    // Only a mismatch is worth a line: it marks where the replay can drift.
+    if (!matched)
+        Logger::log("Rewind: first movement match=%d init-rng=%d frame=%lld/%lld cursor=%llu/%llu "
+                    "rng=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x player=%d/%d pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
+                    same, s.initMatched, static_cast<long long>(now.frame), static_cast<long long>(ref.frame),
+                    static_cast<unsigned long long>(now.cursor), static_cast<unsigned long long>(ref.cursor),
+                    now.random[0], now.random[1], now.random[2], now.random[3],
+                    ref.random[0], ref.random[1], ref.random[2], ref.random[3], now.player, ref.player,
+                    now.position.x, now.position.y, now.position.z, ref.position.x, ref.position.y, ref.position.z);
     if (!same) {
         Logger::log("Rewind: first movement player vel=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g nerve=%s/%s\n",
                     now.velocity.x, now.velocity.y, now.velocity.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
@@ -1244,7 +1242,6 @@ bool STAS::installCheckpointHooks(bool v130) {
                 // but take LoadStage now. The checkpoint is *after* the flight.
                 // Replaying DemoChangeWorldScene with STAS waiting for StageScene
                 // leaves its dialogue without the original input stream.
-                Logger::log("Rewind: post-flight LoadStage world=%d warp=1\n", tas->mResume->state.arrivalWorld);
                 return false;
             }
         }
@@ -1289,7 +1286,6 @@ void STAS::restartScene() {
     // Don't jump into a later original scene that this replay never entered.
     const auto limit = mExpectedFrame >= 0 && mCurFrame >= mExpectedFrame ? mExpectedFrame - 1 : mCurFrame;
     const u32 frame = mCheckpoints.atOrBefore(static_cast<u32>(limit))->frame;
-    Logger::log("Restart scene: checkpoint=%u from frame=%lld\n", frame, static_cast<long long>(mCurFrame));
     mPauseAtTarget = false;
     mKeepSpeedAtTarget = mRestartKeepsSpeed;
     rewindTo(frame);

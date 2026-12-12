@@ -608,7 +608,6 @@ int main(){
     for(int i=0;i<40;++i){
         t.mCurFrame=i*100-1;
         assert(t.captureCheckpoint(i!=0) && !live && history.room==initial);
-        assert(Logger::last.find("TAS checkpoint frame=")==0);
     }
     t.mCurFrame=-1;
     assert(!t.captureCheckpoint(true) && Logger::last.find("duplicate-zero")!=std::string::npos);
