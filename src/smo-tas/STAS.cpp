@@ -806,6 +806,7 @@ void STAS::finishRewindFrame() {
         // Start resets this, as before. Restart Scene may keep the speed (option).
         if (userSpeed) {
             mSpeed = userSpeed;
+            mSpeedupFrame = 0;
             mIsSpeedupDone = false;
         } else if (!keepSpeed) {
             mIsSpeedupDone = true;
@@ -1034,6 +1035,9 @@ void STAS::setUserSpeed(u32 speed) {
         mUserSpeed = speed;
         return;
     }
+    // A manual speed replaces the script's speedup, including where it was
+    // set to end: past that frame the speedup would otherwise stay off.
     mSpeed = speed;
+    mSpeedupFrame = 0;
     mIsSpeedupDone = false;
 }

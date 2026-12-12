@@ -49,7 +49,15 @@ public:
     bool seeking() const { return mFinishTasks & Seek; }
     // Speed Mult as the user sees it; changes during a rewind or Restart Scene
     // apply when it reaches its target, and always lift the speedup-done latch.
-    u32 userSpeed() const { return mUserSpeed ? mUserSpeed : (seeking() ? mSavedSpeed : mSpeed); }
+    // The speed play will actually run at (what the Speed Mult sliders show).
+    // During a rewind or restart: the speed it resumes at once it reaches its target.
+    u32 userSpeed() const {
+        if (rewinding())
+            return mUserSpeed ? mUserSpeed : (mKeepSpeedAtTarget && !mSavedDone ? mSavedSpeed : 1);
+        if (mIsSpeedupDone || (mSpeedupFrame && mCurFrame >= mSpeedupFrame))
+            return 1;
+        return mSpeed;
+    }
     void setUserSpeed(u32 speed);
     bool advanceControllers();
     void rewindTo(u32 frame);
