@@ -250,10 +250,14 @@ void setStatus(Status status) {
     const auto previous = sStatus.exchange(status,std::memory_order_acq_rel);
     if (previous == status) return;
     // Restore on the movement thread, never in the GUI toggle or a scene destructor.
-    if (previous == Status::Following) {
-        if (status == Status::Scene) sClipped.clear();
-        else sClipped.restore(originalRemoveDraw);
-    }
+    // Short passthroughs (pause, waiting, demo without a pose, camera/player gaps) keep the
+    // retained models so they do not vanish again when following resumes; nothing is
+    // clipped during them that would be retained, because onClipDraw requires Following.
+    // A model that is removed twice is harmless: ModelDrawerBase::removeModel only acts on
+    // models in its active range.
+    if (status == Status::Scene) sClipped.clear();
+    else if (status == Status::Off || status == Status::TasIdle || status == Status::Freecam ||
+             status == Status::Collision) sClipped.restore(originalRemoveDraw);
     const char* names[] = {"Off", "Following", "Scene", "Camera", "Player", "Freecam", "Collision", "Paused", "Demo", "Waiting", "TasIdle"};
     char line[128];
     std::snprintf(line,sizeof(line),"OBSERVER_STATUS frame=%lld status=%s\n",tasFrame(),names[static_cast<unsigned>(status)]);
