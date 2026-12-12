@@ -63,6 +63,7 @@
 #include "Imgui.hpp"
 #include "camera/ObserverCameraResearch.h"
 #include "camera/ObserverCamera.h"
+#include "camera/ObserverClippedDraw.h"
 #include "camera/ScopedObserverCameraDraw.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
@@ -82,6 +83,9 @@
 #include "logger/Logger.hpp"
 #include "smo-tas/STAS.h"
 
+#ifdef LUNAKIT_TAS_DETERMINISM
+#include "camera/TasDeterminism.h"
+#endif
 namespace {
 alignas(al::Projection) unsigned char sProjectionBackupBytes[sizeof(al::Projection)];
 al::Projection* sProjectionBackup = nullptr;
@@ -203,6 +207,9 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     orig(scene);
     logTestBCamera(scene);
     ObserverCamera::update(scene);
+#ifdef LUNAKIT_TAS_DETERMINISM
+    TasDeterminism::record(scene);
+#endif
     ObserverCameraResearch::endPhaseFrame(scene, phaseFrame);
     if (auto* tas = STAS::instance())
         tas->finishFrame();
@@ -618,6 +625,29 @@ bool initCommon130() {
     return true;
 }
 
+void installClipDraw() {
+    const auto site = compat::isV130() ? ObserverCamera::clip130 : ObserverCamera::clip100;
+    auto* module = hk::ro::getMainModule();
+    const auto text = module->text();
+    const auto address = text.start() + site.offset;
+    const auto delta = reinterpret_cast<intptr_t>(&ObserverCamera::onClipDraw) - intptr_t(address);
+    if (text.size() < site.offset + 4 || text.size() < site.remove + 4 ||
+        delta < -0x8000000 || delta >= 0x8000000 || (delta & 3)) {
+        bootLog("[LunaKit] clip draw skipped: address out of range\n");
+        return;
+    }
+    const auto word = *reinterpret_cast<const uint32_t*>(address);
+    if (word != site.original) {
+        bootLog("[LunaKit] clip draw skipped at %x: expected %08x got %08x\n",
+                site.offset, site.original, word);
+        return;
+    }
+    ObserverCamera::originalRemoveDraw = reinterpret_cast<ObserverCamera::RemoveDraw>(text.start() + site.remove);
+    const uint32_t branch = 0x94000000u | (uint32_t(delta / 4) & 0x03ffffffu);
+    if (module->writeRo(site.offset, branch).failed())
+        bootLog("[LunaKit] clip draw patch failed\n");
+}
+
 void installGui130() {
     InputHelper::initKBM();
     if (!installChecked130({"GameSystem::drawMain", 0x4e29a0, 0xf81e0ff3,
@@ -646,12 +676,13 @@ void installGui130() {
     WindowFreecam::installHooks();
     bootLog("[LunaKit] freecam hook installed\n");
     // Speedup calls DrawMainHook.orig, so drawMain must be installed first.
-    installChecked130({"al::Scene::endInit", 0x74cc20, 0xa9be4ff4,
+    const bool resetInstalled = installChecked130({"al::Scene::endInit", 0x74cc20, 0xa9be4ff4,
         [] { return hk::util::lookupSymbol<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">(); },
         [](uintptr_t p) { return !SceneEndInitHook.installAtPtr(p).failed(); }});
-    installChecked130({"al::Scene::movement", 0x74c900, 0xf81e0ff3,
+    const bool movementInstalled = installChecked130({"al::Scene::movement", 0x74c900, 0xf81e0ff3,
         [] { return hk::util::lookupSymbol<"_ZN2al5Scene8movementEv">(); },
         [](uintptr_t p) { return !RunTasHookScene.installAtPtr(p).failed(); }});
+    if (resetInstalled && movementInstalled) installClipDraw();
     installChecked130({"HakoniwaSequence::update", 0x4b4e90, 0xf81e0ff3,
         [] { return hk::util::lookupSymbol<"_ZN16HakoniwaSequence6updateEv">(); },
         [](uintptr_t p) { return !RunTasHook.installAtPtr(p).failed(); }});
@@ -721,10 +752,16 @@ extern "C" void hkMain() {
         bootLog("[LunaKit] hooks skipped: unknown version\n");
         return;
     case compat::GameVersion::V130:
+#ifdef LUNAKIT_TAS_DETERMINISM
+        TasDeterminism::init(true);
+#endif
         startBootLog("1.3.0");
         installBootHooks130();
         return;
     case compat::GameVersion::V100:
+#ifdef LUNAKIT_TAS_DETERMINISM
+        TasDeterminism::init(false);
+#endif
         break;
     }
 
@@ -753,6 +790,7 @@ extern "C" void hkMain() {
     // Utilities
     WindowFreecam::installHooks();
     ObserverCamera::installCullingHook();
+    installClipDraw();
 
     // Debug Text Writer Drawing
     UpdateLunaKit.installAtSym<"_ZNK16HakoniwaSequence8drawMainEv">();

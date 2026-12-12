@@ -1,5 +1,7 @@
 #include "compat/Layout.h"
 #include "camera/ObserverCamera.h"
+#include "camera/ObserverClippedDraw.h"
+#include "al/Library/LiveActor/LiveActorFlag.h"
 #include "camera/ObserverArrowPool.h"
 #include "camera/ObserverCloneRegistry.h"
 #include "camera/ObserverNativeCameraNames.h"
@@ -242,8 +244,16 @@ void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket&
         }
     }
 }
+ClipRecords<al::LiveActor, 4096> sClipped;
+
 void setStatus(Status status) {
-    if (sStatus.exchange(status,std::memory_order_acq_rel) == status) return;
+    const auto previous = sStatus.exchange(status,std::memory_order_acq_rel);
+    if (previous == status) return;
+    // Restore on the movement thread, never in the GUI toggle or a scene destructor.
+    if (previous == Status::Following) {
+        if (status == Status::Scene) sClipped.clear();
+        else sClipped.restore(originalRemoveDraw);
+    }
     const char* names[] = {"Off", "Following", "Scene", "Camera", "Player", "Freecam", "Collision", "Paused", "Demo", "Waiting", "TasIdle"};
     char line[128];
     std::snprintf(line,sizeof(line),"OBSERVER_STATUS frame=%lld status=%s\n",tasFrame(),names[static_cast<unsigned>(status)]);
@@ -706,7 +716,20 @@ const char* statusText() {
     default: return "Passthrough: scene unavailable";
     }
 }
-void resetScene() { sCullingView.store(-1,std::memory_order_release); sSceneEpoch.fetch_add(1,std::memory_order_acq_rel); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
+RemoveDraw originalRemoveDraw = nullptr;
+
+void onClipDraw(al::LiveActor* actor) {
+    if (sStatus.load(std::memory_order_acquire) == Status::Following && enabled() &&
+        sClipped.retain(actor)) return;
+    originalRemoveDraw(actor);
+}
+
+void resetScene() {
+    sClipped.clear();
+    sStatus.store(Status::Scene, std::memory_order_release);
+    sCullingView.store(-1,std::memory_order_release); sSceneEpoch.fetch_add(1,std::memory_order_acq_rel);
+    sEpoch.fetch_add(1,std::memory_order_acq_rel);
+}
 void update(al::Scene* scene) {
     if (sUpdateBusy.test_and_set(std::memory_order_acquire)) return;
     struct UpdateGuard { ~UpdateGuard() { sUpdateBusy.clear(std::memory_order_release); } } guard;
