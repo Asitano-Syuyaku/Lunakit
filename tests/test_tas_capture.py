@@ -1,4 +1,4 @@
-"""Exercise real capture, eviction, failure diagnostics and cleanup with two constrained heaps."""
+"""Exercise real capture, eviction, failure diagnostics and cleanup with constrained heaps."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -46,35 +46,41 @@ struct Heap {
         room+=*block;::operator delete(block);
     }
     void destroy();
-} history{1660368}, gui{3*MiB}, scratch{};
+} history{1660368}, gui{3*MiB}, scene{180*MiB}, scratch{};
+Heap *sceneHeap=nullptr, *historyHeap=&history, *expected=&gui, *reject=nullptr;
+bool currentScratch=false;
 bool live=false,failCreate=false;
 struct FrameHeap {
     static Heap* tryCreate(unsigned bytes,const char*,Heap* parent){
-        assert(parent==&gui && !live && bytes==2*MiB && parent->room>=bytes);
+        assert(parent==expected && !live && bytes==2*MiB && parent->room>=bytes);
+        if(parent==reject){expected=&history;return nullptr;}
         if(failCreate)return nullptr;
         live=true;return &scratch;
     }
 };
-void Heap::destroy(){assert(this==&scratch && live);live=false;}
-struct ScopedCurrentHeapSetter{explicit ScopedCurrentHeapSetter(Heap* h){assert(h==&scratch && live);}};
+void Heap::destroy(){assert(this==&scratch && live && !currentScratch);live=false;}
+struct ScopedCurrentHeapSetter{explicit ScopedCurrentHeapSetter(Heap* h){assert(h==&scratch && live);currentScratch=true;}
+    ~ScopedCurrentHeapSetter(){assert(live);currentScratch=false;}};
 struct Stream{enum class Modes{Binary};};
 struct RamWriteStream{
     struct {u32 mCurrentPos=0;} mSrc;
     u8* data;u32 len;
-    RamWriteStream(u8* p,u32 n,Stream::Modes):data(p),len(n){}
+    RamWriteStream(u8* p,u32 n,Stream::Modes):data(p),len(n){assert(currentScratch);}
+    ~RamWriteStream(){assert(currentScratch); }
 };
 }
 struct DevGuiManager {
     static DevGuiManager* instance(){static DevGuiManager d;return &d;}
-    sead::Heap* getHeap(){return &sead::history;}
+    sead::Heap* getHeap(){return sead::historyHeap;}
 };
 namespace al {
+sead::Heap* getSceneHeap(){return sead::sceneHeap;}
 struct NpadController{} pad1,pad2;
 struct ByamlWriter{
     static inline unsigned len=0x22d9c;
     static inline bool shortWrite=false;
     ByamlWriter(sead::Heap* h,bool){assert(sead::live && h==&sead::scratch);}
-    ~ByamlWriter(){assert(sead::live);}
+    ~ByamlWriter(){assert(sead::currentScratch);}
     unsigned calcPackSize(){return len;}
     void write(sead::RamWriteStream* s){assert(s->len==len);s->mSrc.mCurrentPos=len-shortWrite;*s->data=42;}
 };
@@ -122,7 +128,7 @@ struct STAS {
 int main(){
     STAS t;
     using namespace sead;
-    const auto initial=history.room;
+    auto initial=history.room;
     assert(initial<STAS::writerSize+4096);
     static_assert(STAS::Timeline::maxPayload+sizeof(STAS::Timeline::Entry)+STAS::writerSize<=4*MiB);
     auto fail=[&](std::string reason) {
@@ -144,10 +150,17 @@ int main(){
     TasController::pads[0]=nullptr;fail("no-pad1");TasController::pads[0]=&al::pad1;
     TasController::pads[1]=nullptr;fail("no-pad2");
     TasController::pads[1]=&al::pad1;fail("shared-pad");TasController::pads[1]=&al::pad2;
-    fail("no-scratch-heap");t.mScratchParent=&gui;
+    historyHeap=nullptr;fail("no-scratch-heap");historyHeap=&history;
+    t.mScratchParent=&gui;
     gui.room=2*MiB-1;fail("scratch-space");gui.room=2*MiB;
     failCreate=true;fail("scratch-create");failCreate=false;
-    file.ok=false;fail("byaml-write");file.ok=true;
+    file.ok=false;
+    sceneHeap=&scene;expected=&scene;history.room=initial=3*MiB;
+    fail("byaml-write");
+    reject=&scene;fail("byaml-write");assert(expected==&history);reject=nullptr;
+    scene.room=2*MiB-1;fail("byaml-write");
+    history.room=initial=1660368;expected=&gui;fail("byaml-write");
+    scene.room=180*MiB;expected=&scene;gui.room=1630224;file.ok=true;
     using Writer=al::ByamlWriter;using Iter=al::ByamlIter;
     Writer::len=15;fail("pack-size");Writer::len=2*MiB;fail("pack-size");
     Writer::len=initial-1024;fail("history-alloc");Writer::len=0x22d9c;

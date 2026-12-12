@@ -20,14 +20,32 @@ program = r'''
 #include <cstdint>
 #include <vector>
 #include <cstring>
+#include <typeinfo>
 using u32=unsigned;using u64=uint64_t;using f32=float;
 #define LK_SCOPE(x)
 int ticks,clockReads,batchChecks,windowLookups;
 namespace hk::svc {int getSystemTick(){++clockReads;return ticks;} int getSystemTickFrequency(){++clockReads;return 1000;}}
-struct HakoniwaSequence {bool play=true;};
+struct Logger {
+ static inline int calls;
+ static inline const char* last;
+ static void log(const char*,const char* reason){++calls;last=reason;}
+};
+struct Nerve {virtual ~Nerve()=default;};
+namespace {struct StageSceneNrvPlay:Nerve {} playNerve;}
+struct HakoniwaSequence {
+ bool play=true,mIsStageChanging=false,mIsStageEnding=false,demo=false;
+ Nerve* mCurrentNerve=&playNerve;
+ HakoniwaSequence* getNerveKeeper(){++batchChecks;return this;}
+ bool isNewNerve(){return !play;}
+ int getCurrentStep(){return 4;}
+};
+namespace al {bool isLessEqualStep(HakoniwaSequence* s,int n){return s->getCurrentStep()<=n;}}
+namespace rs {bool isActiveDemo(HakoniwaSequence* s){return s->demo;}}
+auto* tryGetPlayerActor(HakoniwaSequence* s){return s;}
+auto* tryGetGameDataHolder(HakoniwaSequence* s){return s;}
 using StageScene=HakoniwaSequence;
 StageScene* tryGetStageScene(HakoniwaSequence* seq){return seq;}
-bool canBatch(HakoniwaSequence* seq,StageScene*){++batchChecks;return seq->play;}
+
 struct WindowStagePause {
  bool requested=false;
  bool isPausing(){return false;} bool getStagePaused(){return false;} bool pauseRequested(){return requested;}
@@ -72,7 +90,7 @@ struct STAS {
  Script* mScript;
  int mCurFrame=-1,mNextFrame=-1;u32 mSpeedupFrame=0,mSpeed=10;u64 mPrevButtons[2]={};
  enum { End=1 };unsigned mFinishTasks=0;
- bool isSeparatePlayScene(){return true;} bool ownsController(Pad*){return running;}
+ bool separate=true,owned=true;bool isSeparatePlayScene(){return separate;} bool ownsController(Pad*){return running && owned;}
  bool isRunning(){return running;}bool seeking(){return seek;}int getCurFrame(){return mCurFrame;}
  void endScript(){running=false;}
  bool advanceControllers();void exeUpdate();
@@ -86,12 +104,11 @@ struct STAS {
    }while(false);
  }
 };
-''' + body(source, 'bool STAS::advanceControllers()') + body(source, 'void STAS::exeUpdate()') + '\n' + body(
-    main, 'template<class Update>\nstatic void runTasUpdates(') + r'''
+''' + body(source, 'bool STAS::advanceControllers()') + body(source, 'void STAS::exeUpdate()') + '\n' + main[main.index('static const char* batchRefusal('):main.index('HkTrampoline RunTasHook =')] + r'''
 template<class Update>
 void runHook(HakoniwaSequence* seq, Update orig) ''' + body(main, 'HkTrampoline RunTasHook =').split('-> void ', 1)[1] + r'''
-std::vector<int> run(int speed, bool timed){
-    pads[0]={};pads[1]={};STAS tas;Script script;tas.mScript=&script;tas.mSpeed=speed;tas.seek=timed;
+std::vector<int> run(int speed, bool timed, bool missing=false){
+    pads[0]={};pads[1]={};STAS tas;Script script;tas.mScript=&script;tas.mSpeed=speed;tas.seek=timed;tas.mWarnedMotion=missing;
     HakoniwaSequence seq;WindowStagePause pause;std::vector<int> log;
     STAS::current=&tas;DevGuiManager::instance()->pause=&pause;
     batchChecks=clockReads=windowLookups=0;
@@ -110,6 +127,7 @@ std::vector<int> run(int speed, bool timed){
             if(tas.getCurFrame()==52)seq.play=false;
             if(tas.getCurFrame()==81)tas.running=false;
         });
+        if(missing && displays==1)assert(tas.mCurFrame-before==10);
         assert(tas.mCurFrame-before<=(timed?5:speed));
         if(pause.requested){assert(tas.mCurFrame==36);pause.requested=false;}
         if(!seq.play){assert(tas.mCurFrame==52);seq.play=true;}
@@ -122,9 +140,29 @@ std::vector<int> run(int speed, bool timed){
 }
 int main(){
     auto ref=run(1,false);
+    assert(!Logger::calls);
+    assert(ref==run(10,false,true));
     for(auto n:{2,3,8,10,100})assert(ref==run(n,false));
     assert(ref==run(1,true));
     HakoniwaSequence seq;WindowStagePause pause;STAS tas;Script script;tas.mScript=&script;
+    STAS::current=&tas;DevGuiManager::instance()->pause=&pause;
+    auto display=[&]{
+        int before=tas.mCurFrame;
+        runHook(&seq,[&](auto*){++tas.mCurFrame;});
+        return tas.mCurFrame-before;
+    };
+    int logs=Logger::calls;
+    pause.requested=true;
+    assert(display()==1 && display()==1 && Logger::calls==logs+1 && !strcmp(Logger::last,"pause-requested"));
+    pause.requested=false;seq.demo=true;
+    assert(display()==1 && display()==1 && Logger::calls==logs+2 && !strcmp(Logger::last,"demo"));
+    seq.demo=false;tas.separate=false;TasController::alias=true;
+    assert(display()==10 && Logger::calls==logs+2);
+    seq.demo=true;
+    assert(display()==1 && Logger::calls==logs+3);
+    seq.demo=false;tas.owned=false;
+    assert(display()==1 && !strcmp(Logger::last,"controller"));
+    tas.owned=true;tas.separate=true;TasController::alias=false;
     int count=0;tas.seek=true;
     runTasUpdates(&seq,&tas,&pause,[&]{if(++count==4)tas.seek=false; ++tas.mCurFrame;});
     assert(count==4); // reached target

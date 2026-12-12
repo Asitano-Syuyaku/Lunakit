@@ -73,7 +73,8 @@ struct STAS {al::Scene* mScene=nullptr;bool mIsSeparatePlay=false;Script* mScrip
 ''' + method(stas, 'bool STAS::isSeparatePlayScene()') + method(stas, 'bool STAS::ownsController(') + r'''
 int main(){al::Scene a{true},b{false};Script script;STAS t;t.mScript=&script;t.mScene=current=&a;auto* p2=TasController::get(1);assert(t.ownsController(p2));current=nullptr;assert(t.ownsController(p2));current=&b;assert(t.ownsController(p2));t.mScene=&b;assert(!t.ownsController(p2));script.two=false;int n=reads;t.ownsController(p2);assert(reads==n);}
 ''')
-assert stas.count('isSeparatePlayScene()') == 7
+assert stas.count('isSeparatePlayScene()') == 8
+assert 'mScript->is2P() && isSeparatePlayScene()' in method(stas, 'bool STAS::advanceControllers()')
 assert 'rs::isSeparatePlay(mScene)' not in stas.replace(method(stas, 'bool STAS::isSeparatePlayScene()'), '')
 
 check('F4 stale and excess puppets are cleared', r'''

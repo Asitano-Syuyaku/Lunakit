@@ -10,6 +10,7 @@
 #include "sead/stream/seadRamStream.h"
 #include "al/Library/Controller/JoyPadAccelerometerAddon.h"
 #include "al/Library/Controller/PadGyroAddon.h"
+#include "al/Library/Memory/HeapUtil.h"
 #include "al/Library/Yaml/ByamlIter.h"
 #include "al/Library/Yaml/Writer/ByamlWriter.h"
 #include "game/MapObj/ChangeStageInfo.h"
@@ -408,25 +409,40 @@ bool STAS::captureCheckpoint(bool first) {
     if (pads[0] == pads[1])
         return fail("shared-pad");
 
-    // ImGuiHeap already owns 8 of LunaKitHeap's 10 MiB. Borrow its unused
-    // space only during movement, releasing the entire frame heap before draw.
-    // The game gives its BYAML nodes 2 MiB, independent of packed save size.
-    if (!mScratchParent)
-        return fail("no-scratch-heap");
-    const auto available = mScratchParent->getMaxAllocatableSize(8);
-    if (available < writerSize) {
-        Logger::log("TAS checkpoint failed frame=%u reason=scratch-space need=%u max=%zu\n", frame, writerSize, available);
-        return false;
-    }
+    // Movement has verified the live StageScene. Never retain its heap
+    // across frames. Only the packed bytes go into LunaKit's history.
+    auto* heap = DevGuiManager::instance()->getHeap();
+    sead::Heap* parents[] = {al::getSceneHeap(), heap, mScratchParent};
+    size_t available = 0;
     struct Scratch {
         sead::Heap* heap;
         ~Scratch() {
             if (heap)
                 heap->destroy();
         }
-    } scratch{sead::FrameHeap::tryCreate(writerSize, "TasByaml", mScratchParent)};
-    if (!scratch.heap)
-        return fail("scratch-create");
+    } scratch{nullptr};
+    for (auto* parent : parents) {
+        if (!parent)
+            continue;
+        const auto room = parent->getMaxAllocatableSize(8);
+        if (room > available)
+            available = room;
+        if (room < writerSize)
+            continue;
+        scratch.heap = sead::FrameHeap::tryCreate(writerSize, "TasByaml", parent);
+        if (scratch.heap)
+            break;
+    }
+    if (!scratch.heap) {
+        if (!parents[0] && !heap && !mScratchParent)
+            return fail("no-scratch-heap");
+        if (available >= writerSize)
+            return fail("scratch-create");
+        Logger::log("TAS checkpoint failed frame=%u reason=scratch-space need=%u max=%zu\n", frame, writerSize, available);
+        return false;
+    }
+    // Reverse destruction order releases the stream and writer, restores
+    // the current heap, then destroys scratch on every return path.
     sead::ScopedCurrentHeapSetter scope(scratch.heap);
     al::ByamlWriter writer(scratch.heap, false);
     if (!file->tryWriteByByaml(&writer))
@@ -437,7 +453,8 @@ bool STAS::captureCheckpoint(bool first) {
         return false;
     }
 
-    auto* heap = DevGuiManager::instance()->getHeap();
+    if (!heap)
+        return fail("history-alloc");
     auto* point = mCheckpoints.allocate(heap, frame, len);
     if (!point) {
         Logger::log("TAS checkpoint failed frame=%u reason=history-alloc bytes=%zu max=%zu\n",

@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory() as directory:
 #include <initializer_list>
 using u32 = unsigned;
 struct Scene { Scene* getNerveKeeper(){return this;} } stage;
-Scene* tryGetStageScene(){return &stage;}
+Scene* liveStage=&stage;
+Scene* tryGetStageScene(){return liveStage;}
 bool tryGetPlayerActorHakoniwa(){return true;}
 bool tryGetGameDataHolder(){return true;}
 struct StageSceneNrvStagePause {static inline int sInstance;};
@@ -132,6 +133,14 @@ int main(){
     assert(start.resolvePendingStart(&stage) && start.captures==2 && start.first);
     start.mStartTasks=STAS::Immediate;
     assert(start.resolvePendingStart(&stage) && start.captures==3 && !start.first && start.starts==1);
+    STAS transition;
+    liveStage=nullptr;
+    transition.rewindTo(568);
+    transition.finishRewindFrame();
+    assert(transition.rewinding() && transition.mTarget==568 && !transition.mResume);
+    liveStage=&stage;
+    transition.finishRewindFrame();
+    assert(!transition.rewinding() && !transition.mResume && !kills); // reload refused
     STAS t;
     t.rewindTo(568);
     assert(!t.rewinding() && t.mScript==&script && t.mCurFrame==628 && !script.resets);

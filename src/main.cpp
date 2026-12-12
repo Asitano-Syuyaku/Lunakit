@@ -454,19 +454,50 @@ HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
 
 // StageScene and screen capture both use drawMain. Keep one real draw (and
 // one GUI update) per display. Never re-enter drawMain from the update loop.
-static bool canBatch(HakoniwaSequence* seq, StageScene* stage) {
-    if (!stage || tryGetStageScene(seq) != stage || al::isLessEqualStep(seq, 2) ||
-        !seq->getNerveKeeper() || seq->getNerveKeeper()->isNewNerve())
-        return false;
+static const char* batchRefusal(HakoniwaSequence* seq, StageScene* stage) {
+    if (!stage || tryGetStageScene(seq) != stage)
+        return "stage";
+    auto* sequenceKeeper = seq->getNerveKeeper();
+    if (!sequenceKeeper || sequenceKeeper->isNewNerve())
+        return "sequence-nerve";
+    if (al::isLessEqualStep(seq, 2))
+        return "sequence-step";
     auto* keeper = stage->getNerveKeeper();
-    // A demo, pause, transition or first step may require a draw or an
-    // outer-frame service. Only ordinary uninterrupted Play can batch.
-    if (!keeper || keeper->isNewNerve() || keeper->getCurrentStep() <= 0 || !keeper->mCurrentNerve ||
-        strcmp(typeid(*keeper->mCurrentNerve).name(), "N12_GLOBAL__N_117StageSceneNrvPlayE"))
-        return false;
+    // Only uninterrupted Play can skip the outer-frame services and draw.
+    if (!keeper || keeper->isNewNerve() || !keeper->mCurrentNerve)
+        return "stage-nerve";
+    if (keeper->getCurrentStep() <= 0)
+        return "stage-step";
+    if (strcmp(typeid(*keeper->mCurrentNerve).name(), "N12_GLOBAL__N_117StageSceneNrvPlayE"))
+        return "not-play";
     auto* player = tryGetPlayerActor(stage);
+    if (!player)
+        return "no-player";
+    if (rs::isActiveDemo(player))
+        return "demo";
     auto* holder = tryGetGameDataHolder(seq);
-    return player && !rs::isActiveDemo(player) && holder && !holder->mIsStageChanging && !holder->mIsStageEnding;
+    if (!holder)
+        return "no-holder";
+    if (holder->mIsStageChanging)
+        return "stage-changing";
+    return holder->mIsStageEnding ? "stage-ending" : nullptr;
+}
+
+static const char* pauseRefusal(WindowStagePause* win) {
+    if (!win)
+        return "no-pause-window";
+    if (win->isPausing())
+        return "pausing";
+    if (win->getStagePaused())
+        return "paused";
+    return win->pauseRequested() ? "pause-requested" : nullptr;
+}
+
+static void logBatchRefusal(const char* reason) {
+    static const char* last = nullptr;
+    if (reason && (!last || strcmp(last, reason)))
+        Logger::log("TAS speedup: single update reason=%s\n", reason);
+    last = reason;
 }
 
 template<class Update>
@@ -477,17 +508,36 @@ static void runTasUpdates(HakoniwaSequence* seq, STAS* tas, WindowStagePause* wi
     const auto start = timed ? hk::svc::getSystemTick() : 0;
     const auto budget = timed ? hk::svc::getSystemTickFrequency() * 14 / 1000 : 0;
     auto frame = tas->getCurFrame();
-    const bool batch = canBatch(seq, stage);
+    const char* reason = batchRefusal(seq, stage);
     // ControllerMgr has already prepared the first update. Recheck all stop
     // conditions *after* each movement, including the last one in a batch.
     for (u32 count = 1; ; ++count) {
         update();
-        if (!batch || !tas->isRunning() || tas->seeking() != timed || tas->mIsSpeedupDone ||
-            tas->getCurFrame() != ++frame || win->isPausing() || win->getStagePaused() || win->pauseRequested() ||
-            (tas->mSpeedupFrame && frame >= tas->mSpeedupFrame) ||
-            (timed ? hk::svc::getSystemTick() - start >= budget : count >= tas->mSpeed) ||
-            !canBatch(seq, stage) || !tas->advanceControllers())
+        ++frame;
+        if (!reason) {
+            if (!tas->isRunning())
+                reason = "stopped";
+            else if (tas->seeking() != timed)
+                reason = "seek-changed";
+            else if (tas->mIsSpeedupDone)
+                reason = "speedup-done";
+            else if (tas->getCurFrame() != frame)
+                reason = "frame-progress";
+            else
+                reason = pauseRefusal(win);
+        }
+        if (!reason && tas->mSpeedupFrame && frame >= tas->mSpeedupFrame)
+            reason = "speedup-frame";
+        if (!reason && (timed ? hk::svc::getSystemTick() - start >= budget : count >= tas->mSpeed))
+            reason = timed ? "seek-budget" : "speed-limit";
+        if (!reason)
+            reason = batchRefusal(seq, stage);
+        if (!reason && !tas->advanceControllers())
+            reason = "controller";
+        if (reason) {
+            logBatchRefusal(count == 1 ? reason : nullptr);
             break;
+        }
     }
 }
 
@@ -496,7 +546,9 @@ HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void 
     auto* tas = STAS::instance();
     if (tas && !tas->mIsSpeedupDone && (tas->mSpeed > 1 || tas->seeking()) && tas->isRunning()) {
         auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
-        if (win && !win->isPausing() && !win->getStagePaused() && !win->pauseRequested()) {
+        if (const char* reason = pauseRefusal(win)) {
+            logBatchRefusal(reason);
+        } else {
             runTasUpdates(seq, tas, win, [&] { orig(seq); });
             return;
         }

@@ -825,11 +825,13 @@ bool STAS::isRunning() {
 // The virtual calcImpl_ and addon hooks below retain ownership of TAS samples.
 bool STAS::advanceControllers() {
     LK_SCOPE(STAS_advanceControllers);
-    if (!mScript || mWarnedMotion)
+    // Missing motion sides are skipped per command, just as at 1x.
+    if (!mScript)
         return false;
     auto* pad = TasController::get(0);
-    auto* second = mScript->is2P() ? TasController::get(1) : nullptr;
-    if (!pad || !ownsController(pad) || (mScript->is2P() && (!second || second == pad || !ownsController(second))))
+    const bool separate = mScript->is2P() && isSeparatePlayScene();
+    auto* second = separate ? TasController::get(1) : nullptr;
+    if (!pad || !ownsController(pad) || (separate && (!second || second == pad || !ownsController(second))))
         return false;
     pad->calc();
     if (second)
@@ -904,7 +906,9 @@ bool STAS::installHooks130() {
 void STAS::rewindTo(u32 frame) {
     if (rewinding())
         return Logger::log("Rewind: request failed target=%u reason=already-rewinding\n", frame);
-    if (!tryGetStageScene())
+    // During a stage transition keep only the target, never the old scene.
+    const bool waitForStage = !tryGetStageScene();
+    if (waitForStage && (!isRunning() || !tryGetGameDataHolder()))
         return Logger::log("Rewind: request failed target=%u reason=no-stage\n", frame);
     if (!mScript && tryLoadScript().failed())
         return Logger::log("Rewind: request failed target=%u reason=script-load\n", frame);
@@ -920,12 +924,16 @@ void STAS::rewindTo(u32 frame) {
 
     mTarget = frame > getFrameCount() ? getFrameCount() : frame;
     mFinishTasks |= Kill;
-    if (!paused)
+    if (waitForStage)
+        Logger::log("Rewind: request deferred target=%u reason=no-stage\n", mTarget);
+    else if (!paused)
         tryKillForRewind();
 }
 
 void STAS::tryKillForRewind() {
     auto* scene = tryGetStageScene();
+    if (!scene && isRunning() && tryGetGameDataHolder())
+        return;
     if (scene && scene->getNerveKeeper() && al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
         return;
 
