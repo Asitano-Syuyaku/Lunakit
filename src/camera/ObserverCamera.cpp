@@ -141,10 +141,10 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
     if (!slot->failed && !prepareObserverPrivateView(slot->clone.view,*director->mPoseUpdaters[0],
             reinterpret_cast<const std::uint8_t*>(text.start()),text.size(),allocateClone,heap,*sCode))
         slot->failed = true;
+    if (!slot->failed) return;
     char line[160];
-    std::snprintf(line,sizeof(line),"OBSERVER_CLONE frame=%lld result=%s status=%d used=%zu free=%zu\n",tasFrame(),
-                  slot->failed ? "failed" : "created",static_cast<int>(clone.status),
-                  (size_t)(freeBefore-heap->getFreeSize()),(size_t)heap->getFreeSize());
+    std::snprintf(line,sizeof(line),"OBSERVER_CLONE frame=%lld result=failed status=%d used=%zu free=%zu\n",tasFrame(),
+                  static_cast<int>(clone.status),(size_t)(freeBefore-heap->getFreeSize()),(size_t)heap->getFreeSize());
     output(line);
 }
 template <typename F> F nativeFunction(const NativeCode& code) {
@@ -190,7 +190,6 @@ void prepareInterpole(const al::CameraPoseUpdater& primary, std::uint64_t sceneE
     ctor(interpole);
     lookCtor(camera,primary.mLookAtCamera.mPos,primary.mLookAtCamera.mAt,primary.mLookAtCamera.mUp);
     sInterpole = interpole; sInterpoleCamera = camera;
-    output("OBSERVER_INTERPOLE result=created\n");
 }
 
 // CameraPoseUpdater::trySwitchCamera's start info, built from the previous
@@ -258,10 +257,6 @@ void setStatus(Status status) {
     if (status == Status::Scene) sClipped.clear();
     else if (status == Status::Off || status == Status::TasIdle || status == Status::Freecam ||
              status == Status::Collision) sClipped.restore(originalRemoveDraw);
-    const char* names[] = {"Off", "Following", "Scene", "Camera", "Player", "Freecam", "Collision", "Paused", "Demo", "Waiting", "TasIdle"};
-    char line[128];
-    std::snprintf(line,sizeof(line),"OBSERVER_STATUS frame=%lld status=%s\n",tasFrame(),names[static_cast<unsigned>(status)]);
-    output(line);
 }
 bool arrowFailure(const char* reason) {
     if (!sArrowFailure || std::strcmp(sArrowFailure,reason)) {
@@ -279,10 +274,7 @@ void logPoolLayout(const unsigned char* holder) {
     std::uint32_t count, capacity; std::uintptr_t pointers, head, base;
     std::memcpy(&count,holder,4); std::memcpy(&capacity,holder+4,4);
     std::memcpy(&pointers,holder+8,8); std::memcpy(&head,holder+0x10,8); std::memcpy(&base,holder+0x18,8);
-    char line[200];
-    std::snprintf(line,sizeof(line),"OBSERVER_POOL frame=%lld count=%u capacity=%u pointers=%lx head=%lx base=%lx\n",
-                  tasFrame(),count,capacity,(unsigned long)pointers,(unsigned long)head,(unsigned long)base);
-    output(line);
+    (void)count; (void)capacity; (void)pointers; (void)head; (void)base;
 }
 void logPoser(const al::CameraDirector* director, const char* stage) {
     const auto* updater = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0 ? director->mPoseUpdaters[0] : nullptr;
@@ -291,10 +283,7 @@ void logPoser(const al::CameraDirector* director, const char* stage) {
     const char* name = poser && ObserverPoser::field(poser->mPoserName) ? ObserverPoser::field(poser->mPoserName) : "unavailable";
     if (std::strncmp(sLastPoser,name,sizeof(sLastPoser)-1) == 0) return;
     std::snprintf(sLastPoser,sizeof(sLastPoser),"%s",name);
-    char line[320];
-    std::snprintf(line,sizeof(line),"OBSERVER_POSER frame=%lld name=%s native=%d stage=%s\n",tasFrame(),sLastPoser,
-                  isObserverNativeCameraSupported(poser ? ObserverPoser::field(poser->mPoserName) : nullptr) ? 1 : 0,stage ? stage : "unknown");
-    output(line);
+    (void)stage;
 }
 
 bool freecamEnabled() {
@@ -375,18 +364,13 @@ public:
             mDirector->mActivePartsKeeper != mActiveKeeper || mDirector->mCollisionPartsFilterBase != mPartsFilter || mDirector->mTriangleFilterBase != mTriangleFilter;
         if (mismatch)
             ++sRestoreMismatches;
-        if (!sReported || sRestoreMismatches) {
+        if (mismatch) {
             Logger::log("Observer collision restore mismatches: %u\n",sRestoreMismatches);
             sReported = true;
     }
     sCollisionBusy.clear(std::memory_order_release);
     mActive = false;
-    if (sArrowFailure) {
-        char line[128];
-        std::snprintf(line,sizeof(line),"OBSERVER_COLLISION frame=%lld reason=ready\n",tasFrame());
-        output(line);
-        sArrowFailure = nullptr;
-    }
+    sArrowFailure = nullptr;
     return !mismatch;
     }
 private:
@@ -566,10 +550,7 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
         Logger::log("Observer native state mismatches: %u\n",sNativeMismatchCount);
         return fail("state mismatch");
     }
-    if (!sNativeMismatchReported) {
-        Logger::log("Observer native state mismatches: %u\n",sNativeMismatchCount);
-        sNativeMismatchReported = true;
-    }
+
     // The clones share one view in the game, so each private view shows the result.
     work->mUp.normalize();
     sClones.forEach([&](auto& entry) {
@@ -820,9 +801,6 @@ void update(al::Scene* scene) {
     const auto activeTicket = native ? usedTicket : 0;
     if (activeTicket != sNativeActiveTicket) {
         sNativeActiveTicket = activeTicket;
-        char line[120];
-        std::snprintf(line,sizeof(line),"OBSERVER_NATIVE frame=%lld result=%s\n",tasFrame(),native ? "using" : "fallback");
-        output(line);
     }
     if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};

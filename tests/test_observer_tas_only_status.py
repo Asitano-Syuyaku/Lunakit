@@ -39,8 +39,6 @@ gate = update[start:end]
 assert 'tasOnly()' in gate and 'passthrough(Status::TasIdle)' in gate
 enum = camera[camera.index('enum class Status {'):camera.index('};', camera.index('enum class Status {'))]
 assert enum.strip().endswith('TasIdle')
-names = method(camera, 'void setStatus(Status status)')
-assert '"Waiting", "TasIdle"}' in names
 assert 'case Status::TasIdle: return "Passthrough: TAS not running";' in method(camera, 'const char* statusText()')
 assert 'std::atomic<bool> sTasOnly{true};' in camera and 'std::atomic<bool> sStatusOnScreen{true};' in camera
 for decl in ('bool tasOnly();', 'void setTasOnly(bool value);', 'bool statusOnScreen();', 'void setStatusOnScreen(bool value);'):

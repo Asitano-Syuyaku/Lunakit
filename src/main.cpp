@@ -507,11 +507,17 @@ static const char* pauseRefusal(WindowStagePause* win) {
     return win->pauseRequested() ? "pause-requested" : nullptr;
 }
 
+// Refusal reasons are normal (demos, wipes, scene steps): only profiling
+// builds and the host test trace them.
 static void logBatchRefusal(const char* reason) {
+#if defined(LUNAKIT_PROFILE) || defined(LUNAKIT_TEST_TRACE)
     static const char* last = nullptr;
     if (reason && (!last || strcmp(last, reason)))
         Logger::log("TAS speedup: single update reason=%s\n", reason);
     last = reason;
+#else
+    (void)reason;
+#endif
 }
 
 template<class Update>

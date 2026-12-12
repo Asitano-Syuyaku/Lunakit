@@ -16,6 +16,7 @@ def body(text, signature):
 controller = source.split('case CommandType::CONTROLLER: {')[1].split('case CommandType::MOTION:')[0]
 controller = controller.rsplit('}', 1)[0]
 program = r'''
+#define LUNAKIT_TEST_TRACE 1
 #include <cassert>
 #include <cstdint>
 #include <vector>
