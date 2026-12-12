@@ -796,8 +796,10 @@ void STAS::finishRewindFrame() {
         if (!pause || !pause->getStagePaused())
             Logger::log("Rewind: stage pause unavailable\n");
         cancelRewind();
-        if (mSpeedupFrame && mCurFrame >= mSpeedupFrame)
-            mIsSpeedupDone = true;
+        // After a rewind the user steps or watches from the target: resume at
+        // normal speed even if the script's speedup had not reached its end yet.
+        // Start resets this, as before.
+        mIsSpeedupDone = true;
     }
     if (mFinishTasks & End) {
         const bool active = mActiveMotion[0][0] || mActiveMotion[0][1] || mActiveMotion[1][0] || mActiveMotion[1][1];

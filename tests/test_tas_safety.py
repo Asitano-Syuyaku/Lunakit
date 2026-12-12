@@ -210,8 +210,9 @@ int main(){
      tas.exeUpdate();tas.finishFrame();
      assert(tas.mCurFrame==frame && pause->paused==(frame==target));
    }
-   assert(!tas.mIsSpeedupDone && tas.mSpeed==2 && tas.mSpeedupFrame==99 && !tas.mFinishTasks);
-   pause->tryTogglePause();tas.endScript();
+   // A finished rewind resumes at normal speed; the script's speed setting is kept.
+   assert(tas.mIsSpeedupDone && tas.mSpeed==2 && tas.mSpeedupFrame==99 && !tas.mFinishTasks);
+   tas.mIsSpeedupDone=false;pause->tryTogglePause();tas.endScript();
  }
  tas.mReloading=true;tas.endScript();assert(!tas.mReloading);
  tas.mFinishTasks=STAS::Seek;tas.endScript();
