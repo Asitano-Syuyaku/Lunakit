@@ -10,6 +10,8 @@
 #include "hk/hook/Trampoline.h"
 #include "hk/svc/api.h"
 
+#include "nn/fs/fs_directories.h"
+#include "nn/fs/fs_files.h"
 #include "nn/fs/fs_mount.h"
 #include "nn/nifm.h"
 
@@ -451,48 +453,116 @@ HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void 
 
 namespace {
 // Keep the V100 heap, GUI and nested hook installers out of the boot probe.
+constexpr char bootPath[] = "lk130:/lunakit130/boot.log";
+bool bootFileReady;
+size_t bootOffset;
+
+template <typename... Args>
+void bootLog(const char* format, Args... args) {
+    char line[384];
+    if constexpr (sizeof...(args) == 0)
+        std::snprintf(line, sizeof(line), "%s", format);
+    else
+        std::snprintf(line, sizeof(line), format, args...);
+    const size_t size = std::strlen(line);
+    hk::svc::OutputDebugString(line, size);
+    if (!bootFileReady)
+        return;
+
+    nn::fs::FileHandle file;
+    if (nn::fs::OpenFile(&file, bootPath, nn::fs::OpenMode_Write | nn::fs::OpenMode_Append)
+            .GetInnerValueForDebug()) {
+        bootFileReady = false;
+        return;
+    }
+    const auto result = nn::fs::WriteFile(file, bootOffset, line, size,
+        nn::fs::WriteOption::CreateOption(nn::fs::WriteOptionFlag_Flush));
+    nn::fs::CloseFile(file);
+    bootFileReady = !result.GetInnerValueForDebug();
+    bootOffset += size;
+}
+
+void startBootLog(const char* version) {
+    const auto* main = hk::ro::getMainModule();
+    const auto* id = main ? main->getBuildId() : nullptr;
+    const auto* name = main ? main->getVersionName() : nullptr;
+    char hex[65] = "unavailable";
+    if (id) {
+        for (size_t i = 0; i < 32; ++i)
+            std::snprintf(hex + i * 2, 3, "%02x", unsigned(id[i]));
+    }
+    nn::fs::MountSdCardForDebug("lk130");
+    nn::fs::CreateDirectory("lk130:/lunakit130");
+    nn::fs::DeleteFile(bootPath);
+    bootOffset = 0;
+    bootFileReady = !nn::fs::CreateFile(bootPath, 0).GetInnerValueForDebug();
+    bootLog("[LunaKit] hkMain version=%s main=0x%lx build_id=%s sail=%s index=%d\n",
+            version, main ? main->text().start() : 0UL, hex, name ? name : "unavailable",
+            main ? main->getVersionIndex() : -1);
+}
+
 HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> void {
+    static bool seen;
+    const bool first = !__atomic_exchange_n(&seen, true, __ATOMIC_RELAXED);
+    if (first)
+        bootLog("[LunaKit] GameSystem::init entered\n");
     orig(system);
+    if (first)
+        bootLog("[LunaKit] GameSystem::init original returned\n");
 };
 
 struct BootHook130 {
     uintptr_t offset;
     uint32_t original;
     uintptr_t (*resolve)();
-    void (*install)(uintptr_t);
+    bool (*install)(uintptr_t);
 };
 
 void installBootHooks130() {
     static constexpr BootHook130 hooks[] = {
         {0x4e1720, 0xd10303ff,
          [] { return hk::util::lookupSymbol<"_ZN10GameSystem4initEv">(); },
-         [](uintptr_t address) { GameSystemInit130.installAtPtr(address); }},
+         [](uintptr_t address) { return !GameSystemInit130.installAtPtr(address).failed(); }},
     };
 
     const auto text = hk::ro::getMainModule()->text();
     const auto self = hk::ro::getSelfModule()->text();
     for (const auto& hook : hooks) {
-        if (text.size() < hook.offset + sizeof(uint32_t))
-            return;
         const auto address = text.start() + hook.offset;
-        // Both the hook and its static backup live in our text. Require a
-        // single A64 B in both directions so only the verified word changes.
+        const auto resolved = hook.resolve();
+        // Both the hook and its static backup must be within A64 B range.
         constexpr uintptr_t reach = 1u << 27;
-        if (self.start() + reach <= address + 4 || address + reach <= self.end())
+        const bool reachable = self.start() + reach > address + 4 && address + reach > self.end();
+        bootLog("[LunaKit] GameSystem::init address=0x%lx expected=0x%08x reachable=%d symbol=0x%lx match=%d\n",
+                address, hook.original, int(reachable), resolved, int(resolved == address));
+        if (text.size() < hook.offset + sizeof(uint32_t)) {
+            bootLog("[LunaKit] actual=unread skipped: outside main text\n");
             return;
-        if (hook.resolve() != address || *reinterpret_cast<const uint32_t*>(address) != hook.original)
+        }
+        const auto actual = *reinterpret_cast<const uint32_t*>(address);
+        bootLog("[LunaKit] actual=0x%08x\n", actual);
+        if (!reachable || resolved != address || actual != hook.original) {
+            bootLog("[LunaKit] skipped: %s\n", !reachable ? "branch out of range" :
+                    resolved != address ? "symbol mismatch" : "instruction mismatch");
             return;
+        }
     }
-    for (const auto& hook : hooks)
-        hook.install(text.start() + hook.offset);
+    for (const auto& hook : hooks) {
+        const auto address = text.start() + hook.offset;
+        bootLog("[LunaKit] hook 0x%lx %s\n", address,
+                hook.install(address) ? "installed" : "skipped: installAtPtr failed");
+    }
 }
 } // namespace
 
 extern "C" void hkMain() {
     switch (compat::detectGameVersion()) {
     case compat::GameVersion::Unknown:
+        startBootLog("Unknown");
+        bootLog("[LunaKit] hooks skipped: unknown version\n");
         return;
     case compat::GameVersion::V130:
+        startBootLog("1.3.0");
         installBootHooks130();
         return;
     case compat::GameVersion::V100:

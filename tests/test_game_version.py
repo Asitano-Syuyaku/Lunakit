@@ -24,13 +24,40 @@ assert len(symbols) == 439 and sum(bool(addr) for addr in symbols.values()) == 3
 assert symbols['_ZN10GameSystem4initEv'] == 0x4e1720
 
 main = (root / 'src/main.cpp').read_text()
-boot = main[main.index('HkTrampoline GameSystemInit130'):main.index('    GameSystemInit.installAtSym')]
+boot = main[main.index('constexpr char bootPath'):main.index('    GameSystemInit.installAtSym')]
 assert main.count('compat::detectGameVersion()') == 1
 mock = r'''
 #pragma once
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
+#include <string>
+inline std::string debug, disk;
+inline int mounts;
+namespace hk::svc {
+    inline void OutputDebugString(const char* msg, size_t size) { debug.append(msg, size); }
+}
+namespace nn::fs {
+    struct Result {
+        int GetInnerValueForDebug() const { return 0; }
+        bool failed() const { return false; }
+    };
+    struct FileHandle {};
+    enum { OpenMode_Write=2, OpenMode_Append=4, WriteOptionFlag_Flush=1 };
+    struct WriteOption { static int CreateOption(int flag) { return flag; } };
+    inline void MountSdCardForDebug(const char* name) { assert(strcmp(name,"sd")); ++mounts; }
+    inline void CreateDirectory(const char*) {}
+    inline void DeleteFile(const char*) {}
+    inline Result CreateFile(const char*, int) { disk.clear(); return {}; }
+    inline Result OpenFile(FileHandle*, const char*, int) { return {}; }
+    inline Result WriteFile(FileHandle, size_t offset, const char* data, size_t size, int) {
+        assert(offset == disk.size());
+        disk.append(data, size);
+        return {};
+    }
+    inline void CloseFile(FileHandle) {}
+}
 struct Range {
     uintptr_t base, length;
     uintptr_t start() const { return base; }
@@ -41,6 +68,7 @@ struct Module {
     const char* version;
     const uint8_t* id;
     Range code;
+    const char* getVersionName() const { return version; }
     bool isVersion(const char* v) const { return !strcmp(version,v); }
     int getVersionIndex() const { return version ? 0 : -1; }
     const uint8_t* getBuildId() const { return id; }
@@ -75,10 +103,10 @@ struct HkTrampoline {
     using Callback = void (*)(void (*)(GameSystem*), GameSystem*);
     Callback callback;
     HkTrampoline(auto f) : callback(f) {}
-    void installAtPtr(uintptr_t p) {
+    nn::fs::Result installAtPtr(uintptr_t p) {
         assert(p == address);
         ++installed;
-        callback([](GameSystem*) { ++calls; }, nullptr);
+        return {};
     }
 };
 ''' + boot + r'''
@@ -86,14 +114,36 @@ struct HkTrampoline {
 }
 int main() {
     using enum compat::GameVersion;
-    const uint8_t a[] = {ID100}, b[] = {ID130};
+    const uint8_t a[32] = {ID100}, b[32] = {ID130};
     assert(compat::gameVersion() == Unknown);
     auto run = [](compat::GameVersion expected, int count=0) {
         legacy = installed = calls = 0;
+        mounts = 0;
+        debug.clear();
+        disk.clear();
         hkMain();
+        assert(mounts == (expected != V100));
+        assert(debug.empty() == (expected == V100));
+        if (expected != V100)
+            assert(debug.find(expected == V130 ? "version=1.3.0" : "version=Unknown") != debug.npos);
+        if (count) {
+            assert(debug.find("installed") != debug.npos);
+            auto original = [](GameSystem*) {
+                assert(debug.find("entered") != debug.npos);
+                if (!calls)
+                    assert(debug.find("original returned") == debug.npos);
+                ++calls;
+            };
+            GameSystemInit130.callback(original, nullptr);
+            assert(debug.find("original returned") != debug.npos);
+            auto first = debug;
+            GameSystemInit130.callback(original, nullptr);
+            assert(debug == first);
+        }
+        assert(debug == disk);
         assert(compat::gameVersion() == expected);
         assert(legacy == (expected == V100));
-        assert(installed == count && calls == count);
+        assert(installed == count && calls == 2 * count);
     };
     module = nullptr;
     run(Unknown);
