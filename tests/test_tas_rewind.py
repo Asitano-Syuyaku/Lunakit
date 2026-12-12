@@ -139,7 +139,7 @@ struct STAS {
     bool resolvePendingStart(Scene*);
     void beginSeek();
     int mSpeed=1,mSavedSpeed=0,mSpeedupFrame=0,mSavedUntil=0;
-    u32 mTarget=0,mCurFrame=628;bool mPauseAtTarget=true,mKeepSpeedAtTarget=false;
+    u32 mTarget=0,mCurFrame=628;bool mPauseAtTarget=true,mKeepSpeedAtTarget=false;u32 mUserSpeed=0;
     Script* mScript=&script;
     struct Load {bool failed(){return true;}};
     struct Mode {bool failed(){return false;}};Mode applyPlayerMode(){++starts;return {};}

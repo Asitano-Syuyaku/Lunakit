@@ -47,6 +47,10 @@ public:
     void setCheckpointScratchParent(sead::Heap* heap) { mScratchParent = heap; }
     void stageInitialized(al::Scene* scene);
     bool seeking() const { return mFinishTasks & Seek; }
+    // Speed Mult as the user sees it; changes during a rewind or Restart Scene
+    // apply when it reaches its target, and always lift the speedup-done latch.
+    u32 userSpeed() const { return mUserSpeed ? mUserSpeed : (seeking() ? mSavedSpeed : mSpeed); }
+    void setUserSpeed(u32 speed);
     bool advanceControllers();
     void rewindTo(u32 frame);
     // Back to the start of the current scene (latest checkpoint) and keep playing.
@@ -135,6 +139,7 @@ private:
     u32 mTarget = 0;
     bool mPauseAtTarget = true;
     bool mKeepSpeedAtTarget = false;
+    u32 mUserSpeed = 0;
     u32 mSavedSpeed = 1;
     u32 mSavedUntil = 0;
     bool mSavedDone = false;

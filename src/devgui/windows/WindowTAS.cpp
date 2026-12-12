@@ -123,7 +123,9 @@ bool WindowTAS::tryUpdateWinDisplay() {
     }
     ImGui::SameLine();
     ImGui::PushItemWidth(100);
-    ImGuiHelper::SliderUInt("Speed Mult", &tas->mSpeed, 1, 10);
+    u32 speed = tas->userSpeed();
+    if (ImGuiHelper::SliderUInt("Speed Mult", &speed, 1, 10))
+        tas->setUserSpeed(speed);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Breaks some cutscenes if multiple of 5");
     ImGui::PopItemWidth();

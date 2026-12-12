@@ -799,12 +799,17 @@ void STAS::finishRewindFrame() {
                 Logger::log("Rewind: stage pause unavailable\n");
         }
         const bool keepSpeed = mKeepSpeedAtTarget;
+        const u32 userSpeed = mUserSpeed;
         cancelRewind();
         // After a rewind the user steps or watches from the target: resume at
         // normal speed even if the script's speedup had not reached its end yet.
         // Start resets this, as before. Restart Scene may keep the speed (option).
-        if (!keepSpeed)
+        if (userSpeed) {
+            mSpeed = userSpeed;
+            mIsSpeedupDone = false;
+        } else if (!keepSpeed) {
             mIsSpeedupDone = true;
+        }
     }
     if (mFinishTasks & End) {
         const bool active = mActiveMotion[0][0] || mActiveMotion[0][1] || mActiveMotion[1][0] || mActiveMotion[1][1];
@@ -1011,6 +1016,7 @@ void STAS::beginSeek() {
 void STAS::cancelRewind() {
     mPauseAtTarget = true;
     mKeepSpeedAtTarget = false;
+    mUserSpeed = 0;
     mFinishTasks &= ~Kill;
     mReloading = false;
     mResume = nullptr;
@@ -1021,4 +1027,13 @@ void STAS::cancelRewind() {
         mSpeedupFrame = mSavedUntil;
         mIsSpeedupDone = mSavedDone;
     }
+}
+
+void STAS::setUserSpeed(u32 speed) {
+    if (rewinding()) {
+        mUserSpeed = speed;
+        return;
+    }
+    mSpeed = speed;
+    mIsSpeedupDone = false;
 }
