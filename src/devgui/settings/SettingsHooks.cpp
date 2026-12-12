@@ -43,6 +43,7 @@ ptr moonTextOffset;
 }  // namespace
 
 HkTrampoline ControlHook = [](TrampolineStatic(), StageScene* scene) -> void {
+    LK_SCOPE(ControlHook);
     PlayerActorHakoniwa* player = tryGetPlayerActorHakoniwa(scene);
     DevGuiSettings* set = DevGuiManager::instance()->getSettings();
 
@@ -70,6 +71,7 @@ HkTrampoline ControlHook = [](TrampolineStatic(), StageScene* scene) -> void {
 };
 
 HkTrampoline NoclipMovementHook = [](TrampolineStatic(), PlayerActorHakoniwa* player) -> void {
+    LK_SCOPE(NoclipMovementHook);
     static bool wasNoclipOn = false;
     bool isNoclip = DevGuiManager::instance()->getSettings()->getStateByName("Noclip");
 
@@ -120,6 +122,7 @@ HkTrampoline NoclipMovementHook = [](TrampolineStatic(), PlayerActorHakoniwa* pl
 };
 
 HkTrampoline SaveHook = [](TrampolineStatic(), StageScene* scene) -> bool {
+    LK_SCOPE(SaveHook);
     if (DevGuiManager::instance()->getSettings()->getStateByName("Autosave"))
         return orig(scene);
 
@@ -127,12 +130,14 @@ HkTrampoline SaveHook = [](TrampolineStatic(), StageScene* scene) -> bool {
 };
 
 HkTrampoline CheckpointWarpHook = [](TrampolineStatic(), void* thisPtr) -> bool {
+    LK_SCOPE(CheckpointWarpHook);
     if (DevGuiManager::instance()->getSettings()->getStateByName("Always Allow Checkpoints"))
         return true;
     return orig(thisPtr);
 };
 
 HkTrampoline GreyShineRefreshHook = [](TrampolineStatic(), GameDataHolderWriter writer, const void* shineInfo) -> bool {
+    LK_SCOPE(GreyShineRefreshHook);
     if (WindowMoonRefresh* win = DevGuiManager::instance()->getWindow<WindowMoonRefresh>(windowNameMoonRefresh);
         win && win->getIsGrayRefreshEnabled())
         return false;
@@ -141,6 +146,7 @@ HkTrampoline GreyShineRefreshHook = [](TrampolineStatic(), GameDataHolderWriter 
 };
 
 HkTrampoline ShineRefreshHook = [](TrampolineStatic(), GameDataHolderWriter writer, const void* shineInfo) -> void {
+    LK_SCOPE(ShineRefreshHook);
     WindowMoonRefresh* win = DevGuiManager::instance()->getWindow<WindowMoonRefresh>(windowNameMoonRefresh);
     if (!win) {
         orig(writer, shineInfo);
@@ -156,6 +162,7 @@ HkTrampoline ShineRefreshHook = [](TrampolineStatic(), GameDataHolderWriter writ
 };
 
 HkTrampoline DisableMoonLockHook = [](TrampolineStatic(), GameDataHolder* thisPtr, bool* isCrashList, int worldID) -> int {
+    LK_SCOPE(DisableMoonLockHook);
     int lockSize = orig(thisPtr, isCrashList, worldID);
 
     if (DevGuiManager::instance()->getSettings()->getStateByName("Disable Kingdom Moon Lock"))
@@ -165,6 +172,7 @@ HkTrampoline DisableMoonLockHook = [](TrampolineStatic(), GameDataHolder* thisPt
 };
 
 HkTrampoline ButtonMotionRollHook = [](TrampolineStatic(), void* thisPtr) -> bool {
+    LK_SCOPE(ButtonMotionRollHook);
     if (DevGuiManager::instance()->getSettings()->getStateByName("Button Motion Roll"))
         return true;
 
@@ -172,6 +180,7 @@ HkTrampoline ButtonMotionRollHook = [](TrampolineStatic(), void* thisPtr) -> boo
 };
 
 HkTrampoline NoDamageHook = [](TrampolineStatic(), PlayerHitPointData* hitPointData) -> void {
+    LK_SCOPE(NoDamageHook);
     if (!DevGuiManager::instance()->getSettings()->getStateByName("No Damage"))
         return orig(hitPointData);
 };

@@ -143,6 +143,7 @@ void DevGuiManager::init(sead::Heap* heap) {
 }
 
 void DevGuiManager::update() {
+    LK_SCOPE(DevGuiManager_update);
     // Check for enabling and disabling the window
     if (InputHelper::isHoldR() && InputHelper::isHoldZR() && InputHelper::isPressL()) {
         mIsActive = !mIsActive;
@@ -175,6 +176,7 @@ void DevGuiManager::update() {
 }
 
 void DevGuiManager::updateDisplay() {
+    LK_SCOPE(DevGuiManager_updateDisplay);
     // Show/hide the cursor if the window is opened/closed
     updateCursorState();
 

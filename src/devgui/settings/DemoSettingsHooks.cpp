@@ -6,6 +6,7 @@
 
 #define HOOK_CALLBACK(NAME)                                                                                                                          \
     HkTrampoline NAME = [](TrampolineStatic(), void* thisPtr) -> bool {                                                                              \
+        LK_SCOPE(DemoSkip); \
         DevGuiSettings* set = DevGuiManager::instance()->getSettings();                                                                              \
         if (set->getStateByName("Always Manually Skip Cutscenes"))                                                                                   \
             return true;                                                                                                                             \

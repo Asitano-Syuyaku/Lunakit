@@ -99,6 +99,7 @@ static void drawNode(agl::DrawContext* drawCtx, const agl::ShaderProgram* shader
 }
 
 void CollisionDrawer::draw(al::RenderVariables& renderVars, agl::RenderBuffer* renderBuffer) {
+    LK_SCOPE(CollisionDrawer_draw);
     if (!mCollisionDirector || !WindowHitboxes::shouldDrawCollision())
         return;
 

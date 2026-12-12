@@ -256,6 +256,7 @@ void drawWithFreecam130(GameSystem* system, void (*draw)(GameSystem*)) {
 }
 
 HkTrampoline drawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
+    LK_SCOPE(drawMainHook);
     drawWithFreecam(system, [=](GameSystem* game) { orig(game); });
 };
 

@@ -240,6 +240,7 @@ bool WindowStagePause::tryAdvanceFrame() {
 }
 
 HkTrampoline StageSceneInitHook = [](TrampolineStatic(), StageScene* thisPtr, al::SceneInitInfo* initInfo) -> void {
+    LK_SCOPE(StageSceneInitHook);
     orig(thisPtr, initInfo);
     if (auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause))
         win->onStageSceneInit();
@@ -249,6 +250,7 @@ HkTrampoline StageSceneInitHook = [](TrampolineStatic(), StageScene* thisPtr, al
 };
 
 HkTrampoline ShadowUpdateHook = [](TrampolineStatic(), al::ShadowKeeper* thisPtr) -> void {
+    LK_SCOPE(ShadowUpdateHook);
     WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
     if (win && win->getStagePaused())
         return;

@@ -33,6 +33,7 @@ PrimitiveQueue::PrimitiveQueue(sead::Heap* heap) {
 }
 
 void PrimitiveQueue::render() {
+    LK_SCOPE(PrimitiveQueue_render);
     if (mRenderQueue.isEmpty())
         return;
 

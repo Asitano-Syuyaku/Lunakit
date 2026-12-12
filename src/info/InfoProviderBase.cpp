@@ -13,6 +13,7 @@
 #include "primitives/PrimitiveQueue.h"
 
 void InfoProviderBase::display() {
+    LK_SCOPE(InfoProviderBase_display);
     auto window = getWindow();
     auto inspectors = window->getInspectorsCategory();
 

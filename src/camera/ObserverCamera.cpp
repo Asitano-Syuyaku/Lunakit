@@ -642,6 +642,7 @@ void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdate
     sCullingView.store(next,std::memory_order_release);
 }
 HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
+    LK_SCOPE(sUpdateSubMeshHook);
     const int index = sCullingView.load(std::memory_order_acquire);
     if (index < 0 || !model) return orig(model);
     const unsigned seq = sCullingSeq[index].load(std::memory_order_acquire);
@@ -735,6 +736,7 @@ void resetScene() {
     sEpoch.fetch_add(1,std::memory_order_acq_rel);
 }
 void update(al::Scene* scene) {
+    LK_SCOPE(observerUpdate);
     if (sUpdateBusy.test_and_set(std::memory_order_acquire)) return;
     struct UpdateGuard { ~UpdateGuard() { sUpdateBusy.clear(std::memory_order_release); } } guard;
     auto epoch = sEpoch.load(std::memory_order_acquire);
@@ -837,6 +839,7 @@ void update(al::Scene* scene) {
     }
 }
 bool prepareDraw(Draw& out) {
+    LK_SCOPE(prepareDraw);
     if (!enabled() || sStatus.load(std::memory_order_acquire) != Status::Following || freecamEnabled()) return false;
     auto epoch = sEpoch.load(std::memory_order_acquire);
     ObserverDrawMailbox::Snapshot snap;

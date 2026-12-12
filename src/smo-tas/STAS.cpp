@@ -277,6 +277,7 @@ void STAS::restoreMotion() {
 }
 
 void STAS::prepareFrame(al::Scene* scene) {
+    LK_SCOPE(STAS_prepareFrame);
     if (mMotionRelease != MotionRelease::Pending)
         return;
     if (scene != mScene) {
@@ -707,6 +708,7 @@ void STAS::applyCommand(const Command* cmd) {
 }
 
 void STAS::exeUpdate() {
+    LK_SCOPE(STAS_exeUpdate);
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
 
     if (!mScript) {
@@ -741,6 +743,7 @@ void STAS::exeUpdate() {
 }
 
 void STAS::finishFrame() {
+    LK_SCOPE(STAS_finishFrame);
     // One byte test on the normal path, as for the old end-pending flag.
     if (mFinishTasks)
         finishRewindFrame();
@@ -799,6 +802,7 @@ bool STAS::isRunning() {
     orig(ORIG);
 
 HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controller) -> void {
+    LK_SCOPE(inputHookCont);
     auto* tas = STAS::instance();
     if (tas && tas->ownsController(controller))
         return;
@@ -807,9 +811,10 @@ HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controll
         tas->refreshReleasedMotion(controller);
 };
 HkTrampoline inputHookAccel = [](TrampolineStatic(), al::JoyPadAccelerometerAddon* addon) -> void {
+    LK_SCOPE(inputHookAccel);
     hookCode(addon, addon ? addon->mController : nullptr);
 };
-HkTrampoline inputHookGyro = [](TrampolineStatic(), al::PadGyroAddon* addon) -> void { hookCode(addon, addon ? addon->mController : nullptr); };
+HkTrampoline inputHookGyro = [](TrampolineStatic(), al::PadGyroAddon* addon) -> void { LK_SCOPE(inputHookGyro); hookCode(addon, addon ? addon->mController : nullptr); };
 
 void STAS::installHooks() {
     inputHookCont.installAtSym<"_ZN2al14NpadController9calcImpl_Ev">();

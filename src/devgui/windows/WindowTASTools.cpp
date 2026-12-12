@@ -1043,6 +1043,7 @@ int getMofumofuTarget(int a) {
 }
 
 HkTrampoline getPlayerViewMtxHook = [](TrampolineStatic(), PlayerActorHakoniwa* player) -> const sead::Matrix34f& {
+    LK_SCOPE(getPlayerViewMtxHook);
     if (STAS::instance() && STAS::instance()->mIsUseAbsJoystick)
         return sead::Matrix34f::ident;
     else
@@ -1051,6 +1052,7 @@ HkTrampoline getPlayerViewMtxHook = [](TrampolineStatic(), PlayerActorHakoniwa* 
 
 // Teardown trace hooks read only the scene pointer field of the live deleter and never touch the scene.
 auto observerHakoniwaDeleteSceneCallback = [](TrampolineStatic(), void* state) -> void {
+    LK_SCOPE(observerHakoniwaDeleteSceneCallback);
     if (state && ObserverCameraResearch::traceSceneEnabled())
         observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(state) + 0x20),
                         ObserverCameraResearch::SceneTrace::Event::DeleteWorkerBegin);
@@ -1059,6 +1061,7 @@ auto observerHakoniwaDeleteSceneCallback = [](TrampolineStatic(), void* state) -
 HkTrampoline observerHakoniwaDeleteSceneHook = observerHakoniwaDeleteSceneCallback;
 
 auto observerE3DeleteSceneCallback = [](TrampolineStatic(), void* sequence) -> bool {
+    LK_SCOPE(observerE3DeleteSceneCallback);
     if (sequence && ObserverCameraResearch::traceSceneEnabled())
         observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
                         ObserverCameraResearch::SceneTrace::Event::E3DeleteBegin);
@@ -1067,12 +1070,14 @@ auto observerE3DeleteSceneCallback = [](TrampolineStatic(), void* sequence) -> b
 HkTrampoline observerE3DeleteSceneHook = observerE3DeleteSceneCallback;
 
 auto observerStageSceneDeleteCallback = [](TrampolineStatic(), void* scene) -> void {
+    LK_SCOPE(observerStageSceneDeleteCallback);
     observerQuiesce(scene, ObserverCameraResearch::SceneTrace::Event::StageDestructorBegin);
     orig(scene);
 };
 HkTrampoline observerStageSceneDeleteHook = observerStageSceneDeleteCallback;
 
 auto observerHakoniwaPrepareCallback = [](TrampolineStatic(), void* nerve, void* keeper) -> void {
+    LK_SCOPE(observerHakoniwaPrepareCallback);
     if (keeper && ObserverCameraResearch::traceSceneEnabled()) {
         sObserverPrepareCalls.fetch_add(1, std::memory_order_relaxed);
         void* state = *reinterpret_cast<void* const*>(keeper);
@@ -1088,6 +1093,7 @@ auto observerHakoniwaPrepareCallback = [](TrampolineStatic(), void* nerve, void*
 HkTrampoline observerHakoniwaPrepareHook = observerHakoniwaPrepareCallback;
 
 auto observerHakoniwaDeleteStateCallback = [](TrampolineStatic(), void* nerve, void* keeper) -> void {
+    LK_SCOPE(observerHakoniwaDeleteStateCallback);
     if (keeper && ObserverCameraResearch::traceSceneEnabled()) {
         sObserverDeleteStateCalls.fetch_add(1, std::memory_order_relaxed);
         void* state = *reinterpret_cast<void* const*>(keeper);
@@ -1103,6 +1109,7 @@ auto observerHakoniwaDeleteStateCallback = [](TrampolineStatic(), void* nerve, v
 HkTrampoline observerHakoniwaDeleteStateHook = observerHakoniwaDeleteStateCallback;
 
 auto observerE3DeleteStateCallback = [](TrampolineStatic(), void* sequence) -> bool {
+    LK_SCOPE(observerE3DeleteStateCallback);
     if (sequence && ObserverCameraResearch::traceSceneEnabled())
         observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
                         ObserverCameraResearch::SceneTrace::Event::E3DeleteState);
@@ -1111,6 +1118,7 @@ auto observerE3DeleteStateCallback = [](TrampolineStatic(), void* sequence) -> b
 HkTrampoline observerE3DeleteStateHook = observerE3DeleteStateCallback;
 
 auto observerE3SequenceDestructorCallback = [](TrampolineStatic(), void* sequence) -> void {
+    LK_SCOPE(observerE3SequenceDestructorCallback);
     if (sequence && ObserverCameraResearch::traceSceneEnabled())
         observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
                         ObserverCameraResearch::SceneTrace::Event::E3SequenceDestructor);
@@ -1119,6 +1127,7 @@ auto observerE3SequenceDestructorCallback = [](TrampolineStatic(), void* sequenc
 HkTrampoline observerE3SequenceDestructorHook = observerE3SequenceDestructorCallback;
 
 auto observerHakoniwaSequenceDestructorCallback = [](TrampolineStatic(), void* sequence) -> void {
+    LK_SCOPE(observerHakoniwaSequenceDestructorCallback);
     if (sequence && ObserverCameraResearch::traceSceneEnabled())
         observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
                         ObserverCameraResearch::SceneTrace::Event::HakoniwaSequenceDestructor);
@@ -1127,12 +1136,14 @@ auto observerHakoniwaSequenceDestructorCallback = [](TrampolineStatic(), void* s
 HkTrampoline observerHakoniwaSequenceDestructorHook = observerHakoniwaSequenceDestructorCallback;
 
 auto observerStageNormalDestructorCallback = [](TrampolineStatic(), void* scene) -> void {
+    LK_SCOPE(observerStageNormalDestructorCallback);
     observerQuiesce(scene, ObserverCameraResearch::SceneTrace::Event::StageNormalDestructor);
     orig(scene);
 };
 HkTrampoline observerStageNormalDestructorHook = observerStageNormalDestructorCallback;
 
 auto observerE3DestroyStateCallback = [](TrampolineStatic(), void* sequence) -> void {
+    LK_SCOPE(observerE3DestroyStateCallback);
     if (sequence && ObserverCameraResearch::traceSceneEnabled())
         observerQuiesce(*reinterpret_cast<void* const*>(static_cast<char*>(sequence) + 0xb0),
                         ObserverCameraResearch::SceneTrace::Event::E3DestroyState);
@@ -1141,6 +1152,7 @@ auto observerE3DestroyStateCallback = [](TrampolineStatic(), void* sequence) -> 
 HkTrampoline observerE3DestroyStateHook = observerE3DestroyStateCallback;
 
 auto observerCameraExecuteCallback = [](TrampolineStatic(), void* director) -> void {
+    LK_SCOPE(observerCameraExecuteCallback);
     if (sObserverPhaseTrace.armed()) {
         const auto thread = currentThreadToken();
         sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CameraExecuteBegin, director, thread, hk::svc::getSystemTick());
@@ -1177,6 +1189,7 @@ auto observerCameraExecuteCallback = [](TrampolineStatic(), void* director) -> v
 HkTrampoline observerCameraExecuteHook = observerCameraExecuteCallback;
 
 auto observerCollisionExecuteCallback = [](TrampolineStatic(), void* director) -> void {
+    LK_SCOPE(observerCollisionExecuteCallback);
     if (sObserverPhaseTrace.armed())
         sObserverPhaseTrace.director(ObserverPhaseTrace::Event::CollisionExecuteBegin, director, currentThreadToken(), hk::svc::getSystemTick());
     orig(director);
@@ -1187,6 +1200,7 @@ HkTrampoline observerCollisionExecuteHook = observerCollisionExecuteCallback;
 
 auto observerCameraColliderCallback = [](TrampolineStatic(), void* collider, const float* a,
                                          const float* b, const float* axis) -> void {
+    LK_SCOPE(observerCameraColliderCallback);
     std::uint64_t update = 0;
     if (sObserverPhaseTrace.armed())
         update = sObserverPhaseTrace.colliderBegin(collider, a, b, currentThreadToken(), hk::svc::getSystemTick());

@@ -150,6 +150,7 @@ static void logTestBCamera(al::Scene* scene) {
 }
 
 void runTas(al::Scene* scene) {
+    LK_SCOPE(runTas);
     auto* tas = STAS::instance();
     if (!tas || al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
         return;
@@ -178,6 +179,7 @@ void runTas(al::Scene* scene) {
 }
 
 HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void {
+    LK_SCOPE(RunTasHookScene);
     ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementBegin, scene);
     struct DummyReaderScope {
         al::Scene* scene;
@@ -217,6 +219,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 };
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
+    LK_SCOPE(SceneEndInitHook);
     if (scene && al::isEqualString(scene->mName.cstr(), "StageScene")) {
         ObserverCamera::resetScene();
         ObserverCameraResearch::resetForScene(scene);
@@ -352,6 +355,7 @@ static void installAllocFailedLogger() {
 }
 
 void draw() {
+    LK_SCOPE(draw);
     installAllocFailedLogger();
     agl::DrawContext* drawContext = Application::instance()->mDrawSystemInfo->drawContext;
 
@@ -406,6 +410,7 @@ HkTrampoline GameSystemInit = [](TrampolineStatic(), GameSystem* thisPtr) -> voi
 };
 
 HkTrampoline UpdateLunaKit = [](TrampolineStatic(), HakoniwaSequence* thisPtr) -> void {
+    LK_SCOPE(UpdateLunaKit);
     orig(thisPtr);
     auto* gui = DevGuiManager::instance();
     gui->update();
@@ -413,6 +418,7 @@ HkTrampoline UpdateLunaKit = [](TrampolineStatic(), HakoniwaSequence* thisPtr) -
 };
 
 HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
+    LK_FRAME(DrawMainHook);
     ObserverCamera::Draw observer;
     if (ObserverCamera::prepareDraw(observer)) {
         auto& updater = *observer.updater;
@@ -443,6 +449,7 @@ HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
 };
 
 HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void {
+    LK_SCOPE(RunTasHook);
     al::Scene* scene = tryGetSuperScene(seq);
     if (!scene) {
         orig(seq);
@@ -574,6 +581,7 @@ bool sdkEntry130(const char* name, uintptr_t address) {
 }
 
 HkTrampoline UpdateLunaKit130 = [](TrampolineStatic(), HakoniwaSequence* sequence) -> void {
+    LK_SCOPE(UpdateLunaKit130);
     orig(sequence);
     DevGuiManager::instance()->update();
 };
