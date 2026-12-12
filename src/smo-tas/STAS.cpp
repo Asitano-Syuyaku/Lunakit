@@ -790,16 +790,21 @@ void STAS::finishRewindFrame() {
     if (mFinishTasks & Kill)
         tryKillForRewind();
     if ((mFinishTasks & Seek) && mCurFrame >= mTarget) {
-        auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
-        if (pause && !pause->getStagePaused())
-            pause->tryTogglePause();
-        if (!pause || !pause->getStagePaused())
-            Logger::log("Rewind: stage pause unavailable\n");
+        // Restart Scene keeps playing from the scene start; a rewind stops there.
+        if (mPauseAtTarget) {
+            auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+            if (pause && !pause->getStagePaused())
+                pause->tryTogglePause();
+            if (!pause || !pause->getStagePaused())
+                Logger::log("Rewind: stage pause unavailable\n");
+        }
+        const bool keepSpeed = mKeepSpeedAtTarget;
         cancelRewind();
         // After a rewind the user steps or watches from the target: resume at
         // normal speed even if the script's speedup had not reached its end yet.
-        // Start resets this, as before.
-        mIsSpeedupDone = true;
+        // Start resets this, as before. Restart Scene may keep the speed (option).
+        if (!keepSpeed)
+            mIsSpeedupDone = true;
     }
     if (mFinishTasks & End) {
         const bool active = mActiveMotion[0][0] || mActiveMotion[0][1] || mActiveMotion[1][0] || mActiveMotion[1][1];
@@ -1004,6 +1009,8 @@ void STAS::beginSeek() {
 }
 
 void STAS::cancelRewind() {
+    mPauseAtTarget = true;
+    mKeepSpeedAtTarget = false;
     mFinishTasks &= ~Kill;
     mReloading = false;
     mResume = nullptr;

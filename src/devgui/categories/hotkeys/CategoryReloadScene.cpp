@@ -18,6 +18,7 @@
 
 #include "helpers/GetHelper.h"
 #include "helpers/PlayerHelper.h"
+#include "smo-tas/STAS.h"
 #include "imgui.h"
 
 CategoryReloadScene::CategoryReloadScene(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryHotkeyBase(catName, catDesc, heap) {
@@ -45,6 +46,12 @@ void CategoryReloadScene::updateCat() {
 }
 
 void CategoryReloadScene::hotkeyFunc() {
+    // While a TAS plays, reloading restarts the TAS from the start of this scene
+    // (its checkpoint) instead of reloading under the running script.
+    if (auto* tas = STAS::instance(); tas && tas->canRestartScene()) {
+        tas->restartScene();
+        return;
+    }
     PlayerActorHakoniwa* player = tryGetPlayerActorHakoniwa();
     StageScene* stageScene = tryGetStageScene();
     GameDataHolder* holder = tryGetGameDataHolder();
@@ -133,4 +140,10 @@ void CategoryReloadScene::updateCatDisplay() {
     ImGui::Checkbox("Reload At Position", &mIsLoadPos);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Reloads the scene at the position\nyou are currently at\n(will \"break\" reload if disabled again)");
+
+    if (auto* tas = STAS::instance()) {
+        ImGui::Checkbox("Keep TAS Speed", &tas->mRestartKeepsSpeed);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("While a TAS is running, Reload Scene restarts it\nfrom where it entered this scene.\nOn: continue at the script's speedup.\nOff: continue at normal speed.");
+    }
 }

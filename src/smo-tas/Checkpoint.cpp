@@ -945,3 +945,24 @@ bool STAS::installCheckpointHooks(bool v130) {
     installed = true;
     return true;
 }
+
+// Outside the host-tested ranges: Restart Scene / Reload Scene entry point.
+bool STAS::canRestartScene() {
+    if (!isRunning() || rewinding() || mCurFrame < 0)
+        return false;
+    return mCheckpoints.atOrBefore(static_cast<u32>(mCurFrame)) != nullptr;
+}
+
+void STAS::restartScene() {
+    if (!canRestartScene())
+        return Logger::log("Restart scene: no checkpoint for the current scene\n");
+    const u32 frame = mCheckpoints.atOrBefore(static_cast<u32>(mCurFrame))->frame;
+    Logger::log("Restart scene: checkpoint=%u from frame=%lld\n", frame, static_cast<long long>(mCurFrame));
+    mPauseAtTarget = false;
+    mKeepSpeedAtTarget = mRestartKeepsSpeed;
+    rewindTo(frame);
+    if (!rewinding()) {
+        mPauseAtTarget = true;
+        mKeepSpeedAtTarget = false;
+    }
+}

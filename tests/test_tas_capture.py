@@ -199,7 +199,7 @@ struct STAS {
     al::NpadController* mMotionControllers[2]{};bool mActiveMotion[2][2]{};
     const char *mCurMarTASer="",*mCurCapTASer="";
     bool mIsUseAbsJoystick=false,mWarnedMotion=false,mSavedDone=false,mIsSpeedupDone=false;
-    u32 mSavedSpeed=1,mSpeed=1,mSavedUntil=0,mSpeedupFrame=0,mTarget=0;
+    u32 mSavedSpeed=1,mSpeed=1,mSavedUntil=0,mSpeedupFrame=0,mTarget=0;bool mPauseAtTarget=true,mKeepSpeedAtTarget=false;
     bool mIsSeparatePlay=true,mReloading=false;
     int mOriginalSensorCounts[2]{};u32 mOriginalStyles[2]{};
     enum {End=1,Seek=2,Kill=4,NewStage=4,Immediate=1,Pending=2};

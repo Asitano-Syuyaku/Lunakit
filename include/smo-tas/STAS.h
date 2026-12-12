@@ -49,6 +49,11 @@ public:
     bool seeking() const { return mFinishTasks & Seek; }
     bool advanceControllers();
     void rewindTo(u32 frame);
+    // Back to the start of the current scene (latest checkpoint) and keep playing.
+    bool canRestartScene();
+    void restartScene();
+    // Reload Scene option: keep the script's unfinished speedup after a restart.
+    bool mRestartKeepsSpeed = false;
     bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }
     u32 target() const { return mTarget; }
     void applyCommand(const Command* cmd);
@@ -128,6 +133,8 @@ private:
     unsigned char mFinishTasks = 0;
     bool mReloading = false;
     u32 mTarget = 0;
+    bool mPauseAtTarget = true;
+    bool mKeepSpeedAtTarget = false;
     u32 mSavedSpeed = 1;
     u32 mSavedUntil = 0;
     bool mSavedDone = false;

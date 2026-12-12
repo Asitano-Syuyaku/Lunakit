@@ -170,6 +170,12 @@ bool WindowTAS::tryUpdateWinDisplay() {
     ImGui::SameLine();
     if (ImGui::Button("-5 s"))
         tas->rewindTo(rewindTas::back(current, 300));
+    ImGui::BeginDisabled(!tas->canRestartScene());
+    if (ImGui::Button("Restart Scene"))
+        tas->restartScene();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Restart this scene from where the TAS entered it and keep playing.\nReload Scene does the same while a TAS is running.");
     ImGui::EndDisabled();
     if (tas->rewinding()) {
         editing = false;
