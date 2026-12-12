@@ -21,6 +21,9 @@ def method(text, signature):
 controller = source.split('    case CommandType::CONTROLLER: {', 1)[1].split('\n    case CommandType::MOTION:', 1)[0]
 controller = controller.rsplit('    }', 1)[0]
 load = method(source, 'hk::Result STAS::tryLoadScript()')
+buttons = method((ROOT / 'include/smo-tas/Script.h').read_text(), 'enum Button')
+indices = method((ROOT / 'lib/OdysseyHeaders/sead/controller/seadController.h').read_text(), 'enum PadIdx')
+convert = method(source, 'sead::BitFlag32 convertButtonsSTASToSead(')
 program = r'''
 #include <array>
 #include <cassert>
@@ -30,8 +33,16 @@ using u8=uint8_t;using u32=uint32_t;using u64=uint64_t;using f32=float;
 namespace hk {struct Result {bool error=false;bool failed()const{return error;}};
  Result ResultNotFound(){return {true};}Result ResultFailed(){return {true};}
  Result ResultInvalidArgument(){return {true};}Result ResultSuccess(){return {};}}
+using s32=int32_t;
+''' + buttons + r''';
 namespace sead {struct ScopedCurrentHeapSetter {ScopedCurrentHeapSetter(void*){}};
- struct Controller {enum {cPadIdx_1=30};};}
+ struct Controller {''' + indices + r''';};
+ struct BitFlag64 {
+  u64 bits;BitFlag64(u64 b):bits(b){}operator u64()const{return bits;}
+  bool isOnBit(int i){return bits&(1ull<<i);}void setBit(int i){bits|=1ull<<i;}
+ };
+ using BitFlag32=BitFlag64;
+}
 namespace nn::fs {struct DirectoryEntry {char mName[16]="test";};}
 struct Vec {float x=0,y=0;};
 struct Flag {u64 value=0;Flag& operator=(u64 v){value=v;return *this;}bool isOnBit(int bit){return (value & (1ull<<bit))!=0;}};
@@ -40,7 +51,7 @@ namespace al {struct Scene {bool two=false;};struct NpadController {Vec mLeftSti
  bool isEqualString(const char* a,const char* b){return std::strcmp(a,b)==0;}}
 namespace rs {bool isSeparatePlay(al::Scene* s){return s->two;}}
 al::NpadController pads[2];namespace TasController {al::NpadController* get(int player){return &pads[player];}}
-u64 convertButtonsSTASToSead(u64 b){return b;}
+''' + convert + r'''
 struct Command {u64 size;u8* data;};
 struct CmdController {u8 player=0;struct {int16_t x=0,y=0;}stickL,stickR;u8 buttons[8]{};};
 struct Script {bool two=false;bool is2P(){return two;}Script(void* =nullptr){}hk::Result load(const char*){return {};}
@@ -59,6 +70,13 @@ program += controller + r'''
  }while(false);}};
 ''' + load + r'''
 int main(){
+ // Both stick clicks, Plus/Start, directions and unused high bits.
+ const unsigned indices[]={0,1,3,4,7,6,13,14,2,5,10,9,18,16,19,17};
+ for(unsigned i=0;i<64;i++){
+   u64 expected=i<16 ? 1ull<<indices[i] : 0;
+   if(i==cSTAS_Plus)expected|=1ull<<sead::Controller::cPadIdx_Start;
+   assert(convertButtonsSTASToSead(1ull<<i)==expected);
+ }
  STAS tas;al::Scene scene;tas.mScene=&scene;tas.mScript=new Script;tas.mScript->two=true;scene.two=true;
  auto send=[&](int player,u64 buttons,u64 trig,u64 release){CmdController c;c.player=player;std::memcpy(c.buttons,&buttons,sizeof(buttons));
  Command cmd{sizeof(c),reinterpret_cast<u8*>(&c)};tas.controller(&cmd);

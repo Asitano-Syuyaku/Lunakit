@@ -1,15 +1,6 @@
 #include "smo-tas/STAS.h"
-#include "smo-tas/Rewind.h"
-#include "al/Library/Camera/CameraDirector.h"
-#include "al/Library/LiveActor/LiveActorKit.h"
-#include "al/Library/LiveActor/ActorPoseKeeper.h"
-#include "game/System/GameDataFile.h"
-#include "game/System/PlayerHitPointData.h"
-
-#include "al/Library/Camera/CameraPoseUpdater.h"
 
 #include <cctype>
-#include <cstring>
 
 #include "hk/Result.h"
 #include "hk/ValueOrResult.h"
@@ -197,6 +188,7 @@ hk::Result STAS::applyPlayerMode() {
 }
 
 bool STAS::resolvePendingStart(al::Scene* scene) {
+    LK_SCOPE(STAS_resolvePendingStart);
     const auto tasks = mStartTasks.load(std::memory_order_acquire);
     if (!tasks)
         return true;
@@ -228,14 +220,13 @@ bool STAS::resolvePendingStart(al::Scene* scene) {
     mReloading = false;
     if (mResume) {
         if (!restorePlayback()) {
-            Logger::log("Rewind: checkpoint does not match the loaded scene or controllers\n");
             endScript();
             return false;
         }
         mResume = nullptr;
         mRestored = false;
-    } else if (tryGetStageScene() == scene && !captureCheckpoint(first)) {
-        Logger::log("TAS: could not capture checkpoint at frame %lld\n", mCurFrame + 1);
+    } else if (tryGetStageScene() == scene) {
+        captureCheckpoint(first);
     }
     return true;
 }
@@ -360,7 +351,7 @@ void STAS::refreshReleasedMotion(al::NpadController* controller) {
 
 sead::BitFlag32 convertButtonsSTASToSead(sead::BitFlag64 stasPad) {
     sead::BitFlag32 mask = 0;
-    for (s32 i = 0; i < 64; i++) {
+    for (s32 i = 0; i <= cSTAS_DDown; i++) {
         if (stasPad.isOnBit(i)) {
             if (i == cSTAS_A)
                 mask.setBit(sead::Controller::cPadIdx_A);
@@ -485,8 +476,7 @@ static bool isValidCmd(CommandType type, u64 size) {
 }
 
 void STAS::applyCommand(const Command* cmd) {
-    sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
-
+    // exeUpdate holds the LunaKit heap for the entire command batch.
     if (!isValidCmd(cmd->type, cmd->size))
         return;
 
@@ -748,7 +738,8 @@ void STAS::exeUpdate() {
         endScript();
         return;
     }
-    for (int player = 0; player < (mScript->is2P() && isSeparatePlayScene() ? 2 : 1); player++) {
+    const int players = mScript->is2P() && isSeparatePlayScene() ? 2 : 1;
+    for (int player = 0; player < players; player++) {
         auto* controller = TasController::get(player);
         if (controller) {
             mPrevButtons[player] = controller->mPadHold;
@@ -787,8 +778,6 @@ void STAS::finishFrame() {
 void STAS::finishRewindFrame() {
     if (mFinishTasks & Kill)
         tryKillForRewind();
-    if (mFinishTasks & Record)
-        playerState(false);
     if ((mFinishTasks & Seek) && mCurFrame >= mTarget) {
         auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
         if (pause && !pause->getStagePaused())
@@ -835,6 +824,7 @@ bool STAS::isRunning() {
 // additional sequence update needs the same derivative, repeat and addon pass.
 // The virtual calcImpl_ and addon hooks below retain ownership of TAS samples.
 bool STAS::advanceControllers() {
+    LK_SCOPE(STAS_advanceControllers);
     if (!mScript || mWarnedMotion)
         return false;
     auto* pad = TasController::get(0);
@@ -911,83 +901,21 @@ bool STAS::installHooks130() {
     return false;
 }
 
-namespace {
-struct PlayerFrame {
-    sead::Vector3f position, velocity;
-    sead::Quatf rotation;
-    sead::Vector3f eye, at, up;
-    sead::Matrix34f matrix;
-    int health;
-};
-}
-
-struct STAS::History : rewindTas::History<PlayerFrame> {};
-
-void STAS::setRecording(bool enabled) {
-    if (enabled == recording())
-        return;
-    auto* heap = DevGuiManager::instance()->getHeap();
-    sead::ScopedCurrentHeapSetter scope(heap);
-    if (enabled) {
-        if (heap->getMaxAllocatableSize(alignof(void*)) < sizeof(History))
-            return;
-        mHistory = new History;
-        if (mHistory)
-            mFinishTasks |= Record;
-    } else {
-        mFinishTasks &= ~Record;
-        delete mHistory;
-        mHistory = nullptr;
-    }
-}
-
-void STAS::playerState(bool restore) {
-    auto* stage = tryGetStageScene();
-    if (!stage || (!restore && al::isNerve(stage, &StageSceneNrvStagePause::sInstance)))
-        return;
-    auto* player = tryGetPlayerActor(stage);
-    if (!player || !player->mPoseKeeper ||
-        !al::isEqualString(typeid(*player).name(), typeid(PlayerActorHakoniwa).name()))
-        return;
-    auto* velocity = player->mPoseKeeper->getVelocityPtr();
-    auto* holder = tryGetGameDataHolder();
-    auto* file = holder ? holder->getGameDataFile() : nullptr;
-    auto* hp = file ? file->getPlayerHitPointData() : nullptr;
-    auto* kit = stage->getLiveActorKit();
-    auto* director = kit ? kit->getCameraDirector() : nullptr;
-    auto* pose = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0
-                     ? director->mPoseUpdaters[0] : nullptr;
-    if (!velocity || !hp || !pose)
-        return;
-    auto& camera = pose->mLookAtCamera;
-    if (!restore) {
-        mHistory->push({al::getTrans(player), *velocity, al::getQuat(player),
-                        camera.mPos, camera.mAt, camera.mUp, camera.getMatrix(), hp->mCurrentHealth});
-    } else if (auto* frame = mHistory->rewindSecond()) {
-        al::setTrans(player, frame->position);
-        al::updatePoseQuat(player, frame->rotation);
-        *velocity = frame->velocity;
-        hp->mCurrentHealth = frame->health;
-        camera.mPos = frame->eye;
-        camera.mAt = frame->at;
-        camera.mUp = frame->up;
-        camera.getMatrix() = frame->matrix;
-    }
-}
-
 void STAS::rewindTo(u32 frame) {
-    if (rewinding() || !tryGetStageScene())
-        return;
+    if (rewinding())
+        return Logger::log("Rewind: request failed target=%u reason=already-rewinding\n", frame);
+    if (!tryGetStageScene())
+        return Logger::log("Rewind: request failed target=%u reason=no-stage\n", frame);
     if (!mScript && tryLoadScript().failed())
-        return;
+        return Logger::log("Rewind: request failed target=%u reason=script-load\n", frame);
     auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
     if (!pause)
-        return;
+        return Logger::log("Rewind: request failed target=%u reason=no-pause-window\n", frame);
     const bool paused = pause->getStagePaused();
     if (paused) {
         pause->tryTogglePause();
         if (pause->getStagePaused())
-            return;
+            return Logger::log("Rewind: request failed target=%u reason=unpause\n", frame);
     }
 
     mTarget = frame > getFrameCount() ? getFrameCount() : frame;
@@ -1002,15 +930,18 @@ void STAS::tryKillForRewind() {
         return;
 
     mFinishTasks &= ~Kill;
-    if (!scene || !tryGetPlayerActorHakoniwa() || !tryGetGameDataHolder())
-        return;
+    if (!scene)
+        return Logger::log("Rewind: reload failed target=%u reason=no-stage\n", mTarget);
+    if (!tryGetPlayerActorHakoniwa())
+        return Logger::log("Rewind: reload failed target=%u reason=no-player\n", mTarget);
+    if (!tryGetGameDataHolder())
+        return Logger::log("Rewind: reload failed target=%u reason=no-holder\n", mTarget);
     // With no active run the existing Rewind button starts a fresh run
     // from the selected script. Never silently do that for a running TAS.
-    if (isRunning() && !selectCheckpoint()) {
-        Logger::log("Rewind: no usable checkpoint for frame %u or save busy\n", mTarget);
+    if (isRunning() && !selectCheckpoint())
         return;
-    }
     if (!CategoryReloadScene::tryReloadAtEntrance(scene)) {
+        Logger::log("Rewind: reload failed target=%u reason=refused\n", mTarget);
         mResume = nullptr;
         return;
     }
@@ -1024,8 +955,6 @@ void STAS::tryKillForRewind() {
 }
 
 void STAS::stageInitialized(al::Scene* scene) {
-    if (mHistory)
-        mHistory->next = mHistory->count = 0;
     mInitialStage = scene;
     mStartTasks.fetch_or(NewStage, std::memory_order_release);
 }

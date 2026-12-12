@@ -22,18 +22,22 @@ program = r'''
 #include <cstring>
 using u32=unsigned;using u64=uint64_t;using f32=float;
 #define LK_SCOPE(x)
-int ticks;
-namespace hk::svc {int getSystemTick(){return ticks;} int getSystemTickFrequency(){return 1000;}}
+int ticks,clockReads,batchChecks,windowLookups;
+namespace hk::svc {int getSystemTick(){++clockReads;return ticks;} int getSystemTickFrequency(){++clockReads;return 1000;}}
 struct HakoniwaSequence {bool play=true;};
 using StageScene=HakoniwaSequence;
 StageScene* tryGetStageScene(HakoniwaSequence* seq){return seq;}
-bool canBatch(HakoniwaSequence* seq,StageScene*){return seq->play;}
+bool canBatch(HakoniwaSequence* seq,StageScene*){++batchChecks;return seq->play;}
 struct WindowStagePause {
  bool requested=false;
  bool isPausing(){return false;} bool getStagePaused(){return false;} bool pauseRequested(){return requested;}
 };
 namespace sead {struct Controller {enum {cPadIdx_1=30};};struct ScopedCurrentHeapSetter {ScopedCurrentHeapSetter(int){}};}
-struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager d;return &d;}int getHeap(){return 0;}};
+constexpr int windowNameStagePause=0;
+struct DevGuiManager {
+ WindowStagePause* pause;
+ template<class T> T* getWindow(int){++windowLookups;return pause;}
+ static DevGuiManager* instance(){static DevGuiManager d;return &d;}int getHeap(){return 0;}};
 struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}
  bool isRecording(){return false;}void setNerveRecordEnd(){}};
 struct Flag {
@@ -63,6 +67,7 @@ struct Script {
  }
 };
 struct STAS {
+ static inline STAS* current;static STAS* instance(){return current;}
  bool running=true,seek=false,mWarnedMotion=false,mIsSpeedupDone=false,mIsUseAbsJoystick=false;
  Script* mScript;
  int mCurFrame=-1,mNextFrame=-1;u32 mSpeedupFrame=0,mSpeed=10;u64 mPrevButtons[2]={};
@@ -83,14 +88,18 @@ struct STAS {
 };
 ''' + body(source, 'bool STAS::advanceControllers()') + body(source, 'void STAS::exeUpdate()') + '\n' + body(
     main, 'template<class Update>\nstatic void runTasUpdates(') + r'''
+template<class Update>
+void runHook(HakoniwaSequence* seq, Update orig) ''' + body(main, 'HkTrampoline RunTasHook =').split('-> void ', 1)[1] + r'''
 std::vector<int> run(int speed, bool timed){
     pads[0]={};pads[1]={};STAS tas;Script script;tas.mScript=&script;tas.mSpeed=speed;tas.seek=timed;
     HakoniwaSequence seq;WindowStagePause pause;std::vector<int> log;
+    STAS::current=&tas;DevGuiManager::instance()->pause=&pause;
+    batchChecks=clockReads=windowLookups=0;
     int displays=0;
     while(tas.running){
         ++displays;int before=tas.getCurFrame();ticks=0;
         pads[0].calc();pads[1].calc();
-        runTasUpdates(&seq,&tas,&pause,[&]{
+        runHook(&seq,[&](HakoniwaSequence*){
             ticks+=3;tas.exeUpdate();
             for(auto& pad:pads){
                 assert(pad.updates==tas.getCurFrame()+1);
@@ -106,6 +115,9 @@ std::vector<int> run(int speed, bool timed){
         if(!seq.play){assert(tas.mCurFrame==52);seq.play=true;}
     }
     assert(tas.mCurFrame==81 && (displays==82)==(!timed && speed==1));
+    assert((clockReads>0)==timed);
+    assert((batchChecks>0)==(timed || speed>1));
+    assert((windowLookups>0)==(timed || speed>1));
     return log;
 }
 int main(){

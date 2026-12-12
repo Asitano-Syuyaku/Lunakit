@@ -83,7 +83,7 @@ struct Vec {};
 namespace sead {struct ScopedCurrentHeapSetter {ScopedCurrentHeapSetter(void*){}};struct SafeString {const char* cstr(){return "idle";}};template<int N>struct FormatFixedSafeString:SafeString {FormatFixedSafeString(const char*,const char*){}};}
 struct Heap {size_t max=1<<20;size_t getFreeSize(){return max;}size_t getMaxAllocatableSize(int){return max;}};
 struct DevGuiManager {Heap heap;static DevGuiManager* instance(){static DevGuiManager g;return &g;}Heap* getHeap(){return &heap;}};
-struct Logger {static void log(const char*,...){}};
+struct Logger {static inline int logs;static void log(const char*,...){++logs;}};
 struct Script {u32 frames=3;u32 getFrames(){return frames;}};
 struct STAS {Script script;bool running=true;u32 frame=0;static STAS* instance(){static STAS t;return &t;}bool hasScript(){return true;}bool isRunning(){return running;}const char* getScriptName(){return "test";}Script* getScript(){return &script;}u32 getCurFrame(){return frame;}u32 getFrameCount(){return script.getFrames();}};
 namespace PlayerAnims {int FindEnum(const char*){return 1;}}
@@ -103,9 +103,10 @@ struct GhostManager {ReplayFrame* mFrames=nullptr;u32 mFrameLength=0,mFrameCapac
  bool tryStartRecord();void exeRecord();void recordEnd();hk::Result write();};
 ''' + ''.join(method(ghost, signature) for signature in ['bool GhostManager::tryStartRecord()', 'void GhostManager::exeRecord()', 'void GhostManager::recordEnd()', 'hk::Result GhostManager::write()']) + r'''
 int main(){GhostManager g;g.mFrameLength=77;assert(g.tryStartRecord());assert(g.mFrameLength==0);
+ const int before=Logger::logs;
  hasPlayer=false;g.exeRecord();assert(g.mFrameLength==0);hasPlayer=true;
  STAS::instance()->running=false;g.exeRecord();assert(g.mFrameLength==0);STAS::instance()->running=true;
- for(int i=0;i<3;++i)g.exeRecord();assert(g.mFrameLength==3);assert(g.write()==3*sizeof(ReplayFrame));
+ for(int i=0;i<3;++i)g.exeRecord();assert(g.mFrameLength==3);assert(Logger::logs==before);assert(g.write()==3*sizeof(ReplayFrame));
  g.exeRecord();assert(g.mFrameLength==3);assert(g.tryStartRecord());assert(g.mFrameLength==0);
  g.exeRecord();assert(g.write()==sizeof(ReplayFrame));g.recordEnd();assert(!g.mFrames && g.mFrameLength==0 && g.mFrameCapacity==0);
  auto* tas=STAS::instance();tas->script.frames=3;assert(g.tryStartRecord());

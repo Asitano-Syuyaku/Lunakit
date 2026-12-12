@@ -18,9 +18,12 @@ namespace lkProfile {
     X(PrimitiveQueue_render) \
     X(RunTasHook) \
     X(RunTasHookScene) \
+    X(STAS_advanceControllers) \
+    X(STAS_captureCheckpoint) \
     X(STAS_exeUpdate) \
     X(STAS_finishFrame) \
     X(STAS_prepareFrame) \
+    X(STAS_resolvePendingStart) \
     X(SaveHook) \
     X(SceneEndInitHook) \
     X(ShadowUpdateHook) \
@@ -28,6 +31,7 @@ namespace lkProfile {
     X(StageSceneInitHook) \
     X(UpdateLunaKit) \
     X(UpdateLunaKit130) \
+    X(WindowTAS_fileMonitor) \
     X(draw) \
     X(drawCollision130) \
     X(drawMainHook) \
@@ -51,6 +55,7 @@ namespace lkProfile {
     X(observerUpdate) \
     X(prepareDraw) \
     X(runTas) \
+    X(runTasUpdates) \
     X(sUpdateSubMeshHook) \
     X(CategoryInfScene_updateCatDisplay) \
     X(CategoryInfInput_updateCatDisplay) \

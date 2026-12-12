@@ -61,7 +61,7 @@
 #include <cstdio>
 #include <atomic>
 #include <new>
-#include <cxxabi.h>
+#include <typeinfo>
 
 #include "Imgui.hpp"
 #include "camera/ObserverCameraResearch.h"
@@ -158,7 +158,7 @@ void runTas(al::Scene* scene) {
     if (!tas || al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
         return;
 
-    if (tas->isRunning() && tas->mSpeedupFrame > 0 && !tas->mIsSpeedupDone) {
+    if (tas->mSpeedupFrame > 0 && !tas->mIsSpeedupDone && tas->isRunning()) {
         if (tas->getCurFrame() == tas->mSpeedupFrame) {
             WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
             if (win)
@@ -170,7 +170,8 @@ void runTas(al::Scene* scene) {
         }
     }
 
-    if (!tas->resolvePendingStart(scene))
+    // The event handler does the acquire load before accessing loader data.
+    if (tas->hasStartTasks() && !tas->resolvePendingStart(scene))
         return;
     tas->prepareFrame(scene);
     tas->setScene(scene);
@@ -189,7 +190,6 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
         std::uint32_t epoch;
         ~DummyReaderScope() { ObserverCameraResearch::endDummyReader(scene, epoch); }
     } dummyReader{scene, ObserverCameraResearch::beginDummyReader(scene)};
-    int status;
     al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
     if (!sceneNerveKeeper) {
         ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementEnd, scene);
@@ -197,14 +197,10 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     }
 
     const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
-    char* sceneNerveName = abi::__cxa_demangle(typeid(*sceneNerve).name(), nullptr, nullptr, &status);
-    auto prefixLen = sceneNerveName[0] == '(' ? strlen("(anonymous namespace)::") : 0;
-    char* nrvName = sceneNerveName + prefixLen;
-
-    if (!al::isEqualString(nrvName, "TitleMenuSceneNrvLoadWait"))
+    // Both images use this exact RTTI name. Avoid a demangle/allocation per movement.
+    if (sceneNerve && strcmp(typeid(*sceneNerve).name(), "N12_GLOBAL__N_125TitleMenuSceneNrvLoadWaitE"))
         runTas(scene);
 
-    free(sceneNerveName);
     ObserverCameraResearch::runCloneTest(scene);
     ObserverCameraResearch::runPrivateCloneTest(scene);
     ObserverCameraResearch::runPrivateCollisionCloneTest(scene);
@@ -407,6 +403,7 @@ HkTrampoline GameSystemInit = [](TrampolineStatic(), GameSystem* thisPtr) -> voi
 
     // create TAS instance on LunaKit heap
     STAS::createInstance(lkHeap);
+    STAS::instance()->setCheckpointScratchParent(imgui::sImGuiHeap);
 
     // create GhostManager instance on LunaKit heap
     GhostManager::createInstance(lkHeap);
@@ -474,6 +471,7 @@ static bool canBatch(HakoniwaSequence* seq, StageScene* stage) {
 
 template<class Update>
 static void runTasUpdates(HakoniwaSequence* seq, STAS* tas, WindowStagePause* win, Update update) {
+    LK_SCOPE(runTasUpdates);
     auto* stage = tryGetStageScene(seq);
     const bool timed = tas->seeking();
     const auto start = timed ? hk::svc::getSystemTick() : 0;
@@ -714,6 +712,7 @@ bool initCommon130(InitTimes& times) {
         return false;
     }
     STAS::createInstance(lkHeap);
+    STAS::instance()->setCheckpointScratchParent(imgui::sImGuiHeap);
     GhostManager::createInstance(lkHeap);
     times.gui = timer.lapUs();
     return true;

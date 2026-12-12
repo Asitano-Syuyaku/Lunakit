@@ -5,7 +5,6 @@
 
 #include "sead/heap/seadHeapMgr.h"
 
-#include "devgui/DevGuiManager.h"
 #include "helpers/fsHelper.h"
 #include "logger/Logger.hpp"
 
@@ -140,8 +139,7 @@ void Script::unload() {
 }
 
 hk::ValueOrResult<Command> Script::tryReadCommand() {
-    sead::ScopedCurrentHeapSetter s(DevGuiManager::instance()->getHeap());
-
+    // Commands are views into the loaded file. Reading one never allocates.
     if (mCursor > mFileSize || mFileSize - mCursor < 8)
         return hk::ResultOutOfRange();
 

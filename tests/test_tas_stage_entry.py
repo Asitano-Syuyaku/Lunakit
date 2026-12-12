@@ -95,7 +95,7 @@ void GameDataFunction::tryChangeNextStageWithDemoWorldWarp(GameDataHolder* holde
     holder->warp=true;
 }
 struct Logger { static void log(const char*,...){} };
-bool validSave(u8* data){return *data!=0;}
+const char* saveError(const u8* data){return *data ? nullptr : "bad-save";}
 struct PadState{};
 struct STAS {
     struct Snapshot;

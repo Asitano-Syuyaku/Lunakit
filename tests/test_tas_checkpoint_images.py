@@ -42,3 +42,44 @@ for i, version in enumerate((100, 130)):
     start = (0x522bc0, 0x4cdf80)[i]
     assert word(start + 12) == 0x39000008 | ((0x691, 0x689)[i] << 10)
     assert word(start + 16) == 0xb900001f | ((0x9f8, 0xa40)[i] << 8)
+    # Follow the branches in StageScene::init up to the hook, including the
+    # out-of-line heap checks. No returning path may bypass startStage.
+    entry, site = ((0x4c861c, 0x4c88a4), (0x46e7a0, 0x46ea78))[i]
+    pending, seen = [entry], set()
+    while pending:
+        pc = pending.pop()
+        if pc in seen:
+            continue
+        seen.add(pc)
+        if pc == site:
+            continue
+        assert entry <= pc < entry + 0x4000, hex(pc)
+        insn = word(pc)
+        assert insn & 0xfffffc1f not in (0xd61f0000, 0xd65f0000), hex(pc)  # br, ret
+        if insn & 0xfc000000 == 0x14000000:  # b
+            offset, width = insn, 26
+        else:
+            pending.append(pc + 4)
+            if insn & 0xff000010 == 0x54000000 or insn & 0x7e000000 == 0x34000000:  # b.cond, cbz/cbnz
+                offset, width = insn >> 5, 19
+            elif insn & 0x7e000000 == 0x36000000:  # tbz/tbnz
+                offset, width = insn >> 5, 14
+            else:
+                continue
+        sign = 1 << (width - 1)
+        pending.append(pc + 4 * ((offset & (sign - 1)) - (offset & sign)))
+    assert site in seen
+    assert b"N12_GLOBAL__N_125TitleMenuSceneNrvLoadWaitE\0" in image
+
+    # Native save writer arena size is 2 MiB in both GameDataHolder constructors.
+    assert word((0x52d2e4, 0x4d8a44)[i]) == 0x320b03e0
+    # tryWriteByByaml: addBool("IsPlayDemoOpening", file[0x5f8]).
+    pc = (0x527610, 0x4d24ac)[i]
+    assert word(pc) == 0x3957e282  # ldrb w2, [x20, #0x5f8]
+    adrp, add = word(pc + 4), word(pc + 8)
+    assert adrp & 0x9f00001f == 0x90000001 and add & 0xffc003ff == 0x91000021
+    pages = ((adrp >> 5 & 0x7ffff) << 2) | (adrp >> 29 & 3)
+    key = ((pc + 4) & ~4095) + (pages << 12) + (add >> 10 & 4095)
+    assert image.startswith(b"IsPlayDemoOpening\0", key)
+    add_bool = (0xa302c0, 0x7b79d0)[i]
+    assert word(pc + 16) == 0x94000000 | ((add_bool - pc - 16) // 4)

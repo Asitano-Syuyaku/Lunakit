@@ -11,6 +11,7 @@ with tempfile.TemporaryDirectory() as directory:
 #include "smo-tas/Rewind.h"
 struct Heap {
     int balance=0;bool fail=false;
+    unsigned getMaxAllocatableSize(int){return 120;}
     void* tryAlloc(unsigned n,int){ if(fail)return nullptr; ++balance; return ::operator new(n); }
     void free(void* p){--balance;::operator delete(p);}
 };
@@ -37,17 +38,6 @@ int main() {
     assert(points.atOrBefore(1000)==zero && !points.evict(&heap));
     points.clear(&heap);
     assert(heap.balance==0 && !points.atOrBefore(0));
-    History<int> h;
-    for(int i=0;i<60;i++) h.push(i);
-    assert(!h.rewindSecond());
-    h.push(60);
-    assert(*h.rewindSecond()==0);
-    for(int i=1;i<=905;i++) h.push(i);
-    assert(h.count==300);
-    for(int i=1;i<=4;i++) assert(*h.rewindSecond()==905-60*i);
-    assert(!h.rewindSecond());
-    for(int i=1;i<=60;i++) h.push(-i);
-    assert(*h.rewindSecond()==665);
 }
 """)
     subprocess.run([str(exe)], check=True)
@@ -65,6 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
                    check=True, text=True, input=r"""
 #include <cassert>
 #include <atomic>
+#define LK_SCOPE(name)
 #include <initializer_list>
 using u32 = unsigned;
 struct Scene { Scene* getNerveKeeper(){return this;} } stage;
@@ -97,7 +88,7 @@ struct Script {int resets=0;void rewindCommands(){++resets;}} script;
 struct {int Update,Wait;} NrvSTAS;
 struct Logger {static void log(const char*,...){}};
 struct STAS {
-    enum {End=1,Record=2,Seek=4,Kill=8};
+    enum {End=1,Seek=2,Kill=4};
     unsigned char mFinishTasks=0;
     bool mReloading=false,mSavedDone=false,mIsSpeedupDone=false,mRestored=false;
     enum {Immediate=1,Pending=2,NewStage=4};
@@ -114,29 +105,29 @@ struct STAS {
     void beginSeek();
     int mSpeed=1,mSavedSpeed=0,mSpeedupFrame=0,mSavedUntil=0;
     u32 mTarget=0,mCurFrame=628;
-    struct History {int next,count;} *mHistory=nullptr;
     Script* mScript=&script;
     struct Load {bool failed(){return true;}};
     struct Mode {bool failed(){return false;}};Mode applyPlayerMode(){++starts;return {};}
     Load tryLoadScript(){return {};}
     u32 getFrameCount(){return 700;}
     void endScript(bool=false){cancelRewind();mScript=nullptr;mCurFrame=0;}
-    void playerState(bool){}
     enum class MotionRelease {None,Applied} mMotionRelease=MotionRelease::None;
     bool mActiveMotion[2][2]={};
     void restoreMotion(){}
     void rewindTo(u32);void tryKillForRewind();void finishRewindFrame();
     void cancelRewind();void stageInitialized(Scene*);
-""" + next(line for line in header.splitlines() if "bool rewinding()" in line)
+""" + "\n".join(line for line in header.splitlines() if "bool rewinding()" in line or "bool hasStartTasks()" in line)
     + "\n};\n" + "\n".join(map(method, ["rewindTo", "tryKillForRewind", "finishRewindFrame",
                                         "cancelRewind", "stageInitialized", "beginSeek", "resolvePendingStart"])) + r"""
 int main(){
     using namespace CategoryReloadScene;
     STAS start;
+    assert(!start.hasStartTasks());
     start.mStartTasks=STAS::Pending;
     start.stageInitialized(&stage);
+    assert(start.hasStartTasks());
     assert(start.resolvePendingStart(&stage) && start.starts==1 && start.captures==1 && start.first);
-    assert(start.resolvePendingStart(&stage) && start.captures==1);
+    assert(!start.hasStartTasks());
     start.stageInitialized(&stage);
     assert(start.resolvePendingStart(&stage) && start.captures==2 && start.first);
     start.mStartTasks=STAS::Immediate;

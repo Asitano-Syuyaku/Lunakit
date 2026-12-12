@@ -178,27 +178,20 @@ void GhostManager::endReplay() {
 void GhostManager::exeWait() {}
 
 void GhostManager::exeRecord() {
-    Logger::log("Ghost Manager: exeRecord\n");
     auto* tas = STAS::instance();
     if (!tas || !tas->isRunning())
         return;
-    Logger::log("    TAS is running!\n");
     mPlayer = tryGetPlayerActorHakoniwa(mScene);
     if (!mPlayer)
         return;
-    Logger::log("    Player exists!\n");
     const u32 step = mFrameLength;
     if (!mFrames || step >= mFrameCapacity || step >= tas->getFrameCount() || tas->getCurFrame() >= tas->getFrameCount()) {
         al::setNerve(this, &NrvGhostManager.RecordEnd);
         return;
     }
-    Logger::log("    TAS is still running!\n");
     sead::SafeString pAnim = mPlayer->mAnimator->mCurAnim;
-    Logger::log("    Player Animation: %s\n", pAnim.cstr());
     const char* capAnim = al::getActionName(mPlayer->mHackCap);
-    Logger::log("    Cap Anim: %s\n", capAnim);
     mFrames[step].playerAnim = PlayerAnims::FindEnum(pAnim.cstr());
-    Logger::log("    PlayerAnims::FindEnum: %d\n", mFrames[step].playerAnim);
     if (capAnim)
         mFrames[step].capAnim = PlayerAnims::FindEnum(capAnim);
     for (int i = 0; i < 6; i++)
@@ -213,7 +206,6 @@ void GhostManager::exeRecord() {
     mFrames[step].is2D = rs::isPlayer2D(mPlayer);
     mFrames[step].isHack = false;
     ++mFrameLength;
-    Logger::log("    End of GhostManager::exeRecord()\n");
 }
 
 void GhostManager::exeRecordEnd() {

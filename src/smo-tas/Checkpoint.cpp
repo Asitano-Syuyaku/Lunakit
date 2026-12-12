@@ -313,12 +313,16 @@ struct PadState {
     }
 };
 
-bool validSave(const u8* data) {
+const char* saveError(const u8* data) {
     // ByamlIter verifies the header. The game's reader resets empty files
     // (IsPlayDemoOpening), so such a file cannot be a restore point.
     al::ByamlIter root(data);
     bool opening = true;
-    return root.mRootNode && root.tryGetBoolByKey(&opening, "IsPlayDemoOpening") && !opening;
+    if (!root.mRootNode)
+        return "byaml-root";
+    if (!root.tryGetBoolByKey(&opening, "IsPlayDemoOpening"))
+        return "byaml-opening-key";
+    return opening ? "opening-save" : nullptr;
 }
 } // namespace
 
@@ -338,10 +342,22 @@ struct STAS::Snapshot {
     bool done;
     PadState pads[2];
 
-    bool canRestore(GameDataHolder* holder) const {
-        return holder && holder->getGameDataFile() == file && holder->getPlayingFileId() == slot &&
-               !holder->mNextFile && !holder->mIsStageChanging && holder->getSaveDataAccessSequence() &&
-               SaveDataAccessFunction::isDoneSave(holder);
+    const char* restoreError(GameDataHolder* holder, const u8* data) const {
+        if (!holder)
+            return "no-holder";
+        if (holder->getGameDataFile() != file)
+            return "file-changed";
+        if (holder->getPlayingFileId() != slot)
+            return "slot-changed";
+        if (holder->mNextFile)
+            return "next-file";
+        if (holder->mIsStageChanging)
+            return "stage-changing";
+        if (!holder->getSaveDataAccessSequence())
+            return "no-save-sequence";
+        if (!SaveDataAccessFunction::isDoneSave(holder))
+            return "save-busy";
+        return saveError(data);
     }
 };
 
@@ -350,49 +366,100 @@ void STAS::clearCheckpoints() {
 }
 
 bool STAS::captureCheckpoint(bool first) {
-    auto* holder = tryGetGameDataHolder();
-    auto* file = holder ? holder->getGameDataFile() : nullptr;
-    auto* random = TasRandom::state();
-    const int slot = file ? holder->getPlayingFileId() : -1;
-    const char* stage = file ? GameDataFunction::getCurrentStageName(holder) : nullptr;
-    if (!installed || !stage || !random || !*current.stage.value || slot < 0 || slot >= 5 ||
-        strcmp(current.stage.value, stage))
+    LK_SCOPE(STAS_captureCheckpoint);
+    const u32 frame = static_cast<u32>(mCurFrame + 1);
+    auto fail = [frame](const char* reason) {
+        Logger::log("TAS checkpoint failed frame=%u reason=%s\n", frame, reason);
         return false;
-    auto* heap = DevGuiManager::instance()->getHeap();
-    while (heap->getMaxAllocatableSize(8) < writerSize + 4096) {
-        if (!mCheckpoints.evict(heap))
-            return false;
+    };
+    if (!installed)
+        return fail("hooks");
+    if (!mScript)
+        return fail("no-script");
+    auto* holder = tryGetGameDataHolder();
+    if (!holder)
+        return fail("no-holder");
+    auto* file = holder->getGameDataFile();
+    if (!file)
+        return fail("no-file");
+    auto* random = TasRandom::state();
+    if (!random)
+        return fail("no-rng");
+    const int slot = holder->getPlayingFileId();
+    if (slot < 0 || slot >= 5)
+        return fail("invalid-slot");
+    if (!*current.stage.value)
+        return fail("no-startStage");
+    const char* stage = GameDataFunction::getCurrentStageName(holder);
+    if (!stage || !*stage)
+        return fail("no-stage");
+    if (strcmp(current.stage.value, stage)) {
+        Logger::log("TAS checkpoint failed frame=%u reason=stage-mismatch entry=%s live=%s\n", frame, current.stage.value, stage);
+        return false;
     }
-    // The native writer uses a 2 MiB frame heap. Its temporary nodes are
-    // reclaimed together. Do not borrow the game's live autosave workspace.
+    if (!frame && mCheckpoints.atOrBefore(0))
+        return fail("duplicate-zero");
+    const bool separate = mScript->is2P();
+    al::NpadController* pads[] = {TasController::get(0), separate ? TasController::get(1) : nullptr};
+    if (!pads[0])
+        return fail("no-pad1");
+    if (separate && !pads[1])
+        return fail("no-pad2");
+    if (pads[0] == pads[1])
+        return fail("shared-pad");
+
+    // ImGuiHeap already owns 8 of LunaKitHeap's 10 MiB. Borrow its unused
+    // space only during movement, releasing the entire frame heap before draw.
+    // The game gives its BYAML nodes 2 MiB, independent of packed save size.
+    if (!mScratchParent)
+        return fail("no-scratch-heap");
+    const auto available = mScratchParent->getMaxAllocatableSize(8);
+    if (available < writerSize) {
+        Logger::log("TAS checkpoint failed frame=%u reason=scratch-space need=%u max=%zu\n", frame, writerSize, available);
+        return false;
+    }
     struct Scratch {
         sead::Heap* heap;
         ~Scratch() {
             if (heap)
                 heap->destroy();
         }
-    } scratch{sead::FrameHeap::tryCreate(writerSize, "TasByaml", heap)};
+    } scratch{sead::FrameHeap::tryCreate(writerSize, "TasByaml", mScratchParent)};
     if (!scratch.heap)
-        return false;
+        return fail("scratch-create");
     sead::ScopedCurrentHeapSetter scope(scratch.heap);
     al::ByamlWriter writer(scratch.heap, false);
     if (!file->tryWriteByByaml(&writer))
-        return false;
+        return fail("byaml-write");
     const auto len = writer.calcPackSize();
-    if (len < 16 || len > writerSize)
+    if (len < 16 || len > Timeline::maxPayload) {
+        Logger::log("TAS checkpoint failed frame=%u reason=pack-size bytes=%u\n", frame, len);
         return false;
-    auto* point = mCheckpoints.allocate(heap, static_cast<u32>(mCurFrame + 1), len);
-    if (!point)
+    }
+
+    auto* heap = DevGuiManager::instance()->getHeap();
+    auto* point = mCheckpoints.allocate(heap, frame, len);
+    if (!point) {
+        Logger::log("TAS checkpoint failed frame=%u reason=history-alloc bytes=%zu max=%zu\n",
+                    frame, sizeof(Timeline::Entry) + len, heap->getMaxAllocatableSize(8));
         return false;
-    auto& s = point->state;
+    }
+    u32 written;
     {
         sead::RamWriteStream stream(point->data(), len, sead::Stream::Modes::Binary);
         writer.write(&stream);
-        if (stream.mSrc.mCurrentPos != len || !validSave(point->data())) {
-            mCheckpoints.discardNewest(heap);
-            return false;
-        }
+        written = stream.mSrc.mCurrentPos;
     }
+    if (written != len) {
+        mCheckpoints.discardNewest(heap);
+        Logger::log("TAS checkpoint failed frame=%u reason=stream-size written=%u expected=%u\n", frame, written, len);
+        return false;
+    }
+    if (const char* reason = saveError(point->data())) {
+        mCheckpoints.discardNewest(heap);
+        return fail(reason);
+    }
+    auto& s = point->state;
     s.entry = current;
     s.talk.read(file);
     s.file = file;
@@ -407,17 +474,13 @@ bool STAS::captureCheckpoint(bool first) {
     s.mario = mCurMarTASer;
     s.cap = mCurCapTASer;
     s.absolute = mIsUseAbsJoystick;
-    s.separate = mScript->is2P();
+    s.separate = separate;
     s.warned = mWarnedMotion;
     s.speed = seeking() ? mSavedSpeed : mSpeed;
     s.until = seeking() ? mSavedUntil : mSpeedupFrame;
     s.done = seeking() ? mSavedDone : mIsSpeedupDone;
     for (int i = 0; i < (s.separate ? 2 : 1); ++i) {
-        auto* pad = TasController::get(i);
-        if (!pad || (i && pad == TasController::get(0))) {
-            mCheckpoints.discardNewest(heap);
-            return false;
-        }
+        auto* pad = pads[i];
         s.previous[i] = mPrevButtons[i];
         s.pads[i].synthetic = mMotionControllers[i] == pad;
         memcpy(s.pads[i].active, mActiveMotion[i], sizeof(mActiveMotion[i]));
@@ -432,26 +495,35 @@ bool STAS::captureCheckpoint(bool first) {
 
 bool STAS::selectCheckpoint() {
     auto* point = mCheckpoints.atOrBefore(mTarget);
-    if (!point || !point->state.canRestore(tryGetGameDataHolder()) || !validSave(point->data()))
+    const char* reason = point ? point->state.restoreError(tryGetGameDataHolder(), point->data()) : "no-checkpoint";
+    if (reason) {
+        Logger::log("Rewind: select failed target=%u reason=%s\n", mTarget, reason);
         return false;
+    }
     mResume = point;
     return true;
 }
 
 bool STAS::restoreGame(GameDataHolder* holder) {
     const auto& s = mResume->state;
-    if (!s.canRestore(holder) || !validSave(mResume->data()))
+    if (const char* reason = s.restoreError(holder, mResume->data())) {
+        Logger::log("Rewind: restore failed reason=%s\n", reason);
         return false;
+    }
     Logger::log("Rewind: checkpoint=%u target=%u stage=%s scenario=%d%s\n", mResume->frame, mTarget,
                 s.entry.stage.value, s.entry.scenario, s.sceneStart ? "" : " mid-scene start, best effort");
     // Initialize the playing file only. Holder::initializeData wipes all five.
     s.file->initializeData();
-    if (!s.file->tryReadByamlData(mResume->data()))
+    if (!s.file->tryReadByamlData(mResume->data())) {
+        Logger::log("Rewind: restore failed reason=byaml-read\n");
         return false;
+    }
     holder->setPlayingFileId(s.slot);
     holder->mIsRequireSave = s.saveRequested;
     holder->mRequireSaveFrame = s.saveFrame;
     mRestored = s.entry.enter(holder, s.sceneStart);
+    if (!mRestored)
+        Logger::log("Rewind: restore failed reason=%s\n", s.entry.warp ? "flight-request" : "stage-request");
     return mRestored;
 }
 
@@ -459,21 +531,39 @@ bool STAS::restorePlayback() {
     const auto& s = mResume->state;
     auto* random = TasRandom::state();
     auto* holder = tryGetGameDataHolder();
-    if (!random || !holder || holder->getGameDataFile() != s.file ||
-        strcmp(s.entry.stage.value, current.stage.value) || s.entry.scenario != current.scenario ||
-        (s.entry.request && !s.entry.warp && strcmp(s.entry.placement.value, current.placement.value)) ||
-        strcmp(s.entry.start.value, current.start.value) || strcmp(s.entry.checkpoint.value, current.checkpoint.value) ||
-        strcmp(s.entry.restart.value, current.restart.value))
+    auto fail = [](const char* reason) {
+        Logger::log("Rewind: resume failed reason=%s\n", reason);
         return false;
+    };
+    if (!random)
+        return fail("no-rng");
+    if (!holder)
+        return fail("no-holder");
+    if (holder->getGameDataFile() != s.file)
+        return fail("file-changed");
+    if (strcmp(s.entry.stage.value, current.stage.value))
+        return fail("stage");
+    if (s.entry.scenario != current.scenario)
+        return fail("scenario");
+    if (s.entry.request && !s.entry.warp && strcmp(s.entry.placement.value, current.placement.value))
+        return fail("placement");
+    if (strcmp(s.entry.start.value, current.start.value))
+        return fail("start");
+    if (strcmp(s.entry.checkpoint.value, current.checkpoint.value))
+        return fail("checkpoint");
+    if (strcmp(s.entry.restart.value, current.restart.value))
+        return fail("restart");
     Addons pairs[2][2];
     al::NpadController* pads[2] = {};
     for (int i = 0; i < (s.separate ? 2 : 1); ++i) {
         pads[i] = TasController::get(i);
-        if (!pads[i] || (i && pads[0] == pads[1]))
-            return false;
+        if (!pads[i])
+            return fail(i ? "no-pad2" : "no-pad1");
+        if (i && pads[0] == pads[1])
+            return fail("shared-pad");
         for (int j = 0; j < 2; ++j)
             if (s.pads[i].motion[j].present && !pairs[i][j].find(pads[i], j))
-                return false;
+                return fail(i ? "motion-pad2" : "motion-pad1");
     }
     for (int i = 0; i < (s.separate ? 2 : 1); ++i) {
         mPrevButtons[i] = s.previous[i];
@@ -516,7 +606,6 @@ bool STAS::installCheckpointHooks(bool v130) {
     auto restore = +[](GameDataHolder* holder) {
         auto* tas = STAS::instance();
         if (tas && tas->mReloading && tas->mResume && !tas->mRestored && !tas->restoreGame(holder)) {
-            Logger::log("Rewind: restore refused after scene destruction\n");
             tas->endScript();
         }
         const bool flight = GameDataFunction::isPlayDemoWorldWarp(holder);

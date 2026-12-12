@@ -25,39 +25,49 @@ WindowTAS::WindowTAS(DevGuiManager* parent, const char* winName, bool isActiveBy
 }
 
 void WindowTAS::updateFilesAndDrawNotification() {
-    sead::ScopedCurrentHeapSetter heapSetter(mHeap);
     const double now = ImGui::GetTime();
     if (now >= mNotifyUntil)
         mNotification = 0;
-    auto* tas = STAS::instance();
-    auto* ghosts = GhostManager::instance();
-    if (!tas || !ghosts)
-        return;
+    // No filesystem IPC while a script plays: each timestamp read is a service call
+    // (and a log line on Yuzu), and a change could not apply to the running script anyway.
+    auto* running = STAS::instance();
+    if (mDetectFileChanges && !(running && running->isRunning()) && (mScriptMonitor.due(now) || mReplayMonitor.due(now) ||
+                               (mRefreshNeeded[0] && now >= mNextRefresh[0]) ||
+                               (mRefreshNeeded[1] && now >= mNextRefresh[1]))) {
+        LK_SCOPE(WindowTAS_fileMonitor);
+        sead::ScopedCurrentHeapSetter heapSetter(mHeap);
+        auto* tas = STAS::instance();
+        auto* ghosts = GhostManager::instance();
+        if (!tas || !ghosts)
+            return;
 
-    // At most eight metadata-only watcher steps per drawn frame.
-    for (unsigned work = 0; mDetectFileChanges && work < 8; ++work) {
-        const unsigned index = mMonitorTurn++ % 2;
-        auto& monitor = index == 0 ? mScriptMonitor : mReplayMonitor;
-        const auto result = monitor.step(now);
-        if (result == FileMonitor::Result::BaselineReady || result == FileMonitor::Result::ListChanged) {
-            mRefreshNeeded[index] = true;
-            mNotifyAfterRefresh[index] |= result == FileMonitor::Result::ListChanged;
-        } else if (result == FileMonitor::Result::MetadataChanged) {
-            mNotification |= 1u << index;
-            mNotifyUntil = now + 2.0;
+        // Spread filesystem IPC over more draws during playback (one step per
+        // directory). Both watchers still run with the menu closed.
+        const unsigned steps = tas->hasScript() ? 2 : 8;
+        for (unsigned work = 0; work < steps; ++work) {
+            const unsigned index = work % 2;
+            auto& monitor = index == 0 ? mScriptMonitor : mReplayMonitor;
+            const auto result = monitor.step(now);
+            if (result == FileMonitor::Result::BaselineReady || result == FileMonitor::Result::ListChanged) {
+                mRefreshNeeded[index] = true;
+                mNotifyAfterRefresh[index] |= result == FileMonitor::Result::ListChanged;
+            } else if (result == FileMonitor::Result::MetadataChanged) {
+                mNotification |= 1u << index;
+                mNotifyUntil = now + 2.0;
+            }
         }
-    }
-    for (unsigned index = 0; mDetectFileChanges && index < 2; ++index) {
-        if (!mRefreshNeeded[index] || now < mNextRefresh[index])
-            continue;
-        mNextRefresh[index] = now + 1.0;
-        if (!(index == 0 ? tas->updateDir() : ghosts->updateDir()))
-            continue;
-        mRefreshNeeded[index] = false;
-        if (mNotifyAfterRefresh[index]) {
-            mNotification |= 1u << index;
-            mNotifyUntil = now + 2.0;
-            mNotifyAfterRefresh[index] = false;
+        for (unsigned index = 0; index < 2; ++index) {
+            if (!mRefreshNeeded[index] || now < mNextRefresh[index])
+                continue;
+            mNextRefresh[index] = now + 1.0;
+            if (!(index == 0 ? tas->updateDir() : ghosts->updateDir()))
+                continue;
+            mRefreshNeeded[index] = false;
+            if (mNotifyAfterRefresh[index]) {
+                mNotification |= 1u << index;
+                mNotifyUntil = now + 2.0;
+                mNotifyAfterRefresh[index] = false;
+            }
         }
     }
     if (mNotification) {
@@ -157,16 +167,6 @@ bool WindowTAS::tryUpdateWinDisplay() {
         editing = false;
         ImGui::Text("Rewinding... frame %u / %u", current, tas->target());
     }
-    bool recording = tas->recording();
-    if (ImGui::Checkbox("Record Player State", &recording))
-        tas->setRecording(recording);
-    ImGui::BeginDisabled(!tas->recording());
-    if (ImGui::Button("Quick Rewind"))
-        tas->quickRewind();
-    ImGui::EndDisabled();
-    ImGui::SetWindowFontScale(DevGuiManager::cWindowFontScale * 0.8f);
-    ImGui::TextWrapped("Player only. Enemies and objects are not rewound.");
-    ImGui::SetWindowFontScale(DevGuiManager::cWindowFontScale);
 
     return true;
 }

@@ -38,7 +38,7 @@ Result tick(Monitor& monitor){int before=fs.operations;auto result=monitor.step(
 Result cycle(Monitor& monitor){now+=2;Result result=Result::Idle;for(int i=0;i<10000;++i){result=tick(monitor);if(monitor.mPhase==Monitor::Phase::Wait)break;assert(i!=9999);}assert(fs.dirs==0);return result;}
 int main(){
  Monitor monitor("root",readTime);assert(cycle(monitor)==Result::BaselineReady);assert(!monitor.timestampsUnavailable());
- int operations=fs.operations;assert(tick(monitor)==Result::Idle);assert(fs.operations==operations);
+ int operations=fs.operations;assert(!monitor.due(now) && monitor.due(now+1));assert(tick(monitor)==Result::Idle);assert(fs.operations==operations);
  assert(cycle(monitor)==Result::Working);fs.reverse=true;assert(cycle(monitor)==Result::Working);
  // Content is deliberately not read; unchanged mtime/size cannot be detected.
  fs.files["a.stas"][7000]='b';assert(cycle(monitor)==Result::Working);assert(cycle(monitor)==Result::Working);

@@ -11,12 +11,16 @@ bool WindowTASInfo::tryUpdateWinDisplay() {
         return false;
 
     STAS* tas = STAS::instance();
-    if (!tas)
+    if (!tas) {
+        ImGui::TextDisabled("TAS player unavailable");
         return false;
+    }
 
     Script* script = tas->getScript();
-    if (!script)
+    if (!script) {
+        ImGui::TextDisabled("No script running");
         return false;
+    }
 
     ImGui::Text("Title: %s", script->getTitle());
     ImGui::TextWrapped("Author(s): %s", script->getAuthor());

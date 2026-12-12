@@ -17,6 +17,8 @@ def method(text, name):
 
 motion = source.split('    case CommandType::MOTION: {', 1)[1].split('\n    case CommandType::SAVEFILE:', 1)[0]
 motion = motion.rsplit('    }', 1)[0]
+hooks = ''.join(method(source, 'HkTrampoline inputHook' + name).replace(
+    'HkTrampoline', 'auto').replace('TrampolineStatic(), ', '') + ';\n' for name in ('Cont', 'Accel', 'Gyro'))
 get_controller = method((ROOT / 'include/helpers/TasController.h').read_text(), 'inline al::NpadController* get(')
 end_script = method(source, 'void STAS::endScript(')
 prefix = r'''
@@ -43,6 +45,7 @@ ControllerMgr* ControllerMgr::manager=nullptr;
 struct ScopedCurrentHeapSetter { explicit ScopedCurrentHeapSetter(void*){} };
 }
 namespace al {
+using JoyPadAccelerometerAddon=sead::AccelerometerAddon;
 struct NpadController:sead::Controller { int mSixAxisSensorCount=0; bool connected=false;Vec mLeftStick,mRightStick;u64 mPadHold=0;Flag mPadTrig,mPadRelease; nn::hid::NpadStyleTag mNpadStyleIndex=nn::hid::NpadStyleTag::NpadStyleFullKey; };
 struct PadGyroAddon:sead::ControllerAddon {Vec mAngularVelocity,mSide,mUp,mFront; bool mGyroStatus=false;};
 int ports[2]={0,1}; int getPlayerControllerPort(int player){return ports[player];}
@@ -69,12 +72,13 @@ struct Logger {static void log(const char*,...){}};
 struct {int Wait;} NrvSTAS;
 struct CmdMotion {u8 player=0,conId=2,pad[2]={}; Vec accel,gyro;};
 struct STAS {
+ static inline STAS* current=nullptr;static STAS* instance(){return current;}
  enum class MotionRelease {None,Pending,Applied};MotionRelease mMotionRelease=MotionRelease::None;bool mActiveMotion[2][2]={};
  void restoreMotion();void prepareFrame(Scene* scene);void refreshReleasedMotion(al::NpadController* controller);
  bool isRunning(){return mScript!=nullptr;}bool ownsController(const sead::Controller* controller);bool ownsMotionController(const sead::Controller* controller);
  Script* mScript=nullptr; Scene* mScene=nullptr; bool isSeparatePlayScene(){return mScene && rs::isSeparatePlay(mScene);}
- al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;enum {End=1,Record=2,Seek=4,Kill=8}; unsigned char mFinishTasks=0;
- void tryKillForRewind(){} void finishRewindFrame();void playerState(bool){} void cancelRewind();
+ al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;enum {End=1,Seek=2,Kill=4}; unsigned char mFinishTasks=0;
+ void tryKillForRewind(){} void finishRewindFrame();void cancelRewind();
  bool mReloading=false,mSavedDone=false;int mSpeed=8,mSavedSpeed=2,mSpeedupFrame=0,mSavedUntil=99;
  int mTarget=0;bool mIsSpeedupDone=false;enum {NewStage=4};unsigned mStartTasks=0;void clearCheckpoints(){}void* mResume=nullptr;bool mRestored=false;
  long long mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
@@ -89,10 +93,20 @@ struct Pair {
  sead::AccelerometerAddon a[2];al::PadGyroAddon g[2];al::NpadController c;
  Pair(){for(int i=0;i<2;++i){a[i].mId=1;a[i].mController=&c;g[i].mId=4;g[i].mController=&c;c.a[i]=&a[i];c.g[i]=&g[i];}}
 };
+int samples=0;
+void orig(al::NpadController*){++samples;}
+bool orig(al::JoyPadAccelerometerAddon*){++samples;return true;}
+bool orig(al::PadGyroAddon*){++samples;return false;}
+''' + hooks + r'''
 int main(){
  sead::ControllerMgr manager;sead::ControllerMgr::manager=&manager;Pair p,q;
  manager.mControllers.p[0]=&p.c;manager.mControllers.p[1]=&q.c;
  Scene scene;STAS tas;tas.mScene=&scene;tas.mScript=new Script;
+ STAS::current=&tas;
+ // The owned controller gets no physical samples. The other controller
+ // forwards each virtual exactly once, including both bool return values.
+ inputHookCont(&p.c);assert(!inputHookAccel(&p.a[0]) && !inputHookGyro(&p.g[0]) && samples==0);
+ inputHookCont(&q.c);assert(inputHookAccel(&q.a[0]) && !inputHookGyro(&q.g[0]) && samples==3);
  CmdMotion m; m.accel={0,3,0};m.gyro={2,0,0};Command cmd{sizeof(m),reinterpret_cast<u8*>(&m)};
  // Hardware connection is intentionally irrelevant to injection into existing addons.
  for(bool connected:{false,true}){p.c.connected=connected;tas.motion(&cmd);assert(p.a[0].mAcceleration.y==3 && p.a[1].mAcceleration.y==3);
@@ -105,6 +119,7 @@ int main(){
  m.player=1;tas.motion(&cmd);assert(q.a[0].mAcceleration.y==0); // converter's 1P/P2 reset must be ignored
  tas.mScript->two=true;tas.motion(&cmd);assert(q.a[0].mAcceleration.y==0); // script/scene disagreement
  scene.two=true;tas.motion(&cmd);assert(q.a[0].mAcceleration.y==3);m.player=0;
+ inputHookCont(&q.c);assert(!inputHookAccel(&q.a[0]) && !inputHookGyro(&q.g[0]) && samples==3);
  // Pro/one pair: never claim two sensors or access the absent pair.
  p.c.a[1]=nullptr;p.c.g[1]=nullptr;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==1);assert(p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleFullKey);
  p.c.a[0]=nullptr;tas.motion(&cmd);assert(p.c.mSixAxisSensorCount==0);
@@ -199,8 +214,8 @@ int main(){
    pause->tryTogglePause();tas.endScript();
  }
  tas.mReloading=true;tas.endScript();assert(!tas.mReloading);
- tas.mFinishTasks=STAS::Record|STAS::Seek;tas.endScript();
- assert(tas.mFinishTasks==STAS::Record && !tas.mIsSpeedupDone && !pause->paused);
+ tas.mFinishTasks=STAS::Seek;tas.endScript();
+ assert(!tas.mFinishTasks && !tas.mIsSpeedupDone && !pause->paused);
 }
 '''
 hook = (ROOT / 'src/main.cpp').read_text().split('HkTrampoline RunTasHookScene', 1)[1].split('HkTrampoline SceneEndInitHook', 1)[0]

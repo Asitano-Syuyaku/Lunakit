@@ -21,6 +21,7 @@ public:
     FileMonitor(const FileMonitor&) = delete;
     FileMonitor& operator=(const FileMonitor&) = delete;
 
+    bool due(double now) const { return mPhase != Phase::Wait || now >= mNextScan; }
     Result step(double now);
     bool timestampsUnavailable() const { return mTimestampUnavailable; }
     void suspend();

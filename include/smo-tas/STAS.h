@@ -26,6 +26,7 @@ class NpadController;
 
 namespace sead {
 class Controller;
+class Heap;
 }
 
 class STAS : public al::NerveExecutor {
@@ -43,21 +44,20 @@ public:
     void refreshReleasedMotion(al::NpadController* controller);
     void finishFrame();
     static bool installCheckpointHooks(bool v130);
+    void setCheckpointScratchParent(sead::Heap* heap) { mScratchParent = heap; }
     void stageInitialized(al::Scene* scene);
     bool seeking() const { return mFinishTasks & Seek; }
     bool advanceControllers();
     void rewindTo(u32 frame);
     bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }
     u32 target() const { return mTarget; }
-    bool recording() const { return mHistory != nullptr; }
-    void setRecording(bool enabled);
-    void quickRewind() { if (mHistory) playerState(true); }
     void applyCommand(const Command* cmd);
     void exeUpdate();
     void exeWait() {};
     bool updateDir();
     hk::Result tryStartScript();
     hk::Result tryLoadScript();
+    bool hasStartTasks() const { return mStartTasks.load(std::memory_order_relaxed) != 0; }
     bool resolvePendingStart(al::Scene* scene);
     bool isRunning();
 
@@ -123,10 +123,8 @@ private:
     s32 mOriginalSensorCounts[2] = {};
     u32 mOriginalStyles[2] = {};
     bool mWarnedMotion = false;
-    enum { End = 1, Record = 2, Seek = 4, Kill = 8 };
+    enum { End = 1, Seek = 2, Kill = 4 };
     unsigned char mFinishTasks = 0;
-    struct History;
-    History* mHistory = nullptr;
     bool mReloading = false;
     u32 mTarget = 0;
     u32 mSavedSpeed = 1;
@@ -135,16 +133,17 @@ private:
     void finishRewindFrame();
     void tryKillForRewind();
     void cancelRewind();
-    void playerState(bool restore);
     // The loader publishes the scene once. The movement hook consumes the event
     // together with any pending script start, before reading commands.
     enum { Immediate = 1, Pending = 2, NewStage = 4 };
     std::atomic<unsigned char> mStartTasks{0};
     al::Scene* mInitialStage = nullptr;
     struct Snapshot;
+    sead::Heap* mScratchParent = nullptr;
     // 4 MiB peak including the native writer's transient frame heap.
     static constexpr unsigned writerSize = 2 * 1024 * 1024;
-    using Timeline = rewindTas::Checkpoints<Snapshot, 4 * 1024 * 1024 - writerSize>;
+    // Keep room for directory updates and other LunaKit users even in long runs.
+    using Timeline = rewindTas::Checkpoints<Snapshot, 4 * 1024 * 1024 - writerSize, 64 * 1024>;
     Timeline mCheckpoints;
     Timeline::Entry* mResume = nullptr;
     bool mRestored = false;

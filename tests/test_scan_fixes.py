@@ -48,7 +48,7 @@ struct StageSceneNrvStagePause {static int sInstance;};int StageSceneNrvStagePau
 struct WindowStagePause {al::Scene* scene;bool succeeds=false;void tryTogglePause(){scene->paused=succeeds;}};WindowStagePause* win;
 const char* windowNameStagePause="pause";
 struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager d;return &d;}template<class T>T* getWindow(const char*){return win;}};
-struct STAS {int mSpeedupFrame=1;bool mIsSpeedupDone=false;int updates=0;static STAS* instance(){static STAS t;return &t;}bool isRunning(){return true;}int getCurFrame(){return 1;}bool resolvePendingStart(al::Scene*){return true;}void prepareFrame(al::Scene*){}void setScene(al::Scene*){}void updateNerve(){updates++;}};
+struct STAS {int mSpeedupFrame=1;bool mIsSpeedupDone=false;int updates=0;static STAS* instance(){static STAS t;return &t;}bool isRunning(){return true;}int getCurFrame(){return 1;}bool hasStartTasks(){return false;}bool resolvePendingStart(al::Scene*){__builtin_trap();}void prepareFrame(al::Scene*){}void setScene(al::Scene*){}void updateNerve(){updates++;}};
 struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}void setScene(al::Scene*){}void updateNerve(){}void updateGhostNerve(){}};
 ''' + method(main, 'void runTas(al::Scene* scene)') + r'''
 int main(){al::Scene s;WindowStagePause w{&s};win=&w;auto* t=STAS::instance();runTas(&s);assert(t->updates==1 && t->mIsSpeedupDone && !s.paused);t->mIsSpeedupDone=false;w.succeeds=true;runTas(&s);assert(t->updates==1 && s.paused);}
