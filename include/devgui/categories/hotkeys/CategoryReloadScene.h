@@ -4,6 +4,8 @@
 
 #include "devgui/categories/hotkeys/CategoryHotkeyBase.h"
 
+class StageScene;
+
 class CategoryReloadScene : public CategoryHotkeyBase {
 public:
     CategoryReloadScene(const char* catName, const char* catDesc, sead::Heap* heap);
@@ -11,6 +13,7 @@ public:
     void updateCatDisplay() override;
 
     void hotkeyFunc() override;
+    static bool tryReloadAtEntrance(StageScene* scene);
 
 private:
     bool mIsLoadPos = false;

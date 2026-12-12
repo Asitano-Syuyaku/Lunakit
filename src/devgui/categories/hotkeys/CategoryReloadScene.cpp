@@ -59,53 +59,8 @@ void CategoryReloadScene::hotkeyFunc() {
 
     // reload stage at entrance if position reloading is disabled
     if (!mIsLoadPos) {
-        StageScene* scene = stageScene;
-
-        if (!scene->getNerveKeeper() || !scene->getNerveKeeper()->mStateCtrl)
-            return;
-
-        al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
-        const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
-        if (!sceneNerve || sceneNerve == edit::nativePause)
-            return;
-        auto* ctrl = sceneNerveKeeper->mStateCtrl;
-        auto* state = gui::findStateInfo(ctrl, sceneNerve);
-        if (state && state->state && state->state->getNerveKeeper()) {
-            const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
-            if (!stateNerve)
-                return;
-            int status;
-            char* sceneName = abi::__cxa_demangle(typeid(*scene).name(), nullptr, nullptr, &status);
-            char* stateName = abi::__cxa_demangle(typeid(*state->state).name(), nullptr, nullptr, &status);
-
-            if (stateName && sceneName) {
-                char* stateNrvName = abi::__cxa_demangle(typeid(*stateNerve).name(), nullptr, nullptr, &status);
-                char* sceneNerveName = abi::__cxa_demangle(typeid(*sceneNerve).name(), nullptr, nullptr, &status);
-
-                if (stateNrvName && sceneNerveName) {
-                    auto action = [](const char* name, const char* owner) {
-                        auto prefix = name[0] == '(' ? strlen("(anonymous namespace)::") : 0;
-                        auto offset = prefix + strlen(owner) + strlen("Nrv");
-                        return strlen(name) >= offset ? name + offset : "";
-                    };
-                    const char* stateAction = action(stateNrvName, stateName);
-                    bool skip = strcmp(stateAction, "SkipDemo") == 0 || strcmp(stateAction, "Skip") == 0 ||
-                                strcmp(action(sceneNerveName, sceneName), "Pause") == 0;
-
-                    free(stateNrvName);
-                    free(sceneNerveName);
-
-                    if (skip) {
-                        free(stateName);
-                        free(sceneName);
-                        return;
-                    }
-                }
-                free(stateName);
-                free(sceneName);
-            }
-        }
-        scene->kill();
+        tryReloadAtEntrance(stageScene);
+        return;
     }
 
     // reload stage at current position if position reloading is enabled
@@ -121,6 +76,55 @@ void CategoryReloadScene::hotkeyFunc() {
                                                ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
         holder->changeNextStage(&info, 0);
     }
+}
+
+bool CategoryReloadScene::tryReloadAtEntrance(StageScene* scene) {
+    if (!scene->getNerveKeeper() || !scene->getNerveKeeper()->mStateCtrl)
+        return false;
+
+    al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
+    const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
+    if (!sceneNerve || sceneNerve == edit::nativePause)
+        return false;
+    auto* ctrl = sceneNerveKeeper->mStateCtrl;
+    auto* state = gui::findStateInfo(ctrl, sceneNerve);
+    if (state && state->state && state->state->getNerveKeeper()) {
+        const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
+        if (!stateNerve)
+            return false;
+        int status;
+        char* sceneName = abi::__cxa_demangle(typeid(*scene).name(), nullptr, nullptr, &status);
+        char* stateName = abi::__cxa_demangle(typeid(*state->state).name(), nullptr, nullptr, &status);
+
+        if (stateName && sceneName) {
+            char* stateNrvName = abi::__cxa_demangle(typeid(*stateNerve).name(), nullptr, nullptr, &status);
+            char* sceneNerveName = abi::__cxa_demangle(typeid(*sceneNerve).name(), nullptr, nullptr, &status);
+
+            if (stateNrvName && sceneNerveName) {
+                auto action = [](const char* name, const char* owner) {
+                    auto prefix = name[0] == '(' ? strlen("(anonymous namespace)::") : 0;
+                    auto offset = prefix + strlen(owner) + strlen("Nrv");
+                    return strlen(name) >= offset ? name + offset : "";
+                };
+                const char* stateAction = action(stateNrvName, stateName);
+                bool skip = strcmp(stateAction, "SkipDemo") == 0 || strcmp(stateAction, "Skip") == 0 ||
+                            strcmp(action(sceneNerveName, sceneName), "Pause") == 0;
+
+                free(stateNrvName);
+                free(sceneNerveName);
+
+                if (skip) {
+                    free(stateName);
+                    free(sceneName);
+                    return false;
+                }
+            }
+            free(stateName);
+            free(sceneName);
+        }
+    }
+    scene->kill();
+    return true;
 }
 
 void CategoryReloadScene::updateCatDisplay() {

@@ -11,10 +11,8 @@
 #include "al/Library/Scene/SceneUtil.h"
 #include "al/Library/Sequence/Sequence.h"
 
-#include "game/MapObj/ChangeStageInfo.h"
 #include "game/Player/PlayerActorBase.h"
 #include "game/Sequence/HakoniwaSequence.h"
-#include "game/System/GameDataFunction.h"
 #include "game/System/GameSystem.h"
 
 #include "custom/game/Scene/StageScene.h"
@@ -226,20 +224,6 @@ PlayerActorHakoniwa* tryGetPlayerActorHakoniwa(al::Scene* scene) {
         return (PlayerActorHakoniwa*)playerBase;
 
     return nullptr;
-}
-
-bool tryReloadStage() {
-    GameDataHolder* holder = tryGetGameDataHolder();
-    if (!holder)
-        return false;
-    StageScene* scene = tryGetStageScene();
-    if (!scene)
-        return false;
-
-    auto& sceneHolder = stageGameDataHolder(scene);
-    ChangeStageInfo stageInfo(holder, "start", GameDataFunction::getCurrentStageName(sceneHolder), false, -1,
-                              ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
-    return GameDataFunction::tryChangeNextStage(sceneHolder.mData, &stageInfo);
 }
 
 al::Scene* tryGetSuperScene(HakoniwaSequence* seq) {

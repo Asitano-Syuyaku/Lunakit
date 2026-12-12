@@ -40,7 +40,7 @@ public:
     void finishFrame();
     void stageInitialized();
     void rewindTo(u32 frame);
-    bool rewinding() const { return mReloading || (mFinishTasks & Seek); }
+    bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }
     u32 target() const { return mTarget; }
     bool recording() const { return mHistory != nullptr; }
     void setRecording(bool enabled);
@@ -116,7 +116,7 @@ private:
     s32 mOriginalSensorCounts[2] = {};
     u32 mOriginalStyles[2] = {};
     bool mWarnedMotion = false;
-    enum { End = 1, Record = 2, Seek = 4 };
+    enum { End = 1, Record = 2, Seek = 4, Kill = 8 };
     unsigned char mFinishTasks = 0;
     struct History;
     History* mHistory = nullptr;
@@ -126,6 +126,7 @@ private:
     u32 mSavedUntil = 0;
     bool mSavedDone = false;
     void finishRewindFrame();
+    void tryKillForRewind();
     void cancelRewind();
     void playerState(bool restore);
     bool mIsStartPending = false;

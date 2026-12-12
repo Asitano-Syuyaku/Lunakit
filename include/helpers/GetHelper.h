@@ -15,7 +15,6 @@ bool isInScene();
 bool isInScene(al::Scene* scene);
 bool isInStageScene();
 bool isInStageScene(al::Scene* scene);
-bool tryReloadStage();
 
 // Safe getters
 al::Sequence* tryGetSequence();

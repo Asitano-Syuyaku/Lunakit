@@ -50,6 +50,7 @@
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowStagePause.h"
 #include "ghost/GhostManager.h"
+#include "devgui/categories/hotkeys/CategoryReloadScene.h"
 #include "helpers/GetHelper.h"
 #include "helpers/TasController.h"
 #include "compat/Layout.h"
@@ -752,6 +753,8 @@ void STAS::finishFrame() {
 }
 
 void STAS::finishRewindFrame() {
+    if (mFinishTasks & Kill)
+        tryKillForRewind();
     if (mFinishTasks & Record)
         playerState(false);
     if ((mFinishTasks & Seek) && mCurFrame >= mTarget) {
@@ -926,9 +929,27 @@ void STAS::rewindTo(u32 frame) {
     auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
     if (!pause)
         return;
-    if (pause->getStagePaused())
+    const bool paused = pause->getStagePaused();
+    if (paused) {
         pause->tryTogglePause();
-    if (pause->getStagePaused() || !tryReloadStage())
+        if (pause->getStagePaused())
+            return;
+    }
+
+    mTarget = frame > getFrameCount() ? getFrameCount() : frame;
+    mFinishTasks |= Kill;
+    if (!paused)
+        tryKillForRewind();
+}
+
+void STAS::tryKillForRewind() {
+    auto* scene = tryGetStageScene();
+    if (scene && scene->getNerveKeeper() && al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
+        return;
+
+    mFinishTasks &= ~Kill;
+    if (!scene || !tryGetPlayerActorHakoniwa() || !tryGetGameDataHolder() ||
+        !CategoryReloadScene::tryReloadAtEntrance(scene))
         return;
 
     // Retain the parsed script even if the file or selection changes during playback.
@@ -937,7 +958,6 @@ void STAS::rewindTo(u32 frame) {
     endScript();
     mScript = script;
     script->rewindCommands();
-    mTarget = frame > getFrameCount() ? getFrameCount() : frame;
     mReloading = true;
 }
 
@@ -959,6 +979,7 @@ void STAS::stageInitialized() {
 }
 
 void STAS::cancelRewind() {
+    mFinishTasks &= ~Kill;
     mReloading = false;
     if (mFinishTasks & Seek) {
         mFinishTasks &= ~Seek;
