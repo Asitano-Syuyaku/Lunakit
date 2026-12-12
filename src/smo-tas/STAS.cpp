@@ -260,11 +260,18 @@ void STAS::prepareFrame(al::Scene* scene) {
             refreshReleasedMotion(controller);
 }
 
+// Keep controller ownership stable while the last scene is no longer live.
+bool STAS::isSeparatePlayScene() {
+    if (mScene && mScene == tryGetScene())
+        mIsSeparatePlay = rs::isSeparatePlay(mScene);
+    return mIsSeparatePlay;
+}
+
 void STAS::refreshReleasedMotion(al::NpadController* controller) {
     if (!controller || mMotionRelease != MotionRelease::Applied)
         return;
     for (int player = 0; player < 2; ++player) {
-        if ((!mActiveMotion[player][0] && !mActiveMotion[player][1]) || (player == 1 && (!mScene || !rs::isSeparatePlay(mScene))))
+        if ((!mActiveMotion[player][0] && !mActiveMotion[player][1]) || (player == 1 && (!isSeparatePlayScene())))
             continue;
         if (controller != mMotionControllers[player] || controller != TasController::get(player))
             continue;
@@ -433,7 +440,7 @@ void STAS::applyCommand(const Command* cmd) {
         CmdController c;
         memcpy(&c, cmd->data, sizeof(c));
 
-        if (c.player > 1 || !mScript || (c.player == 1 && (!mScript->is2P() || !mScene || !rs::isSeparatePlay(mScene))))
+        if (c.player > 1 || !mScript || (c.player == 1 && (!mScript->is2P() || !isSeparatePlayScene())))
             break;
 
         auto* controller = TasController::get(c.player);
@@ -466,7 +473,7 @@ void STAS::applyCommand(const Command* cmd) {
             break;
         CmdMotion c;
         memcpy(&c, cmd->data, sizeof(c));
-        if (c.player > 1 || c.conId > 2 || !mScript || (c.player == 1 && (!mScript->is2P() || !mScene || !rs::isSeparatePlay(mScene))))
+        if (c.player > 1 || c.conId > 2 || !mScript || (c.player == 1 && (!mScript->is2P() || !isSeparatePlayScene())))
             break;
         const bool hasMotion = c.accel.x != 0 || c.accel.y != 0 || c.accel.z != 0 || c.gyro.x != 0 || c.gyro.y != 0 || c.gyro.z != 0;
         auto* controller = TasController::get(c.player);
@@ -671,7 +678,7 @@ void STAS::exeUpdate() {
         endScript();
         return;
     }
-    for (int player = 0; player < (mScript->is2P() && mScene && rs::isSeparatePlay(mScene) ? 2 : 1); player++) {
+    for (int player = 0; player < (mScript->is2P() && isSeparatePlayScene() ? 2 : 1); player++) {
         auto* controller = TasController::get(player);
         if (controller) {
             mPrevButtons[player] = controller->mPadHold;
@@ -710,7 +717,7 @@ void STAS::finishFrame() {
 bool STAS::ownsController(const sead::Controller* controller) {
     if (!controller || !mScript || !isRunning())
         return false;
-    return controller == TasController::get(0) || (mScript->is2P() && mScene && rs::isSeparatePlay(mScene) && controller == TasController::get(1));
+    return controller == TasController::get(0) || (mScript->is2P() && isSeparatePlayScene() && controller == TasController::get(1));
 }
 
 bool STAS::ownsMotionController(const sead::Controller* controller) {
@@ -719,7 +726,7 @@ bool STAS::ownsMotionController(const sead::Controller* controller) {
     if (!controller || mMotionRelease != MotionRelease::Applied)
         return false;
     for (int player = 0; player < 2; ++player) {
-        if ((!mActiveMotion[player][0] && !mActiveMotion[player][1]) || (player == 1 && (!mScene || !rs::isSeparatePlay(mScene))))
+        if ((!mActiveMotion[player][0] && !mActiveMotion[player][1]) || (player == 1 && (!isSeparatePlayScene())))
             continue;
         if (controller == mMotionControllers[player] && controller == TasController::get(player))
             return true;

@@ -18,6 +18,7 @@
 #include "sead/filedevice/seadPath.h"
 #include "sead/gfx/seadPrimitiveRenderer.h"
 #include "sead/heap/seadExpHeap.h"
+#include "sead/heap/seadHeapMgr.h"
 #include "sead/prim/seadSafeString.h"
 #include "sead/resource/seadArchiveRes.h"
 
@@ -65,6 +66,7 @@
 #include "devgui/windows/WindowInput.h"
 #include "devgui/windows/WindowStagePause.h"
 #include "devgui/windows/WindowTAS.h"
+#include "devgui/windows/WindowTASTools.h"
 #include "ghost/GhostManager.h"
 #include "helpers/ExecuteHelper.h"
 #include "helpers/GetHelper.h"
@@ -104,6 +106,7 @@ private:
 }
 
 static void logTestBCamera(al::Scene* scene) {
+    if (!ObserverCamera::frameLogEnabled()) return;
     auto* tas = STAS::instance();
     if (!tas || !tas->isRunning()) return;
     const auto frame = static_cast<long long>(tas->getCurFrame());
@@ -147,7 +150,9 @@ void runTas(al::Scene* scene) {
             if (win)
                 win->tryTogglePause();
             tas->mIsSpeedupDone = true;
-            return;
+            // If pausing failed, advance the script with the game frame.
+            if (al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
+                return;
         }
     }
 
@@ -207,6 +212,7 @@ HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const a
         if (auto* browser = manager->getWindow<WindowActorBrowse2>(windowNameActorBrowse2))
             browser->resetScene();
     }
+    GhostManager::instance()->setScene(scene);
     GhostManager::instance()->init(info);
     orig(scene, info);
 };
@@ -301,12 +307,44 @@ HkReplaceVarArgs ReplaceSeadPrint = seadPrint;
 HkTrampoline DisableSocketInit = [](TrampolineStatic()) -> void {};
 static sead::Heap* lkHeap;
 
+// Names the heap of a failed allocation before the game's own handler halts,
+// so an out-of-memory abort in the log says which heap ran out.
+class AllocFailedLogger : public sead::IDelegate1<const sead::HeapMgr::AllocFailedCallbackArg*> {
+public:
+    void invoke(const sead::HeapMgr::AllocFailedCallbackArg* arg) override {
+        if (arg && arg->heap) {
+            // The heap lock is recursive, so the failing heap can still be queried here.
+            char line[256];
+            std::snprintf(line, sizeof(line), "HEAP_ALLOC_FAILED heap=%s size=%zu align=%d heapSize=%zu free=%zu maxAlloc=%zu\n",
+                          arg->heap->getName().cstr(), arg->request_size, arg->request_alignment, arg->heap->getSize(),
+                          arg->heap->getFreeSize(), arg->heap->getMaxAllocatableSize(8));
+            hk::svc::OutputDebugString(line, std::strlen(line));
+        }
+        if (mOriginal)
+            mOriginal->invoke(arg);
+    }
+    sead::HeapMgr::IAllocFailedCallback* mOriginal = nullptr;
+};
+static AllocFailedLogger sAllocFailedLogger;
+
+static void installAllocFailedLogger() {
+    // The game sets its handler once at boot; wrap it as soon as it exists.
+    auto* manager = sead::HeapMgr::instance();
+    if (!manager || manager->mAllocFailedCallback == &sAllocFailedLogger)
+        return;
+    sAllocFailedLogger.mOriginal = manager->mAllocFailedCallback;
+    manager->mAllocFailedCallback = &sAllocFailedLogger;
+}
+
 void draw() {
+    installAllocFailedLogger();
     agl::DrawContext* drawContext = Application::instance()->mDrawSystemInfo->drawContext;
 
     ImGui::NewFrame();
     if (auto* tasWindow = DevGuiManager::instance()->getWindow<WindowTAS>(windowNameTas))
         tasWindow->updateFilesAndDrawNotification();
+    if (auto* toolsWindow = DevGuiManager::instance()->getWindow<WindowTASTools>(windowNameTasTools))
+        toolsWindow->drawObserverStatus();
     WindowInput* inp = DevGuiManager::instance()->getWindow<WindowInput>(windowNameInput);
     if (inp) {
         inp->drawInputDisplay();

@@ -84,6 +84,7 @@ public:
     bool mIsUseAbsJoystick = false;
 
 private:
+    bool isSeparatePlayScene();
     void restoreMotion();
     enum class MotionRelease { None, Pending, Applied };
     MotionRelease mMotionRelease = MotionRelease::None;
@@ -111,4 +112,5 @@ private:
     hk::Result applyPlayerMode();
 
     al::Scene* mScene = nullptr;
+    bool mIsSeparatePlay = false;
 };

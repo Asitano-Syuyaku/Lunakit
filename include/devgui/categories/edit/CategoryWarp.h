@@ -27,6 +27,6 @@ private:
     WarpSaveState mStates[mMaxSaves];
     int mCurStateIdx = 0;
 
-    bool mIsUseHotkeys = false;
+    bool mIsUseHotkeys = true;
     bool disablePuppet = false;
 };

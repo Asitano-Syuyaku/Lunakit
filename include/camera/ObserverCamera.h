@@ -14,6 +14,12 @@ struct Draw {
 };
 bool enabled();
 void setEnabled(bool value);
+bool tasOnly();
+void setTasOnly(bool value);
+bool statusOnScreen();
+void setStatusOnScreen(bool value);
+bool frameLogEnabled();
+void setFrameLogEnabled(bool value);
 float sensitivity();
 void setSensitivity(float value);
 const char* statusText();

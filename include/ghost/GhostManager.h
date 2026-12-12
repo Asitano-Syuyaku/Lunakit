@@ -52,6 +52,7 @@ public:
     void setMaxGhosts(int max) { mMaxGhostNum = max; };
 
 private:
+    void dropStalePuppets();
     hk::Result write();
     s64 mEntryCount = 0;
     nn::fs::DirectoryEntry* mEntries = nullptr;
@@ -59,6 +60,7 @@ private:
     int mMaxGhostNum = 1;
     sead::PtrArray<Ghost> ghosts;
     al::Scene* mScene = nullptr;
+    bool mIsPuppetSceneStarted = false;
     PlayerActorHakoniwa* mPlayer = nullptr;
     sead::FixedSafeString<256> mReplayPath;
     u32 mFrameLength = 0;

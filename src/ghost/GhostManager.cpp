@@ -52,6 +52,9 @@ GhostManager::~GhostManager() {
 }
 
 void GhostManager::init(const al::ActorInitInfo& info) {
+    for (auto& ghost : ghosts)
+        ghost.removePuppet();
+    mIsPuppetSceneStarted = false;
     int ghostIdx = 0;
     for (auto& ghost : ghosts) {
         if (ghostIdx >= mMaxGhostNum)
@@ -62,6 +65,7 @@ void GhostManager::init(const al::ActorInitInfo& info) {
 }
 
 void GhostManager::updateGhostNerve() {
+    mIsPuppetSceneStarted = true;
     if (ghosts.isEmpty())
         return;
     for (int i = 0; i < mMaxGhostNum; i++)
@@ -127,7 +131,7 @@ void GhostManager::tryStartReplay() {
         if (!mActiveReplays[i])
             continue;
 
-        if (ghostIdx >= ghosts.size()) {
+        if (ghostIdx >= mMaxGhostNum || ghostIdx >= ghosts.size()) {
             Logger::log("Too many active replays, ignoring the rest\n");
             break;
         }
@@ -163,7 +167,18 @@ void GhostManager::tryStartReplay() {
     }
 }
 
+void GhostManager::dropStalePuppets() {
+    if (mScene && mScene == tryGetScene())
+        return;
+    // Puppets made for a scene that has not started running yet (end of a load) are fresh.
+    if (mScene && !mIsPuppetSceneStarted)
+        return;
+    for (auto& ghost : ghosts)
+        ghost.removePuppet();
+}
+
 void GhostManager::endReplay() {
+    dropStalePuppets();
     for (auto& ghost : ghosts)
         ghost.endReplay();
 }

@@ -50,7 +50,7 @@ struct GhostManager {bool recording=false;int ended=0;static GhostManager* insta
  bool isRecording(){return recording;}void setNerveRecordEnd(){recording=false;++ended;}};
 struct Logger {static void log(const char*,...){}};
 #define TAS_SCRIPTPATH "test"
-struct STAS {Script* mScript=nullptr;al::Scene* mScene=nullptr;std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;
+struct STAS {Script* mScript=nullptr;al::Scene* mScene=nullptr; bool isSeparatePlayScene(){return mScene && rs::isSeparatePlay(mScene);}std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;
  nn::fs::DirectoryEntry mLoadedEntry;nn::fs::DirectoryEntry entries[1];nn::fs::DirectoryEntry* mEntries=entries;
  int mEntryCount=1;bool mEntryLoaded=false;void updateDir(){}void endScript(){delete mScript;mScript=nullptr;}
  hk::Result tryLoadScript();void controller(const Command* cmd){do {

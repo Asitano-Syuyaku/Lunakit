@@ -18,7 +18,10 @@
 #include "helpers/PlayerHelper.h"
 #include "imgui.h"
 
-CategoryReloadScene::CategoryReloadScene(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryHotkeyBase(catName, catDesc, heap) {}
+CategoryReloadScene::CategoryReloadScene(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryHotkeyBase(catName, catDesc, heap) {
+    // D-pad Up reloads the scene without having to enable it every boot.
+    mIsOverride = true;
+}
 
 void CategoryReloadScene::updateCat() {
     CategoryHotkeyBase::updateCat();

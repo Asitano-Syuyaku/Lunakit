@@ -28,6 +28,7 @@ public:
     bool tryPauseScene();
     bool tryUnpauseScene();
     void tryTogglePause();
+    void onStageSceneInit();
 
     bool getStagePaused() { return mIsStagePaused; }
 

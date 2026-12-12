@@ -25,8 +25,10 @@ hk::Result writeFileToPath(void* buf, size_t size, const char* path) {
         return r;
 
     r = nn::fs::WriteFile(handle, 0, buf, size, nn::fs::WriteOption::CreateOption(nn::fs::WriteOptionFlag_Flush)).GetInnerValueForDebug();
-    if (r.failed())
+    if (r.failed()) {
+        nn::fs::CloseFile(handle);
         return r;
+    }
 
     nn::fs::CloseFile(handle);
 
@@ -45,8 +47,10 @@ hk::Result appendFileOnPath(void* buf, s64 pos, size_t size, const char* path) {
     if (r.failed())
         return r;
     r = nn::fs::WriteFile(handle, pos, buf, size, nn::fs::WriteOption::CreateOption(nn::fs::WriteOptionFlag_Flush)).GetInnerValueForDebug();
-    if (r.failed())
+    if (r.failed()) {
+        nn::fs::CloseFile(handle);
         return r;
+    }
     nn::fs::CloseFile(handle);
     return hk::ResultSuccess();
 }
@@ -78,6 +82,9 @@ hk::Result loadFileFromPath(LoadData& loadData) {
     }
 
     if (hk::Result r = nn::fs::ReadFile(handle, 0, loadData.buffer, size).GetInnerValueForDebug(); r.failed()) {
+        delete[] loadData.buffer;
+        loadData.buffer = nullptr;
+        loadData.bufSize = 0;
         nn::fs::CloseFile(handle);
         return r;
     }
@@ -102,14 +109,16 @@ long getFileSize(const char* path) {
 
 bool isFileExist(const char* path) {
     nn::fs::DirectoryEntryType type;
-    nn::fs::GetEntryType(&type, path);
+    if (nn::fs::GetEntryType(&type, path).IsFailure())
+        return false;
 
     return type == nn::fs::DirectoryEntryType_File;
 }
 
 bool isDirExist(const char* path) {
     nn::fs::DirectoryEntryType type;
-    nn::fs::GetEntryType(&type, path);
+    if (nn::fs::GetEntryType(&type, path).IsFailure())
+        return false;
 
     return type == nn::fs::DirectoryEntryType_Directory;
 }

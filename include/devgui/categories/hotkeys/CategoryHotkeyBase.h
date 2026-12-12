@@ -17,8 +17,8 @@ private:
 
     enum keyName : int { None, ZL, ZR, L, R };
 
-    const keyName mKey1 = None;
-    const keyName mKey2 = None;
+    keyName mKey1 = None;
+    keyName mKey2 = None;
 
     bool isKey1Pressed = false;
     bool isKey2Pressed = false;

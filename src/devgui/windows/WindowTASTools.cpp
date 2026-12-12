@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "camera/ObserverCameraPreflight.h"
@@ -47,6 +48,7 @@
 #include "camera/ObserverSyntheticTriangleProbe.h"
 #include "devgui/DevGuiHooks.h"
 #include "devgui/DevGuiManager.h"
+#include "devgui/savedata/DevGuiSaveData.h"
 #include "devgui/windows/WindowBase.h"
 #include "devgui/windows/WindowFreecam.h"
 #include "helpers/ImGuiHelper.h"
@@ -777,14 +779,33 @@ bool WindowTASTools::tryUpdateWinDisplay() {
     ImGui::PopItemWidth();
 
     bool observerEnabled = ObserverCamera::enabled();
-    if (ImGui::Checkbox("Observer camera", &observerEnabled))
+    if (ImGui::Checkbox("Observer camera", &observerEnabled)) {
         ObserverCamera::setEnabled(observerEnabled);
+        mParent->getSaveData()->queueSaveWrite();
+    }
+    bool observerTasOnly = ObserverCamera::tasOnly();
+    if (ImGui::Checkbox("Only while a TAS is running", &observerTasOnly)) {
+        ObserverCamera::setTasOnly(observerTasOnly);
+        mParent->getSaveData()->queueSaveWrite();
+    }
+    bool observerStatusOnScreen = ObserverCamera::statusOnScreen();
+    if (ImGui::Checkbox("Show status on screen", &observerStatusOnScreen)) {
+        ObserverCamera::setStatusOnScreen(observerStatusOnScreen);
+        mParent->getSaveData()->queueSaveWrite();
+    }
     ImGui::TextUnformatted(ObserverCamera::statusText());
     float observerSensitivity = ObserverCamera::sensitivity();
-    if (ImGui::SliderFloat("Sensitivity", &observerSensitivity, .25f, 2.f))
+    if (ImGui::SliderFloat("Sensitivity", &observerSensitivity, .25f, 2.f)) {
         ObserverCamera::setSensitivity(observerSensitivity);
+        mParent->getSaveData()->queueSaveWrite();
+    }
 
     if (ImGui::CollapsingHeader("Observer camera diagnostics")) {
+        bool frameLog = ObserverCamera::frameLogEnabled();
+        if (ImGui::Checkbox("Per-frame camera log", &frameLog))
+            ObserverCamera::setFrameLogEnabled(frameLog);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Writes OBSERVER_TESTB / OBSERVER_VIEW to the debug log every frame.\nNeeded for scripts/collect_observer_testb.sh.");
         auto* scene = tryGetScene();
         const auto* kit = scene ? scene->getLiveActorKit() : nullptr;
         const auto* director = kit ? kit->getCameraDirector() : nullptr;
@@ -1324,4 +1345,26 @@ void DevGuiHooks::setupTasHooks() {
     installObserverSceneTraceHooks();
     installObserverPhaseTraceHooks();
     installObserverSphereTraceHook();
+}
+
+// Shown for two seconds after each status change, also while the menu is closed.
+void WindowTASTools::drawObserverStatus() {
+    const char* status = ObserverCamera::statusText();
+    const double now = ImGui::GetTime();
+    // The first status after boot is the baseline, not a change.
+    if (!mLastObserverStatus) {
+        mLastObserverStatus = status;
+    } else if (status != mLastObserverStatus) {
+        mLastObserverStatus = status;
+        mObserverStatusUntil = now + 2.0;
+    }
+    if (!ObserverCamera::enabled() || !ObserverCamera::statusOnScreen() || now >= mObserverStatusUntil)
+        return;
+    char text[128];
+    std::snprintf(text, sizeof(text), "Observer: %s", status);
+    const auto size = ImGui::CalcTextSize(text);
+    const ImVec2 pos(32, 32);
+    auto* draw = ImGui::GetForegroundDrawList();
+    draw->AddRectFilled({pos.x - 12, pos.y - 8}, {pos.x + size.x + 12, pos.y + size.y + 8}, IM_COL32(20, 20, 20, 220), 6);
+    draw->AddText(pos, IM_COL32(255, 255, 255, 255), text);
 }

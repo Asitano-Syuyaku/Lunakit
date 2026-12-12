@@ -71,6 +71,14 @@ void WindowStagePause::updateWin() {
     }
 }
 
+void WindowStagePause::onStageSceneInit() {
+    // Discard pause state belonging to the previous scene.
+    if (mIsStagePaused) {
+        mIsStagePaused = false;
+        mIsPausing = false;
+    }
+}
+
 void WindowStagePause::tryTogglePause() {
     if (!(mIsStagePaused ? tryUnpauseScene() : tryPauseScene()))
         return;
@@ -148,6 +156,8 @@ bool WindowStagePause::tryAdvanceFrame() {
 
 HkTrampoline StageSceneInitHook = [](TrampolineStatic(), StageScene* thisPtr, al::SceneInitInfo* initInfo) -> void {
     orig(thisPtr, initInfo);
+    if (auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause))
+        win->onStageSceneInit();
     thisPtr->mStatePause = new StageSceneStateStagePause("StagePause", thisPtr, thisPtr->mAudioSystemPauseController);
     if (thisPtr->mStatePause)
         al::initNerveState(thisPtr, thisPtr->mStatePause, &StageSceneNrvStagePause::sInstance, "StagePause");

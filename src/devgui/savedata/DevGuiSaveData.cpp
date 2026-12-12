@@ -10,6 +10,7 @@
 #include "al/Library/Yaml/Writer/ByamlWriter.h"
 
 #include "Imgui.hpp"
+#include "camera/ObserverCamera.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/settings/DevGuiSettings.h"
 #include "devgui/settings/PrimMenuSettings.h"
@@ -39,7 +40,10 @@ void DevGuiSaveData::read() {
         return;
     }
 
-    FsHelper::loadFileFromPath(loadData);
+    if (FsHelper::loadFileFromPath(loadData).failed() || !loadData.buffer) {
+        Logger::log("Could not read LunaKit save; keeping defaults\n");
+        return;
+    }
     al::ByamlIter root = al::ByamlIter(loadData.buffer);
 
     // Check if the program version matches the save file version, if so wipe the save and write a new one
@@ -95,9 +99,9 @@ void DevGuiSaveData::read() {
 
     if (root.isExistKey("FavActorBrowser")) {
         al::ByamlIter favs = root.getIterByKey("FavActorBrowser");
-        for (u32 i = 0; i < favs.getSize(); i++) {
+        for (u32 i = 0; i < MAXFAVS; i++) {
             const char* name = nullptr;
-            sead::FormatFixedSafeString<0x5> idxName("%i", i);
+            sead::FormatFixedSafeString<0x5> idxName("%X", i);
 
             favs.tryGetStringByKey(&name, idxName.cstr());
 
@@ -130,20 +134,20 @@ void DevGuiSaveData::read() {
         WindowInput* inp = DevGuiManager::instance()->getWindow<WindowInput>(windowNameInput);
         if (inp) {
             al::ByamlIter inputDisplay = root.getIterByKey("InputDisplay");
-            bool isEnabled;
+            bool isEnabled = inp->isEnabled();
             inputDisplay.tryGetBoolByKey(&isEnabled, "Enabled");
             inp->setEnabled(isEnabled);
 
-            bool is2P;
+            bool is2P = inp->is2P();
             inputDisplay.tryGetBoolByKey(&is2P, "Is2P");
             inp->set2P(is2P);
 
-            ImVec2 pos;
+            ImVec2 pos = inp->getPos();
             inputDisplay.tryGetFloatByKey(&pos.x, "Pos1X");
             inputDisplay.tryGetFloatByKey(&pos.y, "Pos1Y");
             inp->setPos(pos);
 
-            ImVec2 pos2;
+            ImVec2 pos2 = inp->getPos2();
             inputDisplay.tryGetFloatByKey(&pos2.x, "Pos2X");
             inputDisplay.tryGetFloatByKey(&pos2.y, "Pos2Y");
             inp->setPos2(pos2);
@@ -164,6 +168,22 @@ void DevGuiSaveData::read() {
                 inp->setColor(slot, ImVec4(values[0], values[1], values[2], values[3]));
             }
         }
+    }
+
+    if (root.isExistKey("ObserverCamera")) {
+        al::ByamlIter observer = root.getIterByKey("ObserverCamera");
+        bool isEnabled = ObserverCamera::enabled();
+        float sensitivity = ObserverCamera::sensitivity();
+        observer.tryGetBoolByKey(&isEnabled, "Enabled");
+        observer.tryGetFloatByKey(&sensitivity, "Sensitivity");
+        bool tasOnly = ObserverCamera::tasOnly();
+        bool statusOnScreen = ObserverCamera::statusOnScreen();
+        observer.tryGetBoolByKey(&tasOnly, "TasOnly");
+        observer.tryGetBoolByKey(&statusOnScreen, "StatusOnScreen");
+        ObserverCamera::setEnabled(isEnabled);
+        ObserverCamera::setSensitivity(sensitivity);
+        ObserverCamera::setTasOnly(tasOnly);
+        ObserverCamera::setStatusOnScreen(statusOnScreen);
     }
 
     delete[] loadData.buffer;
@@ -289,6 +309,13 @@ hk::Result DevGuiSaveData::write() {
     }
     file->pop();
 
+    file->pushHash("ObserverCamera");
+    file->addBool("Enabled", ObserverCamera::enabled());
+    file->addFloat("Sensitivity", ObserverCamera::sensitivity());
+    file->addBool("TasOnly", ObserverCamera::tasOnly());
+    file->addBool("StatusOnScreen", ObserverCamera::statusOnScreen());
+    file->pop();
+
     // Close inital hash and write data
     file->pop();
     file->write(mWriteStream);
@@ -327,9 +354,9 @@ void DevGuiSaveData::readImGuiLayout() {
 
     FsHelper::LoadData loadData = {.path = IMGUILAYOUTPATH};
 
-    FsHelper::loadFileFromPath(loadData);
-
-    ImGui::LoadIniSettingsFromMemory((const char*)loadData.buffer, loadData.bufSize);
+    // A failed or empty read leaves nothing to parse; ImGui would strlen the buffer.
+    if (FsHelper::loadFileFromPath(loadData).succeeded() && loadData.buffer && loadData.bufSize > 0)
+        ImGui::LoadIniSettingsFromMemory((const char*)loadData.buffer, loadData.bufSize);
     delete[] loadData.buffer;
 }
 

@@ -41,8 +41,11 @@
 
 namespace ObserverCamera {
 namespace {
-enum class Status { Off, Following, Scene, Camera, Player, Freecam, Collision, Paused, Demo, Waiting };
+enum class Status { Off, Following, Scene, Camera, Player, Freecam, Collision, Paused, Demo, Waiting, TasIdle };
 std::atomic<bool> sEnabled{false};
+std::atomic<bool> sTasOnly{true};
+std::atomic<bool> sStatusOnScreen{true};
+std::atomic<bool> sFrameLogEnabled{false};
 std::atomic<float> sSensitivity{1.f};
 std::atomic<Status> sStatus{Status::Off};
 std::atomic<std::uint64_t> sEpoch{1};
@@ -251,7 +254,7 @@ void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket&
 }
 void setStatus(Status status) {
     if (sStatus.exchange(status,std::memory_order_acq_rel) == status) return;
-    const char* names[] = {"Off", "Following", "Scene", "Camera", "Player", "Freecam", "Collision", "Paused", "Demo", "Waiting"};
+    const char* names[] = {"Off", "Following", "Scene", "Camera", "Player", "Freecam", "Collision", "Paused", "Demo", "Waiting", "TasIdle"};
     char line[128];
     std::snprintf(line,sizeof(line),"OBSERVER_STATUS frame=%lld status=%s\n",tasFrame(),names[static_cast<unsigned>(status)]);
     output(line);
@@ -439,6 +442,7 @@ bool samePrimary(const PrimarySnapshot& a, const PrimarySnapshot& b) {
 }
 unsigned sNativeMismatchCount = 0;
 bool sNativeMismatchReported = false;
+const char* sLastNativeTransientReason = nullptr;
 bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, const ObserverCameraInput::Sample& input,
                   bool reset, bool demo, const ObserverDrawPose& shown, float shownFovy, ObserverDrawPose& pose, float& fovy,
                   std::uintptr_t& usedTicket) {
@@ -458,9 +462,18 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
         output(line);
         return false;
     };
-    if (!updater->mProjection || !updater->mViewInfo) return fail("view unavailable");
+    auto transient = [&](const char* reason) {
+        if (!sLastNativeTransientReason || std::strcmp(sLastNativeTransientReason,reason)) {
+            char line[160];
+            std::snprintf(line,sizeof(line),"OBSERVER_NATIVE frame=%lld result=fallback reason=%s\n",tasFrame(),reason);
+            output(line);
+            sLastNativeTransientReason = reason;
+        }
+        return false;
+    };
+    if (!updater->mProjection || !updater->mViewInfo) return transient("view unavailable");
     auto* targetHolder = director->mTargetHolder;
-    if (!targetHolder || targetHolder->mViewTargetSize < 2 || !targetHolder->mViewTargetArray || !targetHolder->mViewTargetInfo) return fail("target unavailable");
+    if (!targetHolder || targetHolder->mViewTargetSize < 2 || !targetHolder->mViewTargetArray || !targetHolder->mViewTargetInfo) return transient("target unavailable");
     auto* fallback = targetHolder->mTargetArray.isEmpty() ? nullptr : targetHolder->mTargetArray.front();
     auto* target0 = targetHolder->mViewTargetArray[0] ? targetHolder->mViewTargetArray[0] : fallback;
     if (slot->clone.clone.sceneInfo->collisionDirector != player->getCollisionDirector()) return fail("collision mismatch");
@@ -478,9 +491,9 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     InterpoleFunctions interpole;
     if (!sInterpole || !sInterpoleCamera || !interpoleFunctions(interpole)) return fail("interpole unavailable");
     PrimarySnapshot before, after;
-    if (!primarySnapshot(director,before)) return fail("primary unavailable");
+    if (!primarySnapshot(director,before)) return transient("primary unavailable");
     SharedCollisionScope collision(player->getCollisionDirector());
-    if (!collision) return fail("collision unavailable");
+    if (!collision) return transient("collision unavailable");
     auto* poser = slot->clone.clone.ticket->mPoser;
     if (!poser) return fail("poser unavailable");
     slot->clone.clone.input->setSample(input);
@@ -578,6 +591,7 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     if (forwardSq < 1e-12 || upSq < 1e-12 || cx*cx+cy*cy+cz*cz <= forwardSq*upSq*1e-12) return fail("degenerate pose");
     pose = {camera.mPos,camera.mAt,camera.mUp};
     fovy = nativeFovy;
+    sLastNativeTransientReason = nullptr;
     return true;
 }
 
@@ -651,6 +665,12 @@ void installCullingHook() {
     if (!nativeFunction<void*>(cUpdateSubMesh) || sUpdateSubMeshHook.installAtOffset(module,cUpdateSubMesh.offset).failed())
         Logger::log("Observer culling hook unavailable\n");
 }
+bool frameLogEnabled() { return sFrameLogEnabled.load(std::memory_order_relaxed); }
+bool tasOnly() { return sTasOnly.load(std::memory_order_acquire); }
+void setTasOnly(bool value) { sTasOnly.store(value,std::memory_order_release); }
+bool statusOnScreen() { return sStatusOnScreen.load(std::memory_order_relaxed); }
+void setStatusOnScreen(bool value) { sStatusOnScreen.store(value,std::memory_order_relaxed); }
+void setFrameLogEnabled(bool value) { sFrameLogEnabled.store(value,std::memory_order_relaxed); }
 bool enabled() { return sEnabled.load(std::memory_order_acquire); }
 void setEnabled(bool value) { sCullingView.store(-1,std::memory_order_release); sEnabled.store(value,std::memory_order_release); sEpoch.fetch_add(1,std::memory_order_acq_rel); }
 float sensitivity() { return sSensitivity.load(std::memory_order_relaxed); }
@@ -666,6 +686,7 @@ const char* statusText() {
     case Status::Paused: return "Passthrough: paused";
     case Status::Demo: return "Passthrough: demo";
     case Status::Waiting: return "Passthrough: waiting";
+    case Status::TasIdle: return "Passthrough: TAS not running";
     default: return "Passthrough: scene unavailable";
     }
 }
@@ -686,6 +707,11 @@ void update(al::Scene* scene) {
     auto* director = kit ? kit->getCameraDirector() : nullptr;
     logPoser(director,GameDataFunction::getCurrentStageName(scene));
     if (!enabled()) { passthrough(Status::Off); return; }
+    // Manual play moves relative to the game camera, so the observer only replaces it during a TAS.
+    if (tasOnly()) {
+        auto* tas = STAS::instance();
+        if (!tas || !tas->isRunning()) { passthrough(Status::TasIdle); return; }
+    }
     if (freecamEnabled()) { passthrough(Status::Freecam); return; }
     if (al::isNerve(scene,&StageSceneNrvStagePause::sInstance)) { passthrough(Status::Paused); return; }
     auto* player = tryGetPlayerActorHakoniwa(scene);
@@ -702,31 +728,8 @@ void update(al::Scene* scene) {
     if (demo) sInput.clear();
     else sampleObserverPhysicalInput(sInput);
     sInput.beginStep();
-    // Keep the fallback follow on the native view so a switch to it is seamless.
-    if (sNativeActiveTicket && sLastPoseValid && !sInput.isTriggerReset())
-        ObserverFollow::initialize(sFollow,value(sLastPose.position),value(sLastPose.target));
-    if (!sFollow.initialized || sInput.isTriggerReset())
-        if (!ObserverFollow::initialize(sFollow,value(updater->mLookAtCamera.mPos),value(updater->mLookAtCamera.mAt))) { passthrough(Status::Camera); return; }
     sead::Vector2f stick; sInput.calcInputStick(&stick);
     ObserverFollow::Input input{stick.x,stick.y,sInput.isHoldSnapShotZoomIn(),sInput.isHoldSnapShotZoomOut(),false};
-    auto playerPos = value(al::getTrans(player));
-    auto target = ObserverFollow::desired(sFollow,playerPos,input,sensitivity());
-    sead::Vector3f ceilingOrigin{playerPos.x,playerPos.y+30.f,playerPos.z};
-    bool ceilingHit = false; float ceilingDistance = 0;
-    if (!arrow(player,ceilingOrigin,{0.f,70.f,0.f},ceilingHit,ceilingDistance)) { collisionUnavailable(); return; }
-    if (ceilingHit) {
-        float y = ObserverFollow::targetHeight(playerPos.y,true,ceilingDistance);
-        target.eye.y += y-target.at.y;
-        target.at.y = y;
-    }
-    auto at = vector(target.at), delta = vector(target.eye)-at;
-    bool hit = false; float distance = 0;
-    if (!arrow(player,at,delta,hit,distance)) { collisionUnavailable(); return; }
-    auto pose = ObserverFollow::resolve(sFollow,target,hit,distance);
-    if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
-    sCollisionHold = 0;
-    if (!sReady.update(true)) { setStatus(Status::Waiting); return; }
-    ObserverDrawPose outputPose{vector(pose.eye),vector(pose.at),{0,1,0}};
     ObserverCameraInput::Sample nativeInput;
     nativeInput.rightStick = {ObserverFollow::clamp(stick.x*sensitivity(),-1.f,1.f),ObserverFollow::clamp(stick.y*sensitivity(),-1.f,1.f)};
     nativeInput.zoomIn = input.zoomIn; nativeInput.zoomOut = input.zoomOut;
@@ -736,7 +739,38 @@ void update(al::Scene* scene) {
         : ObserverDrawPose{updater->mLookAtCamera.mPos,updater->mLookAtCamera.mAt,updater->mLookAtCamera.mUp};
     const float shownFovy = sLastPoseValid && sLastFovy > 0.f ? sLastFovy : updater->mFovyDegree;
     std::uintptr_t usedTicket = 0;
-    const bool native = updateNative(director,player,nativeInput,sInput.isTriggerReset(),demo,shown,shownFovy,outputPose,fovy,usedTicket);
+    ObserverDrawPose outputPose{};
+    const bool following = sReady.consecutive >= 10;
+    bool native = following && updateNative(director,player,nativeInput,sInput.isTriggerReset(),demo,shown,shownFovy,outputPose,fovy,usedTicket);
+    if (native) {
+        sCollisionHold = 0;
+    } else {
+        // Keep the fallback follow on the native view so a switch to it is seamless.
+        if (sNativeActiveTicket && sLastPoseValid && !sInput.isTriggerReset())
+            ObserverFollow::initialize(sFollow,value(sLastPose.position),value(sLastPose.target));
+        if (!sFollow.initialized || sInput.isTriggerReset())
+            if (!ObserverFollow::initialize(sFollow,value(updater->mLookAtCamera.mPos),value(updater->mLookAtCamera.mAt))) { passthrough(Status::Camera); return; }
+        auto playerPos = value(al::getTrans(player));
+        auto target = ObserverFollow::desired(sFollow,playerPos,input,sensitivity());
+        sead::Vector3f ceilingOrigin{playerPos.x,playerPos.y+30.f,playerPos.z};
+        bool ceilingHit = false; float ceilingDistance = 0;
+        if (!arrow(player,ceilingOrigin,{0.f,70.f,0.f},ceilingHit,ceilingDistance)) { collisionUnavailable(); return; }
+        if (ceilingHit) {
+            float y = ObserverFollow::targetHeight(playerPos.y,true,ceilingDistance);
+            target.eye.y += y-target.at.y;
+            target.at.y = y;
+        }
+        auto at = vector(target.at), delta = vector(target.eye)-at;
+        bool hit = false; float distance = 0;
+        if (!arrow(player,at,delta,hit,distance)) { collisionUnavailable(); return; }
+        auto pose = ObserverFollow::resolve(sFollow,target,hit,distance);
+        if (epoch != sEpoch.load(std::memory_order_acquire)) { passthrough(Status::Scene); return; }
+        sCollisionHold = 0;
+        if (!sReady.update(true)) { setStatus(Status::Waiting); return; }
+        outputPose = {vector(pose.eye),vector(pose.at),{0,1,0}};
+        if (!following)
+            native = updateNative(director,player,nativeInput,sInput.isTriggerReset(),demo,shown,shownFovy,outputPose,fovy,usedTicket);
+    }
     const auto activeTicket = native ? usedTicket : 0;
     if (activeTicket != sNativeActiveTicket) {
         sNativeActiveTicket = activeTicket;
@@ -748,13 +782,15 @@ void update(al::Scene* scene) {
     ObserverDrawMailbox::Snapshot snap{epoch,++sSequence,outputPose,fovy};
     if (sMailbox.tryPublish(snap)) { sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true; setStatus(Status::Following); publishCullingView(outputPose,*updater,fovy); }
     // Per-frame observer view for diagnosing visible jumps.
-    const auto d = outputPose.position-outputPose.target;
-    char line[200];
-    std::snprintf(line,sizeof(line),"OBSERVER_VIEW frame=%lld native=%d ticket=%lx stick=%.2f,%.2f yaw=%.1f pitch=%.1f dist=%.0f\n",
-                  tasFrame(),native ? 1 : 0,(unsigned long)(reinterpret_cast<std::uintptr_t>(updater->mTicket)&0xffffff),stick.x,stick.y,
-                  std::atan2(d.x,d.z)*180.f/ObserverFollow::pi,std::atan2(d.y,std::sqrt(d.x*d.x+d.z*d.z))*180.f/ObserverFollow::pi,
-                  std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z));
-    output(line);
+    if (frameLogEnabled()) {
+        const auto d = outputPose.position-outputPose.target;
+        char line[200];
+        std::snprintf(line,sizeof(line),"OBSERVER_VIEW frame=%lld native=%d ticket=%lx stick=%.2f,%.2f yaw=%.1f pitch=%.1f dist=%.0f\n",
+                      tasFrame(),native ? 1 : 0,(unsigned long)(reinterpret_cast<std::uintptr_t>(updater->mTicket)&0xffffff),stick.x,stick.y,
+                      std::atan2(d.x,d.z)*180.f/ObserverFollow::pi,std::atan2(d.y,std::sqrt(d.x*d.x+d.z*d.z))*180.f/ObserverFollow::pi,
+                      std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z));
+        output(line);
+    }
 }
 bool prepareDraw(Draw& out) {
     if (!enabled() || sStatus.load(std::memory_order_acquire) != Status::Following || freecamEnabled()) return false;

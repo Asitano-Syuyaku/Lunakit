@@ -10,6 +10,7 @@ public:
 
     // void updateWin() override;
     bool tryUpdateWinDisplay() override;
+    void drawObserverStatus();
 
     int mCurPattern = Random;
 
@@ -56,6 +57,8 @@ private:
                                 "Snake",  "8",     "Mushroom", "Z", "Tetris", "Ear", "Bomb",  "Bird",  "L", "O",       "Star"};
 
     const char* mSelectedPattern = "Random";
+    const char* mLastObserverStatus = nullptr;
+    double mObserverStatusUntil = 0.0;
 
     void updateCurrentPattern();
 };

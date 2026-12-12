@@ -49,7 +49,9 @@ struct Mathf {static float atan2(float y,float x){return std::atan2(y,x);}
 namespace al {
 struct LiveActorGroup {std::vector<int*> actors; void removeActorAll(){actors.clear();}};
 struct LiveActorKit {LiveActorGroup* mLiveActorGroupAllActors=nullptr;};
-struct Scene {LiveActorKit* mLiveActorKit=nullptr;};
+struct Name {const char* cstr() const {return "StageScene";}};
+struct Scene {LiveActorKit* mLiveActorKit=nullptr;Name mName;};
+bool isEqualString(const char* a,const char* b){return std::strcmp(a,b)==0;}
 struct HitSensor {sead::Vector3f pos;float radius;sead::Vector3f getPos(){return pos;}float getRadius(){return radius;}};
 float wrapAngle(float d){float r=std::fmod(d,360.f);return r<0?r+360.f:r;}
 }
@@ -87,12 +89,14 @@ program += method(window, 'void WindowActorBrowse2::resetScene()')
 program += method(sensor, 'static void displaySensorComparison(')
 program += r'''
 namespace al {struct ActorInitInfo {};}
+namespace ObserverCamera {void resetScene(){}}
+namespace ObserverCameraResearch {void resetForScene(al::Scene*){}}
 const char* windowNameActorBrowse2="Actor Browser 2";
 WindowActorBrowse2* browser=nullptr;
 struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager m;return &m;}
  template<class T>T* getWindow(const char*){return static_cast<T*>(browser);}};
 struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}
- void init(const al::ActorInitInfo&) {}};
+ void setScene(al::Scene*) {} void init(const al::ActorInitInfo&) {}};
 void orig(al::Scene*,const al::ActorInitInfo&) {}
 #define HkTrampoline auto
 #define TrampolineStatic() int
