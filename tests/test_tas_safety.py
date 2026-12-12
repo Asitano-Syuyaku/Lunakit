@@ -60,7 +60,9 @@ struct Script { static int deleted; bool two=false;u32 frames=0;Command* pending
  bool is2P(){return two;}u32 getFrames(){return frames;}
  hk::ValueOrResult<Command> tryReadCommand(){auto* c=cursor<2?pending[cursor++]:nullptr;if(!c)return {nullptr};Command value=*c;delete c;return {value};}
  ~Script(){++deleted;} }; int Script::deleted=0;
-struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager d;return &d;} void* getHeap(){return nullptr;}};
+struct WindowStagePause {bool paused=false;bool getStagePaused(){return paused;}void tryTogglePause(){paused=!paused;}};
+constexpr int windowNameStagePause=0;
+struct DevGuiManager {template<class T>T* getWindow(int){static T win;return &win;}static DevGuiManager* instance(){static DevGuiManager d;return &d;} void* getHeap(){return nullptr;}};
 struct GhostManager {bool recording=false;int ended=0;static GhostManager* instance(){static GhostManager g;return &g;}
  bool isRecording(){return recording;}void setNerveRecordEnd(){++ended;recording=false;}};
 struct Logger {static void log(const char*,...){}};
@@ -71,15 +73,18 @@ struct STAS {
  void restoreMotion();void prepareFrame(Scene* scene);void refreshReleasedMotion(al::NpadController* controller);
  bool isRunning(){return mScript!=nullptr;}bool ownsController(const sead::Controller* controller);bool ownsMotionController(const sead::Controller* controller);
  Script* mScript=nullptr; Scene* mScene=nullptr; bool isSeparatePlayScene(){return mScene && rs::isSeparatePlay(mScene);}
- al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;bool mIsEndPending=false;bool mIsStartPending=false;
- int mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
+ al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;enum {End=1,Record=2,Seek=4}; unsigned char mFinishTasks=0;
+ void finishRewindFrame();void playerState(bool){} void cancelRewind();
+ bool mReloading=false,mSavedDone=false;int mSpeed=8,mSavedSpeed=2,mSpeedupFrame=0,mSavedUntil=99;
+ int mTarget=0;bool mIsSpeedupDone=false;bool mIsStartPending=false;
+ long long mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
  void exeUpdate();void finishFrame();void applyCommand(const Command* cmd){motion(cmd);}
  void endScript(bool preserveMotion=false); void motion(const Command* cmd){do {
 '''
 program = prefix + motion + r'''
  }while(false);}
 };
-''' + end_script + method(source, 'void STAS::exeUpdate()')  + ''.join(method(source, name) for name in ['void STAS::finishFrame()', 'void STAS::restoreMotion()', 'void STAS::prepareFrame(', 'void STAS::refreshReleasedMotion(', 'bool STAS::ownsController(', 'bool STAS::ownsMotionController(']) + r'''
+''' + end_script + method(source, 'void STAS::exeUpdate()')  + ''.join(method(source, name) for name in ['void STAS::cancelRewind()', 'void STAS::finishFrame()', 'void STAS::finishRewindFrame()', 'void STAS::restoreMotion()', 'void STAS::prepareFrame(', 'void STAS::refreshReleasedMotion(', 'bool STAS::ownsController(', 'bool STAS::ownsMotionController(']) + r'''
 struct Pair {
  sead::AccelerometerAddon a[2];al::PadGyroAddon g[2];al::NpadController c;
  Pair(){for(int i=0;i<2;++i){a[i].mId=1;a[i].mController=&c;g[i].mId=4;g[i].mController=&c;c.a[i]=&a[i];c.g[i]=&g[i];}}
@@ -134,8 +139,8 @@ int main(){
      assert(tas.isRunning() && tas.mScript && p.c.mSixAxisSensorCount==2 && p.c.mNpadStyleIndex==nn::hid::NpadStyleTag::NpadStyleJoyDual);
      assert(p.a[0].mAcceleration.y==(frame<held?3:0) && p.g[0].mAngularVelocity.x==(frame<held?2:0));
      if(two)assert(q.c.mSixAxisSensorCount==2);
-     assert(tas.mIsEndPending==(frame==held+trailing-1));tas.finishFrame();
-     if(frame<held+trailing-1)assert(tas.mScript);else assert(!tas.mScript && !tas.isRunning() && !tas.mIsEndPending && tas.mCurFrame==-1);
+     assert(tas.mFinishTasks==(frame==held+trailing-1));tas.finishFrame();
+     if(frame<held+trailing-1)assert(tas.mScript);else assert(!tas.mScript && !tas.isRunning() && !tas.mFinishTasks && tas.mCurFrame==-1);
    }
    assert(frames==held+trailing && ghost->ended==stopped+1);
    if(trailing==0){
@@ -181,8 +186,21 @@ int main(){
  // A script ending without motion does not schedule any post-TAS override.
  tas.mScript=new Script;tas.mCurFrame=0;tas.mNextFrame=0;tas.exeUpdate();tas.finishFrame();
  assert(!tas.mScript && tas.mMotionRelease==STAS::MotionRelease::None);
- tas.mScript=new Script;tas.mIsEndPending=true;tas.endScript();assert(!tas.mIsEndPending);tas.finishFrame();
+ tas.mScript=new Script;tas.mFinishTasks=STAS::End;tas.endScript();assert(!tas.mFinishTasks);tas.finishFrame();
 
+ auto* pause=DevGuiManager::instance()->getWindow<WindowStagePause>(0);
+ for(int target:{0,3}) {
+   tas.mTarget=target;tas.mFinishTasks=STAS::Seek;tas.mScript=new Script;tas.mScript->frames=5;
+   for(int frame=0;frame<=target;++frame){
+     tas.exeUpdate();tas.finishFrame();
+     assert(tas.mCurFrame==frame && pause->paused==(frame==target));
+   }
+   assert(tas.mIsSpeedupDone && tas.mSpeed==2 && tas.mSpeedupFrame==99 && !tas.mFinishTasks);
+   pause->tryTogglePause();tas.endScript();
+ }
+ tas.mReloading=true;tas.endScript();assert(!tas.mReloading);
+ tas.mFinishTasks=STAS::Record|STAS::Seek;tas.endScript();
+ assert(tas.mFinishTasks==STAS::Record && !tas.mIsSpeedupDone && !pause->paused);
 }
 '''
 hook = (ROOT / 'src/main.cpp').read_text().split('HkTrampoline RunTasHookScene', 1)[1].split('HkTrampoline SceneEndInitHook', 1)[0]

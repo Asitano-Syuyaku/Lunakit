@@ -168,6 +168,7 @@ public:
 
     hk::ValueOrResult<Command> tryReadCommand();
 
+    void rewindCommands() { mCursor = mCommandStart; }
     u32 getFrames() { return mScriptHeader.frameCount; }
 
     int getPlayerCount() {
@@ -195,6 +196,7 @@ private:
         return data;
     }
 
+    u64 mCommandStart = 0;
     u64 mCursor = 0;
     sead::Heap* mHeap = nullptr;
     u8* mData = nullptr;

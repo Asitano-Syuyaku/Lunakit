@@ -95,6 +95,7 @@ const char* windowNameActorBrowse2="Actor Browser 2";
 WindowActorBrowse2* browser=nullptr;
 struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager m;return &m;}
  template<class T>T* getWindow(const char*){return static_cast<T*>(browser);}};
+struct STAS {static STAS* instance(){static STAS t;return &t;}void stageInitialized(){}};
 struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}
  void setScene(al::Scene*) {} void init(const al::ActorInitInfo&) {}};
 void orig(al::Scene*,const al::ActorInitInfo&) {}

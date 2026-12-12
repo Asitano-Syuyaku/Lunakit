@@ -10,6 +10,7 @@
 #include "helpers/FileTimestamp.h"
 #include "imgui.h"
 #include "smo-tas/STAS.h"
+#include "smo-tas/Rewind.h"
 
 static bool canAllocateMonitor(std::size_t bytes, void* heap) {
     return bytes <= static_cast<sead::Heap*>(heap)->getMaxAllocatableSize(alignof(void*));
@@ -131,6 +132,41 @@ bool WindowTAS::tryUpdateWinDisplay() {
 
     if (tas->hasUnavailableMotion())
         ImGui::TextWrapped("Motion input unavailable for one or more controller sides.");
+
+    ImGui::SeparatorText("Rewind");
+    const u32 current = tas->getCurFrame() < 0 ? 0 : static_cast<u32>(tas->getCurFrame());
+    static u32 target = 0;
+    static bool editing = false;
+    if (!editing)
+        target = current;
+    ImGui::BeginDisabled(tas->rewinding());
+    ImGui::InputScalar("Target Frame", ImGuiDataType_U32, &target);
+    editing = editing || ImGui::IsItemActive();
+    if (ImGui::Button("Rewind to Frame")) {
+        tas->rewindTo(target);
+        editing = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("-1 s"))
+        tas->rewindTo(rewindTas::back(current, 60));
+    ImGui::SameLine();
+    if (ImGui::Button("-5 s"))
+        tas->rewindTo(rewindTas::back(current, 300));
+    ImGui::EndDisabled();
+    if (tas->rewinding()) {
+        editing = false;
+        ImGui::Text("Rewinding... frame %u / %u", current, tas->target());
+    }
+    bool recording = tas->recording();
+    if (ImGui::Checkbox("Record Player State", &recording))
+        tas->setRecording(recording);
+    ImGui::BeginDisabled(!tas->recording());
+    if (ImGui::Button("Quick Rewind"))
+        tas->quickRewind();
+    ImGui::EndDisabled();
+    ImGui::SetWindowFontScale(DevGuiManager::cWindowFontScale * 0.8f);
+    ImGui::TextWrapped("Player only. Enemies and objects are not rewound.");
+    ImGui::SetWindowFontScale(DevGuiManager::cWindowFontScale);
 
     return true;
 }

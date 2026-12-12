@@ -120,6 +120,7 @@ hk::Result Script::load(const char* path) {
             // hk::diag::logLine("Description: %s", mScriptHeader.desc);
         }
 
+        mCommandStart = mCursor;
         return hk::ResultSuccess();
     }
     default:

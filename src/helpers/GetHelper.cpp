@@ -239,8 +239,7 @@ bool tryReloadStage() {
     auto& sceneHolder = stageGameDataHolder(scene);
     ChangeStageInfo stageInfo(holder, "start", GameDataFunction::getCurrentStageName(sceneHolder), false, -1,
                               ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
-    GameDataFunction::tryChangeNextStage(sceneHolder.mData, &stageInfo);
-    return true;
+    return GameDataFunction::tryChangeNextStage(sceneHolder.mData, &stageInfo);
 }
 
 al::Scene* tryGetSuperScene(HakoniwaSequence* seq) {

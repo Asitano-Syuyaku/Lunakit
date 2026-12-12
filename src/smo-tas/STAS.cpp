@@ -1,4 +1,12 @@
 #include "smo-tas/STAS.h"
+#include "smo-tas/Rewind.h"
+#include "al/Library/Camera/CameraDirector.h"
+#include "al/Library/LiveActor/LiveActorKit.h"
+#include "al/Library/LiveActor/ActorPoseKeeper.h"
+#include "game/System/GameDataFile.h"
+#include "game/System/PlayerHitPointData.h"
+
+#include "al/Library/Camera/CameraPoseUpdater.h"
 
 #include <cctype>
 #include <cstring>
@@ -238,7 +246,8 @@ hk::Result STAS::tryLoadScript() {
 void STAS::endScript(bool preserveMotion) {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     al::setNerve(this, &NrvSTAS.Wait);
-    mIsEndPending = false;
+    cancelRewind();
+    mFinishTasks &= ~End;
     mIsStartPending = false;
     mCurFrame = -1;
     mNextFrame = -1;
@@ -633,12 +642,16 @@ void STAS::applyCommand(const Command* cmd) {
     }
 
     case CommandType::SPEEDUP: {
+        if (rewinding())
+            break;
         CmdSpeedup* c = (CmdSpeedup*)cmd->data;
         mSpeed = c->speed;
         break;
     }
 
     case CommandType::PAUSE: {
+        if (rewinding())
+            break;
         WindowStagePause* win = (WindowStagePause*)DevGuiManager::instance()->getWindow(windowNameStagePause);
         if (!win)
             break;
@@ -721,14 +734,33 @@ void STAS::exeUpdate() {
         if (ghostMgr->isRecording())
             ghostMgr->setNerveRecordEnd();
         // Keep the final synthetic controller state until the game consumes it.
-        mIsEndPending = true;
+        mFinishTasks |= End;
         return;
     }
     mCurFrame++;
 }
 
 void STAS::finishFrame() {
-    if (mIsEndPending) {
+    // One byte test on the normal path, as for the old end-pending flag.
+    if (mFinishTasks)
+        finishRewindFrame();
+    else if (mMotionRelease == MotionRelease::Applied)
+        restoreMotion();
+}
+
+void STAS::finishRewindFrame() {
+    if (mFinishTasks & Record)
+        playerState(false);
+    if ((mFinishTasks & Seek) && mCurFrame >= mTarget) {
+        auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+        if (pause && !pause->getStagePaused())
+            pause->tryTogglePause();
+        if (!pause || !pause->getStagePaused())
+            Logger::log("Rewind: stage pause unavailable\n");
+        cancelRewind();
+        mIsSpeedupDone = true;
+    }
+    if (mFinishTasks & End) {
         const bool active = mActiveMotion[0][0] || mActiveMotion[0][1] || mActiveMotion[1][0] || mActiveMotion[1][1];
         endScript(active);
     } else if (mMotionRelease == MotionRelease::Applied) {
@@ -815,4 +847,118 @@ bool STAS::installHooks130() {
     }
     inputHookCont.uninstall();
     return false;
+}
+
+namespace {
+struct PlayerFrame {
+    sead::Vector3f position, velocity;
+    sead::Quatf rotation;
+    sead::Vector3f eye, at, up;
+    sead::Matrix34f matrix;
+    int health;
+};
+}
+
+struct STAS::History : rewindTas::History<PlayerFrame> {};
+
+void STAS::setRecording(bool enabled) {
+    if (enabled == recording())
+        return;
+    auto* heap = DevGuiManager::instance()->getHeap();
+    sead::ScopedCurrentHeapSetter scope(heap);
+    if (enabled) {
+        if (heap->getMaxAllocatableSize(alignof(void*)) < sizeof(History))
+            return;
+        mHistory = new History;
+        if (mHistory)
+            mFinishTasks |= Record;
+    } else {
+        mFinishTasks &= ~Record;
+        delete mHistory;
+        mHistory = nullptr;
+    }
+}
+
+void STAS::playerState(bool restore) {
+    auto* stage = tryGetStageScene();
+    if (!stage || (!restore && al::isNerve(stage, &StageSceneNrvStagePause::sInstance)))
+        return;
+    auto* player = tryGetPlayerActor(stage);
+    if (!player || !player->mPoseKeeper ||
+        !al::isEqualString(typeid(*player).name(), typeid(PlayerActorHakoniwa).name()))
+        return;
+    auto* velocity = player->mPoseKeeper->getVelocityPtr();
+    auto* holder = tryGetGameDataHolder();
+    auto* file = holder ? holder->getGameDataFile() : nullptr;
+    auto* hp = file ? file->getPlayerHitPointData() : nullptr;
+    auto* kit = stage->getLiveActorKit();
+    auto* director = kit ? kit->getCameraDirector() : nullptr;
+    auto* pose = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0
+                     ? director->mPoseUpdaters[0] : nullptr;
+    if (!velocity || !hp || !pose)
+        return;
+    auto& camera = pose->mLookAtCamera;
+    if (!restore) {
+        mHistory->push({al::getTrans(player), *velocity, al::getQuat(player),
+                        camera.mPos, camera.mAt, camera.mUp, camera.getMatrix(), hp->mCurrentHealth});
+    } else if (auto* frame = mHistory->rewindSecond()) {
+        al::setTrans(player, frame->position);
+        al::updatePoseQuat(player, frame->rotation);
+        *velocity = frame->velocity;
+        hp->mCurrentHealth = frame->health;
+        camera.mPos = frame->eye;
+        camera.mAt = frame->at;
+        camera.mUp = frame->up;
+        camera.getMatrix() = frame->matrix;
+    }
+}
+
+void STAS::rewindTo(u32 frame) {
+    if (rewinding() || !tryGetStageScene())
+        return;
+    if (!mScript && tryLoadScript().failed())
+        return;
+    auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+    if (!pause)
+        return;
+    if (pause->getStagePaused())
+        pause->tryTogglePause();
+    if (pause->getStagePaused() || !tryReloadStage())
+        return;
+
+    // Retain the parsed script even if the file or selection changes during playback.
+    auto* script = mScript;
+    mScript = nullptr;
+    endScript();
+    mScript = script;
+    script->rewindCommands();
+    mTarget = frame > getFrameCount() ? getFrameCount() : frame;
+    mReloading = true;
+}
+
+void STAS::stageInitialized() {
+    if (mHistory)
+        mHistory->next = mHistory->count = 0;
+    if (!mReloading)
+        return;
+    mReloading = false;
+    mSavedSpeed = mSpeed;
+    mSavedUntil = mSpeedupFrame;
+    mSavedDone = mIsSpeedupDone;
+    mSpeed = 8;
+    mSpeedupFrame = 0;
+    mIsSpeedupDone = false;
+    mFinishTasks |= Seek;
+    mIsStartPending = true;
+    al::setNerve(this, &NrvSTAS.Update);
+}
+
+void STAS::cancelRewind() {
+    mReloading = false;
+    if (mFinishTasks & Seek) {
+        mFinishTasks &= ~Seek;
+        mSpeed = mSavedSpeed;
+        mSpeedupFrame = mSavedUntil;
+        mIsSpeedupDone = mSavedDone;
+    }
 }

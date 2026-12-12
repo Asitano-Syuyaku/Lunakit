@@ -37,7 +37,11 @@ int main(int argc,char** argv){
  // Every prefix of a real converter-generated script must fail safely or parse safely.
  std::ifstream f(argv[1],std::ios::binary);std::vector<u8> input{std::istreambuf_iterator<char>(f),{}};
  assert(!input.empty());assert(!s.load(argv[1]).failed());int commands=0;
- while(true){auto r=s.tryReadCommand();if(!r.hasValue())break;++commands;}assert(commands>0);s.unload();
+ while(true){auto r=s.tryReadCommand();if(!r.hasValue())break;++commands;}assert(commands>0);
+ auto end=s.mCursor;
+ s.rewindCommands();
+ for(int i=0;i<commands;++i)assert(s.tryReadCommand().hasValue());
+ assert(s.mCursor==end);s.unload();
  for(size_t n=0;n<input.size();++n){
    std::string path=std::string(argv[1])+".prefix";std::ofstream out(path,std::ios::binary);out.write((char*)input.data(),n);out.close();
    auto result=s.load(path.c_str());if(!result.failed()){for(size_t j=0;j<=n;++j){auto r=s.tryReadCommand();if(!r.hasValue())break;}}

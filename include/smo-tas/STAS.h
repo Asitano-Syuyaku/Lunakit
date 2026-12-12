@@ -38,6 +38,13 @@ public:
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);
     void finishFrame();
+    void stageInitialized();
+    void rewindTo(u32 frame);
+    bool rewinding() const { return mReloading || (mFinishTasks & Seek); }
+    u32 target() const { return mTarget; }
+    bool recording() const { return mHistory != nullptr; }
+    void setRecording(bool enabled);
+    void quickRewind() { if (mHistory) playerState(true); }
     void applyCommand(const Command* cmd);
     void exeUpdate();
     void exeWait() {};
@@ -66,7 +73,7 @@ public:
     s64 getEntryCount() const { return mEntryCount; };
 
     s64 getCurFrame() const { return mCurFrame; };
-    bool isEndPending() const { return mIsEndPending; }
+    bool isEndPending() const { return mFinishTasks & End; }
 
     u32 getFrameCount() const { return mScript ? mScript->getFrames() : 0; };
 
@@ -109,7 +116,18 @@ private:
     s32 mOriginalSensorCounts[2] = {};
     u32 mOriginalStyles[2] = {};
     bool mWarnedMotion = false;
-    bool mIsEndPending = false;
+    enum { End = 1, Record = 2, Seek = 4 };
+    unsigned char mFinishTasks = 0;
+    struct History;
+    History* mHistory = nullptr;
+    bool mReloading = false;
+    u32 mTarget = 0;
+    u32 mSavedSpeed = 1;
+    u32 mSavedUntil = 0;
+    bool mSavedDone = false;
+    void finishRewindFrame();
+    void cancelRewind();
+    void playerState(bool restore);
     bool mIsStartPending = false;
     hk::Result applyPlayerMode();
 
