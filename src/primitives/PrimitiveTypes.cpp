@@ -314,69 +314,40 @@ void PrimitiveTypeHitSensorKeeper::draw(sead::PrimitiveRenderer* renderer) {
         if (!al::isSensorValid(curSensor))
             continue;
 
-        sead::Vector3f sensorTrans = al::getSensorPos(curSensor);
-        float sensorRadius = al::getSensorRadius(curSensor);
+        bool circle = false;
         const char* sensorName = curSensor->mName;
 
         if (mSensorTypes & HitSensorType_ATTACK && al::isEqualSubString(sensorName, "Attack")) {
             mColor = {0.f, 0.5f, 0.5f, mOpacity};  // Cyan / Light BLue
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_EYE && (al::isSensorEye(curSensor) || al::isSensorPlayerEye(curSensor))) {
+        } else if (mSensorTypes & HitSensorType_EYE && (al::isSensorEye(curSensor) || al::isSensorPlayerEye(curSensor))) {
             mColor = {0.f, 0.f, 1.f, mOpacity * 0.85f};  // Blue
-            drawCircle32<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_TRAMPLE && al::isEqualSubString("Trample", sensorName)) {
+            circle = true;
+        } else if (mSensorTypes & HitSensorType_TRAMPLE && al::isEqualSubString("Trample", sensorName)) {
             mColor = {0.3f, 0.f, 0.75f, mOpacity * 0.5f};  // Deep Purple
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_NPC && al::isSensorNpc(curSensor)) {
+        } else if (mSensorTypes & HitSensorType_NPC && al::isSensorNpc(curSensor)) {
             mColor = {0.f, 1.f, 0.f, mOpacity * 0.75f};  // Green
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_BIND && al::isSensorBindableAll(curSensor)) {
+        } else if (mSensorTypes & HitSensorType_BIND && al::isSensorBindableAll(curSensor)) {
             mColor = {0.5f, 0.5f, 0.f, mOpacity};  // Yellow
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_ENEMYBODY && al::isSensorEnemyBody(curSensor)) {
+        } else if (mSensorTypes & HitSensorType_ENEMYBODY && al::isSensorEnemyBody(curSensor)) {
             mColor = {0.9761f, 0.3014f, 0.012f, mOpacity};  // Orange
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_MAPOBJ && al::isSensorMapObj(curSensor)) {
+        } else if (mSensorTypes & HitSensorType_MAPOBJ && al::isSensorMapObj(curSensor)) {
             mColor = {0.8f, 0.05f, 0.5f, mOpacity};  // Pink
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_PLAYERALL && al::isSensorPlayerAll(curSensor)) {
+        } else if (mSensorTypes & HitSensorType_PLAYERALL && al::isSensorPlayerAll(curSensor)) {
             mColor = {1.f, 0.f, 0.f, mOpacity * 0.3f};  // Red
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
-
-        if (mSensorTypes & HitSensorType_HOLDOBJ && al::isSensorHoldObj(curSensor)) {
+        } else if (mSensorTypes & HitSensorType_HOLDOBJ && al::isSensorHoldObj(curSensor)) {
             mColor = {0.05f, 0.75f, 0.5f, mOpacity};  // Minty green
-            drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
+        } else if (mSensorTypes & HitSensorType_MISC) {
+            mColor = {0.85f, 0.85f, 0.85f, mOpacity};  // White
+        } else {
             continue;
         }
 
-        if (mSensorTypes & HitSensorType_MISC) {
-            mColor = {0.85f, 0.85f, 0.85f, mOpacity};  // White
+        const auto sensorTrans = al::getSensorPos(curSensor);
+        const float sensorRadius = al::getSensorRadius(curSensor);
+        if (circle)
+            drawCircle32<V130>(renderer, sensorTrans, sensorRadius, mColor);
+        else
             drawSphere4x8<V130>(renderer, sensorTrans, sensorRadius, mColor);
-            continue;
-        }
     }
 }
 

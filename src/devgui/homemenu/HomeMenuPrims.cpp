@@ -183,7 +183,7 @@ void HomeMenuPrims::renderHitSensorCategory(al::Scene* scene, PrimitiveQueue* qu
         return;
 
     PlayerActorBase* playerBase = tryGetPlayerActor();
-    if (!playerBase)
+    if (!playerBase || !isInStageScene())
         return;
 
     int hitSensorTypes = HitSensorRenderTypes::HitSensorType_NONE;
@@ -192,6 +192,9 @@ void HomeMenuPrims::renderHitSensorCategory(al::Scene* scene, PrimitiveQueue* qu
         bool isEntryEnabled = mSettings->getSettingEntryInCat(i, PrimMenuCat_HITSENSOR)->isTrue();
         hitSensorTypes |= isEntryEnabled << (i - 1);
     }
+
+    if (hitSensorTypes == HitSensorRenderTypes::HitSensorType_NONE)
+        return;
 
     auto hitSensorTypesEnum = (HitSensorRenderTypes)hitSensorTypes;
 
@@ -202,7 +205,7 @@ void HomeMenuPrims::renderHitSensorCategory(al::Scene* scene, PrimitiveQueue* qu
 
         float dist = al::calcDistance(playerBase, actor);
 
-        if (dist < mMaxDist && isInStageScene())
+        if (dist < mMaxDist)
             queue->pushHitSensorKeeper(actor->getHitSensorKeeper(), hitSensorTypesEnum, (1.f - (dist / mMaxDist)) * 0.45f);
     }
 }
