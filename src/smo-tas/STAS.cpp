@@ -20,6 +20,7 @@
 #include "al/Library/Controller/NpadController.h"
 #include "al/Library/Controller/PadGyroAddon.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
+#include "al/Library/Memory/HeapUtil.h"
 #include "al/Library/Nerve/NerveSetupUtil.h"
 #include "al/Library/Nerve/NerveUtil.h"
 #include "al/Library/Scene/Scene.h"
@@ -80,6 +81,9 @@ SEAD_SINGLETON_DISPOSER_IMPL(STAS);
 
 STAS::STAS() : al::NerveExecutor("STAS") {
     initNerve(&NrvSTAS.Wait, 0);
+    if (auto* parent = al::getStationedHeap())
+        Logger::log("TAS history: BSS=%u stationed free=%zu max=%zu after LunaKitHeap\n",
+                    history.capacity, parent->getFreeSize(), parent->getMaxAllocatableSize(8));
     if (!FsHelper::isDirExist("sd:/smo/tas"))
         nn::fs::CreateDirectory("sd:/smo/tas");
     if (!FsHelper::isDirExist(TAS_SCRIPTPATH))
@@ -774,7 +778,8 @@ void STAS::exeUpdate() {
 
 void STAS::finishFrame() {
     LK_SCOPE(STAS_finishFrame);
-    // One byte test on the normal path, as for the old end-pending flag.
+    if (mFirstMovement)
+        finishFirstMovement();
     if (mFinishTasks)
         finishRewindFrame();
     else if (mMotionRelease == MotionRelease::Applied)
@@ -921,19 +926,28 @@ void STAS::rewindTo(u32 frame) {
     auto* pause = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
     if (!pause)
         return Logger::log("Rewind: request failed target=%u reason=no-pause-window\n", frame);
+    // Own the request through unpause, selection and the synchronous scene
+    // kill. In particular a deferred request must not be replaced on redraw.
+    mTarget = frame > getFrameCount() ? getFrameCount() : frame;
+    mFinishTasks |= Kill;
     const bool paused = pause->getStagePaused();
     if (paused) {
         pause->tryTogglePause();
-        if (pause->getStagePaused())
+        if (pause->getStagePaused()) {
+            mFinishTasks &= ~Kill;
             return Logger::log("Rewind: request failed target=%u reason=unpause\n", frame);
+        }
     }
 
-    mTarget = frame > getFrameCount() ? getFrameCount() : frame;
-    mFinishTasks |= Kill;
     if (waitForStage)
         Logger::log("Rewind: request deferred target=%u reason=no-stage\n", mTarget);
-    else if (!paused)
+    else {
+        // tryUnpauseScene restores the keeper synchronously. Do not let the
+        // next TAS command run (it might itself kill the scene).
         tryKillForRewind();
+        if (paused && !rewinding() && !pause->getStagePaused())
+            pause->tryTogglePause();
+    }
 }
 
 void STAS::tryKillForRewind() {
@@ -943,7 +957,10 @@ void STAS::tryKillForRewind() {
     if (scene && scene->getNerveKeeper() && al::isNerve(scene, &StageSceneNrvStagePause::sInstance))
         return;
 
-    mFinishTasks &= ~Kill;
+    struct FinishKill {
+        unsigned char& tasks;
+        ~FinishKill() { tasks &= ~Kill; }
+    } finish{mFinishTasks};
     if (!scene)
         return Logger::log("Rewind: reload failed target=%u reason=no-stage\n", mTarget);
     if (!tryGetPlayerActorHakoniwa())

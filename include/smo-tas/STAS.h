@@ -141,12 +141,14 @@ private:
     al::Scene* mInitialStage = nullptr;
     struct Snapshot;
     sead::Heap* mScratchParent = nullptr;
-    // 4 MiB peak including the native writer's transient frame heap.
     static constexpr unsigned writerSize = 2 * 1024 * 1024;
-    // Keep room for directory updates and other LunaKit users even in long runs.
-    using Timeline = rewindTas::Checkpoints<Snapshot, 4 * 1024 * 1024 - writerSize, 64 * 1024>;
+    // Do not embed this 2 MiB buffer in the singleton allocated on LunaKitHeap.
+    static inline rewindTas::Storage<32> history;
+    using Timeline = rewindTas::Checkpoints<Snapshot, decltype(history)::capacity>;
     Timeline mCheckpoints;
     Timeline::Entry* mResume = nullptr;
+    Snapshot* mFirstMovement = nullptr;
+    void finishFirstMovement();
     bool mRestored = false;
     void clearCheckpoints();
     bool captureCheckpoint(bool first);

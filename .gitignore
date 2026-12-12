@@ -1,5 +1,7 @@
 # Build directory
 build/
+/build-prof/
+/build-det/
 .cache/
 
 # specific files

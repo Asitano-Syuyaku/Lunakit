@@ -31,20 +31,31 @@ struct Logger {
  static void log(const char*,const char* reason){++calls;last=reason;}
 };
 struct Nerve {virtual ~Nerve()=default;};
-namespace {struct StageSceneNrvPlay:Nerve {} playNerve;}
+namespace {
+struct HakoniwaSequenceNrvPlayStage:Nerve {} sequenceNerve;
+struct StageSceneNrvPlay:Nerve {} playNerve;
+struct StageSceneNrvDemoShineGet:Nerve {} moon;
+struct StageSceneNrvDemoTalk:Nerve {} talk;
+struct StageSceneNrvSkipDemo:Nerve {} skip;
+struct StageSceneNrvSnapShot:Nerve {} snapshot;
+struct StageSceneNrvPause:Nerve {} menu;
+struct StageSceneNrvWarp:Nerve {} warp;
+}
 struct HakoniwaSequence {
  bool play=true,mIsStageChanging=false,mIsStageEnding=false,demo=false;
- Nerve* mCurrentNerve=&playNerve;
+ Nerve* mCurrentNerve=&sequenceNerve;
+ int step=4;
+ HakoniwaSequence* stage=nullptr;
  HakoniwaSequence* getNerveKeeper(){++batchChecks;return this;}
  bool isNewNerve(){return !play;}
- int getCurrentStep(){return 4;}
+ int getCurrentStep(){return step;}
 };
 namespace al {bool isLessEqualStep(HakoniwaSequence* s,int n){return s->getCurrentStep()<=n;}}
 namespace rs {bool isActiveDemo(HakoniwaSequence* s){return s->demo;}}
 auto* tryGetPlayerActor(HakoniwaSequence* s){return s;}
 auto* tryGetGameDataHolder(HakoniwaSequence* s){return s;}
 using StageScene=HakoniwaSequence;
-StageScene* tryGetStageScene(HakoniwaSequence* seq){return seq;}
+StageScene* tryGetStageScene(HakoniwaSequence* seq){return seq->stage;}
 
 struct WindowStagePause {
  bool requested=false;
@@ -109,7 +120,7 @@ template<class Update>
 void runHook(HakoniwaSequence* seq, Update orig) ''' + body(main, 'HkTrampoline RunTasHook =').split('-> void ', 1)[1] + r'''
 std::vector<int> run(int speed, bool timed, bool missing=false){
     pads[0]={};pads[1]={};STAS tas;Script script;tas.mScript=&script;tas.mSpeed=speed;tas.seek=timed;tas.mWarnedMotion=missing;
-    HakoniwaSequence seq;WindowStagePause pause;std::vector<int> log;
+    HakoniwaSequence seq,stage;seq.stage=&stage;stage.mCurrentNerve=&playNerve;WindowStagePause pause;std::vector<int> log;
     STAS::current=&tas;DevGuiManager::instance()->pause=&pause;
     batchChecks=clockReads=windowLookups=0;
     int displays=0;
@@ -123,6 +134,9 @@ std::vector<int> run(int speed, bool timed, bool missing=false){
                 for(int v:{int(pad.mPadHold),int(pad.mPadTrig.value),int(pad.mPadRelease.value),
                            pad.held,int(pad.mLeftStick.x*32767)})log.push_back(v);
             }
+            if(tas.getCurFrame()==12){stage.mCurrentNerve=&moon;stage.step=0;}
+            else if(tas.getCurFrame()==28){stage.mCurrentNerve=&talk;stage.step=0;}
+            else ++stage.step;
             if(tas.getCurFrame()==36)pause.requested=true;
             if(tas.getCurFrame()==52)seq.play=false;
             if(tas.getCurFrame()==81)tas.running=false;
@@ -144,7 +158,7 @@ int main(){
     assert(ref==run(10,false,true));
     for(auto n:{2,3,8,10,100})assert(ref==run(n,false));
     assert(ref==run(1,true));
-    HakoniwaSequence seq;WindowStagePause pause;STAS tas;Script script;tas.mScript=&script;
+    HakoniwaSequence seq,stage;seq.stage=&stage;stage.mCurrentNerve=&playNerve;WindowStagePause pause;STAS tas;Script script;tas.mScript=&script;
     STAS::current=&tas;DevGuiManager::instance()->pause=&pause;
     auto display=[&]{
         int before=tas.mCurFrame;
@@ -155,11 +169,23 @@ int main(){
     pause.requested=true;
     assert(display()==1 && display()==1 && Logger::calls==logs+1 && !strcmp(Logger::last,"pause-requested"));
     pause.requested=false;seq.demo=true;
-    assert(display()==1 && display()==1 && Logger::calls==logs+2 && !strcmp(Logger::last,"demo"));
+    stage.demo=true;
+    assert(display()==10 && Logger::calls==logs+1);
+    stage.mCurrentNerve=&moon;seq.step=1;
+    assert(display()==10 && display()==10);
+    stage.mCurrentNerve=&talk;
+    assert(display()==10);
+    stage.step=0;assert(display()==1 && !strcmp(Logger::last,"stage-step"));stage.step=1;
+    seq.step=0;assert(display()==1 && !strcmp(Logger::last,"sequence-step"));seq.step=4;
+    for(Nerve* n:std::vector<Nerve*>{&menu,&snapshot,&skip,&warp}){
+        stage.mCurrentNerve=n;assert(display()==1 && !strcmp(Logger::last,"stage-state"));
+    }
+    stage.mCurrentNerve=&playNerve;
+    seq.mIsStageChanging=true;assert(display()==1);seq.mIsStageChanging=false;
+    seq.mIsStageEnding=true;assert(display()==1);seq.mIsStageEnding=false;
+    seq.stage=nullptr;assert(display()==1);seq.stage=&stage;
     seq.demo=false;tas.separate=false;TasController::alias=true;
-    assert(display()==10 && Logger::calls==logs+2);
-    seq.demo=true;
-    assert(display()==1 && Logger::calls==logs+3);
+    assert(display()==10);
     seq.demo=false;tas.owned=false;
     assert(display()==1 && !strcmp(Logger::last,"controller"));
     tas.owned=true;tas.separate=true;TasController::alias=false;

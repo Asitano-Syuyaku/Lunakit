@@ -34,6 +34,7 @@ struct Layout {
     uint32_t CameraPoser_mSnapShotCtrl;
     uint32_t GameDataHolder_mWorldList;
     // GameDataHolder::startStage / GameDataFile::changeNextStage and enteredStage.
+    uint32_t GameDataHolder_mTempSaveData;
     uint32_t GameDataFile_mPlayerStartId;
     uint32_t GameDataFile_mReturnId;
     uint32_t GameDataFile_mCheckpointName;
@@ -113,6 +114,7 @@ constexpr Layout Layout::make(bool v130) {
         .CameraPoser_mArrowCollider = v130 ? 0xd8u : 0xd0u, // N1:73 実機未
         .CameraPoser_mSnapShotCtrl = v130 ? 0x110u : 0x108u, // N1:81 実機未
         .GameDataHolder_mWorldList = v130 ? 0x1a0u : 0x190u, // N1:95 実機未
+        .GameDataHolder_mTempSaveData = v130 ? 0xb8u : 0xa8u,
         .GameDataFile_mPlayerStartId = v130 ? 0x30u : 0x30u,
         .GameDataFile_mReturnId = v130 ? 0x160u : 0x160u,
         .GameDataFile_mCheckpointName = v130 ? 0x1f8u : 0x1f8u,

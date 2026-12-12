@@ -19,6 +19,15 @@ using namespace rewindTas;
 static_assert(back(0, 60)==0 && back(59,60)==0 && back(60,60)==0);
 static_assert(back(301,300)==1 && back(700,60)==640);
 int main() {
+    Storage<4,32> pages;
+    assert(!pages.tryAlloc(129,8));
+    auto* a=pages.tryAlloc(33,8);
+    auto* b=pages.tryAlloc(64,8);
+    assert(a && b && a!=b && !pages.tryAlloc(1,8));
+    pages.free(a);
+    assert(!pages.tryAlloc(65,8));
+    pages.free(b);
+    assert(pages.tryAlloc(128,8)==a);
     Heap heap;
     Checkpoints<int,120> points;
     assert(!points.atOrBefore(0));
@@ -161,6 +170,7 @@ int main(){
     STAS transition;
     liveStage=nullptr;
     transition.rewindTo(568);
+    transition.rewindTo(12); // deferred, no stage
     transition.finishRewindFrame();
     assert(transition.rewinding() && transition.mTarget==568 && !transition.mResume);
     liveStage=&stage;
@@ -176,15 +186,18 @@ int main(){
     assert(!kills && !t.rewinding() && t.mCurFrame==628);
     t.busy=false;
     win.paused=true;
+    al::paused=true; // keeper still pausing
     t.rewindTo(568);
-    assert(!win.paused && t.rewinding() && !kills && !t.mReloading);
-    al::paused=true;
+    t.rewindTo(1);
+    assert(!win.paused && t.rewinding() && !kills && !t.mReloading && t.mTarget==568);
     t.finishRewindFrame();
     assert(!kills && t.rewinding());
     al::paused=false;
     t.finishRewindFrame();
     assert(kills==1 && t.mReloading && !script.resets && t.mScript==&script);
+    t.rewindTo(7);assert(t.mTarget==568 && kills==1 && t.mResume==&script);
     t.mRestored=true;
+    t.rewindTo(8);assert(t.mTarget==568 && kills==1 && t.mRestored);
     Scene flight;
     t.stageInitialized(&stage);
     assert(t.resolvePendingStart(&flight) && t.mReloading && t.mResume);
@@ -192,6 +205,8 @@ int main(){
     auto frozen=t.mCurFrame;
     for(int i=0;i<11;++i){
         assert(!t.resolvePendingStart(&stage));
+        t.rewindTo(9);
+        assert(t.mTarget==568 && t.rewinding() && t.mResume==&script);
         assert(t.mCurFrame==frozen && !t.starts && t.mReloading && t.mStartTasks);
     }
     assert(PlayerHelper::placements==1 && save.mCurrentHealth==2);
@@ -199,17 +214,26 @@ int main(){
     assert(PlayerHelper::placements==1);
     script.state.sceneStart=true;
     assert(t.mCurFrame==399 && t.mFinishTasks==STAS::Seek && t.mTarget==568 && t.starts==1 && !t.captures);
+    t.rewindTo(10);assert(t.mTarget==568 && kills==1);
     t.mCurFrame=567;t.finishRewindFrame();assert(t.rewinding() && !win.paused);
     t.mCurFrame=568;
     t.finishRewindFrame();
     assert(win.paused && !t.rewinding() && t.mSpeed==1);
+    // A repeated relative request from the paused target uses that frame.
+    t.rewindTo(t.mCurFrame-300);
+    assert(t.mTarget==268 && t.mCurFrame==568 && !win.paused && t.mReloading && kills==2);
     t.rewindTo(0);
+    assert(t.mTarget==268 && kills==2);
     t.endScript();
     t.finishRewindFrame();
-    assert(!t.rewinding() && kills==1);
+    assert(!t.rewinding() && kills==2);
+    STAS refused;
+    win.paused=true;refused.busy=true;refused.rewindTo(99);
+    assert(win.paused && !refused.rewinding() && !refused.mResume && kills==2);
+    win.paused=false;
     STAS other;
     other.rewindTo(800);
-    assert(kills==2 && other.mReloading && other.mTarget==700);
+    assert(kills==3 && other.mReloading && other.mTarget==700);
     other.endScript();
     other.stageInitialized(&stage);
     assert(other.resolvePendingStart(&stage) && !other.rewinding() && !other.starts && !other.mResume);

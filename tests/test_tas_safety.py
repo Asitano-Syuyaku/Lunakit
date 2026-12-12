@@ -78,7 +78,7 @@ struct STAS {
  bool isRunning(){return mScript!=nullptr;}bool ownsController(const sead::Controller* controller);bool ownsMotionController(const sead::Controller* controller);
  Script* mScript=nullptr; Scene* mScene=nullptr; bool isSeparatePlayScene(){return mScene && rs::isSeparatePlay(mScene);}
  al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;enum {End=1,Seek=2,Kill=4}; unsigned char mFinishTasks=0;
- void tryKillForRewind(){} void finishRewindFrame();void cancelRewind();
+ void* mFirstMovement=nullptr;void finishFirstMovement(){}void tryKillForRewind(){} void finishRewindFrame();void cancelRewind();
  bool mReloading=false,mSavedDone=false;int mSpeed=8,mSavedSpeed=2,mSpeedupFrame=0,mSavedUntil=99;
  int mTarget=0;bool mIsSpeedupDone=false;enum {NewStage=4};unsigned mStartTasks=0;void clearCheckpoints(){}void* mResume=nullptr;bool mRestored=false;
  long long mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";

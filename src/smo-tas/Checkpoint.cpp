@@ -20,6 +20,7 @@
 #include "game/System/GameDataHolderWriter.h"
 #include "game/System/GameProgressData.h"
 #include "game/System/SaveDataAccessFunction.h"
+#include "game/System/TempSaveData.h"
 #include "game/System/WorldList.h"
 #include "game/System/WorldWarpTalkData.h"
 #include "compat/Layout.h"
@@ -41,6 +42,11 @@ static_assert(offsetof(WorldWarpTalkData, mPrev) == 0x10);
 static_assert(offsetof(WorldWarpTalkData, mTipsId) == 0x20);
 static_assert(offsetof(GameDataHolder, mPlayingFile) == 0x20);
 static_assert(offsetof(GameDataHolder, mIsStageChanging) == 0x49);
+static_assert(offsetof(GameDataHolder, mTempSaveData) == compat::layout100.GameDataHolder_mTempSaveData);
+static_assert(offsetof(GameDataFile, mCurrentStageName) == 0x328);
+static_assert(offsetof(GameDataFile, mCoinNum) == 0x5d8);
+static_assert(offsetof(TempSaveData, mWorldIndex) == 0x18);
+static_assert(offsetof(TempSaveData, mWorldValues) == 0x20);
 static_assert(offsetof(GameProgressData, mHomeStatus) == 0x34);
 static_assert(offsetof(GameProgressData, mIsFirstTimeWorld) == 0x48);
 static_assert(offsetof(GameProgressData, mWaterfallWorldProgress) == 0x50);
@@ -67,8 +73,7 @@ struct Text {
     }
 };
 
-// The flight itself consumes talk flags and advances Tips (capped at 16).
-// The stage snapshot is already too late to infer the previous values.
+// Restore the flags after the flight, before the arrival actors initialize.
 struct TalkState {
     int size, tips;
     bool prev[maxWorlds], next[maxWorlds], koopa, raid;
@@ -96,10 +101,68 @@ struct TalkState {
         talk->mIsTalkBossRaid = raid;
     }
 };
-TalkState departing;
+// setPlayingFileId resets both TempSaveData banks, including the objects
+// explicitly marked "no write save data". Copy IDs only, never SafeStrings,
+// heap arrays, tree links or actors. The banks change places on a world swap.
+struct Temporary {
+    struct Object { Text<> stage, id; };
+    struct Bank {
+        int world, scenario;
+        Object objects[3][TempSaveData::maxObjEntries];
+    } banks[2];
+
+    void transfer(GameDataHolder* holder, bool restore) {
+        for (int i = 0; i < 2; ++i) {
+            auto* data = field<TempSaveData*>(holder, layout->GameDataHolder_mTempSaveData + i * sizeof(void*));
+            auto& b = banks[i];
+            if (!data)
+                continue;
+            if (restore) {
+                data->mWorldIndex = b.world;
+                data->mScenarioIndex = b.scenario;
+            } else {
+                b.world = data->mWorldIndex;
+                b.scenario = data->mScenarioIndex;
+            }
+            UniqObjInfo* groups[] = {data->mWorldObjects.begin(), data->mMiniGameObjects.begin(), data->mScenarioObjects.begin()};
+            for (int group = 0; group < 3; ++group) {
+                for (int n = 0; n < TempSaveData::maxObjEntries; ++n) {
+                    auto& obj = groups[group][n];
+                    auto& copy = b.objects[group][n];
+                    if (restore) {
+                        // The game's reset already cleared every slot.
+                        if (*copy.stage.value) {
+                            obj.stageName.format("%s", copy.stage.value);
+                            obj.objId.format("%s", copy.id.value);
+                        }
+                    } else {
+                        copy.stage.set(obj.stageName.cstr());
+                        if (*copy.stage.value)
+                            copy.id.set(obj.objId.cstr());
+                    }
+                }
+            }
+        }
+    }
+};
+Temporary atStart;
+
+// The loader can outlive End All. Publish a copy, never a history pointer.
+struct InitSeed {
+    GameDataFile* file;
+    Text<> stage;
+    int scenario;
+    u32 words[4];
+};
+InitSeed initSeed;
+std::atomic<bool> seedPending{false};
 
 struct SceneEntry {
-    TalkState flight;
+    TalkState talk;
+    Text<> sourceStage;
+    int requestScenario, coins, hp;
+    bool hasHp, maxUp, forced, hasSeed;
+    u32 seed[4];
     Text<> stage, start, checkpoint, checkpointStage, restart, previous, returnId;
     Text<256> warpObj;
     Text<> changeId, placement, wipe;
@@ -124,10 +187,20 @@ SceneEntry current;
 void SceneEntry::read(GameDataFile* file, const char* name, int number) {
     stage.set(name);
     scenario = number;
+    sourceStage.set(file->mCurrentStageName.cstr());
+    coins = file->mCoinNum;
+    if (auto* health = file->getPlayerHitPointData()) {
+        hasHp = true;
+        hp = health->mCurrentHealth;
+        maxUp = health->mIsHaveMaxUpItem;
+        forced = health->mIsForceNormalMode;
+    }
+    talk.read(file);
     scenarioOverride = field<int>(file, layout->GameDataFile_mScenarioOverride);
     auto* info = field<ChangeStageInfo*>(file, layout->GameDataFile_mChangeStageInfo);
     if (info && !strcmp(name, info->getStageName())) {
         request = true;
+        requestScenario = info->getScenarioNo();
         changeId.set(info->getChangeStageId());
         placement.set(info->getPlacementString());
         wipe.set(info->mWipeType.cstr());
@@ -141,9 +214,6 @@ void SceneEntry::read(GameDataFile* file, const char* name, int number) {
     warpObj.read(file, layout->GameDataFile_mCheckpointWarpObjId);
     alreadyWarp = field<bool>(file, layout->GameDataFile_mAlreadyWarp);
     warp = field<int>(file, layout->GameDataFile_mWorldWarp) == 1;
-    if (warp)
-        flight = departing;
-    departing = {};
     world = field<int>(file, layout->GameDataFile_mCurrentWorldId);
     prevWorld = field<int>(file, layout->GameDataFile_mPrevWorldId);
     nextWorld = field<int>(file, layout->GameDataFile_mNextWorldId);
@@ -169,6 +239,16 @@ void SceneEntry::read(GameDataFile* file, const char* name, int number) {
 void startStage(GameDataHolder* holder, const char* stage, int scenario) {
     auto* file = holder->getGameDataFile();
     current = {};
+    // GameDataHolder::startStage is before placement and actor initialization.
+    // Restoring only the first-movement RNG cannot undo their random choices.
+    const bool resume = seedPending.exchange(false, std::memory_order_acquire);
+    if (auto* random = TasRandom::state()) {
+        if (resume && initSeed.file == file && initSeed.scenario == scenario && !strcmp(initSeed.stage.value, stage))
+            memcpy(random, initSeed.words, sizeof(initSeed.words));
+        memcpy(current.seed, random, sizeof(current.seed));
+        current.hasSeed = true;
+    }
+    atStart.transfer(holder, false);
     current.read(file, stage, scenario);
     holder->startStage(stage, scenario);
     // These are the *effective* IDs used by StageScene to place the player.
@@ -190,6 +270,9 @@ bool SceneEntry::enter(GameDataHolder* holder, bool sceneStart) const {
             memcpy(progress->mIsFirstTimeWorld, firstVisit, worlds);
     }
     if (sceneStart) {
+        // changeNextStage consults the source level. The packed save, taken
+        // after init, already names the destination.
+        file->mCurrentStageName.format("%s", sourceStage.value);
         auto* objects = field<UniqObjInfo*>(file, layout->GameDataFile_mStartedObj);
         for (int i = started; objects && i < 512 && *objects[i].stageName.cstr(); ++i) {
             objects[i].stageName.clear();
@@ -200,14 +283,13 @@ bool SceneEntry::enter(GameDataHolder* holder, bool sceneStart) const {
     field<int>(file, layout->GameDataFile_mWorldWarp) = 0;
     field<bool>(file, layout->GameDataFile_mAlreadyWarp) = alreadyWarp;
     if (warp) {
-        // Going through the native travel request matters for interrupted
-        // flights (HomeStatus selects Cloud / Ruined) and arrival demos.
-        flight.write(file);
+        // Rebuild the native destination and arrival marker on the restored
+        // file. Only the scene-load half of travel is replayed (see H1).
         GameDataFunction::tryChangeNextStageWithDemoWorldWarp(holder, stage.value);
         if (!GameDataFunction::isPlayDemoWorldWarp(holder))
             return false;
     } else {
-        ChangeStageInfo info(holder, request ? changeId.value : start.value, stage.value, returning, scenario, sub);
+        ChangeStageInfo info(holder, request ? changeId.value : start.value, stage.value, returning, request ? requestScenario : scenario, sub);
         if (request) {
             info.mPlacementString.format("%s", placement.value);
             info.mWipeType.format("%s", wipe.value);
@@ -216,6 +298,15 @@ bool SceneEntry::enter(GameDataHolder* holder, bool sceneStart) const {
         holder->changeNextStage(&info, race);
         if (!holder->mIsStageChanging)
             return false;
+    }
+    if (sceneStart) {
+        talk.write(file);
+        file->mCoinNum = coins;
+        if (auto* health = file->getPlayerHitPointData(); health && hasHp) {
+            health->mCurrentHealth = hp;
+            health->mIsHaveMaxUpItem = maxUp;
+            health->mIsForceNormalMode = forced;
+        }
     }
     // changeNextStage replaces some of these with defaults. The save only
     // contains PlayerStartIdForSave, which need not be the live entrance.
@@ -260,6 +351,8 @@ struct Addons {
 struct PadState {
     sead::BitFlag32 hold, trigger, release, repeat;
     decltype(al::NpadController::mPadHoldCounts) counts;
+    decltype(al::NpadController::mPadRepeatDelays) delays;
+    decltype(al::NpadController::mPadRepeatPulses) pulses;
     int idle, sensors;
     nn::hid::NpadStyleTag style;
     sead::Vector2f left, right;
@@ -275,6 +368,8 @@ struct PadState {
         release = pad->mPadRelease;
         repeat = pad->mPadRepeat;
         memcpy(counts, pad->mPadHoldCounts, sizeof(counts));
+        memcpy(delays, pad->mPadRepeatDelays, sizeof(delays));
+        memcpy(pulses, pad->mPadRepeatPulses, sizeof(pulses));
         idle = pad->mIdleFrame;
         left = pad->mLeftStick;
         right = pad->mRightStick;
@@ -296,6 +391,8 @@ struct PadState {
         pad->mPadRelease = release;
         pad->mPadRepeat = repeat;
         memcpy(pad->mPadHoldCounts, counts, sizeof(counts));
+        memcpy(pad->mPadRepeatDelays, delays, sizeof(delays));
+        memcpy(pad->mPadRepeatPulses, pulses, sizeof(pulses));
         pad->mIdleFrame = idle;
         pad->mLeftStick = left;
         pad->mRightStick = right;
@@ -333,6 +430,16 @@ const char* saveError(const u8* data) {
 
 struct STAS::Snapshot {
     SceneEntry entry;
+    Temporary temporary;
+    struct Observation {
+        s64 frame;
+        u64 cursor;
+        u32 random[4];
+        sead::Vector3f position;
+        bool player;
+    } after;
+    bool recorded, initMatched;
+    int arrivalWorld;
     TalkState talk;
     GameDataFile* file;
     int slot;
@@ -351,6 +458,25 @@ struct STAS::Snapshot {
     u32 speed, until;
     bool done;
     PadState pads[2];
+
+    const char* unsafeArrival(GameDataHolder* holder) const {
+        // The hole flag is a separate test immediately after H1.
+        if (entry.hole)
+            return "warp-hole";
+        if (!entry.warp)
+            return nullptr;
+        if (!sceneStart)
+            return "mid-scene-flight";
+        if (arrivalWorld < 2 || arrivalWorld >= maxWorlds || entry.nextWorld != arrivalWorld ||
+            !holder || !holder->getGameDataFile() ||
+            field<int>(holder->getGameDataFile(), layout->GameDataFile_mCurrentWorldId) != arrivalWorld)
+            return "world-not-resident";
+        // These flights redirect or have extra state in HakoniwaStateDemoWorldWarp.
+        const int status = static_cast<int>(entry.home);
+        if (status == 3 || status == 4 || status == 6)
+            return "interrupted-flight";
+        return nullptr;
+    }
 
     const char* restoreError(GameDataHolder* holder, const u8* data) const {
         if (!holder)
@@ -372,7 +498,9 @@ struct STAS::Snapshot {
 };
 
 void STAS::clearCheckpoints() {
-    mCheckpoints.clear(DevGuiManager::instance()->getHeap());
+    seedPending.store(false, std::memory_order_release);
+    mFirstMovement = nullptr;
+    mCheckpoints.clear(&history);
 }
 
 bool STAS::captureCheckpoint(bool first) {
@@ -420,8 +548,7 @@ bool STAS::captureCheckpoint(bool first) {
 
     // Movement has verified the live StageScene. Never retain its heap
     // across frames. Only the packed bytes go into LunaKit's history.
-    auto* heap = DevGuiManager::instance()->getHeap();
-    sead::Heap* parents[] = {al::getSceneHeap(), heap, mScratchParent};
+    sead::Heap* parents[] = {al::getSceneHeap(), DevGuiManager::instance()->getHeap(), mScratchParent};
     size_t available = 0;
     struct Scratch {
         sead::Heap* heap;
@@ -433,17 +560,15 @@ bool STAS::captureCheckpoint(bool first) {
     for (auto* parent : parents) {
         if (!parent)
             continue;
-        const auto room = parent->getMaxAllocatableSize(8);
-        if (room > available)
-            available = room;
-        if (room < writerSize)
-            continue;
         scratch.heap = sead::FrameHeap::tryCreate(writerSize, "TasByaml", parent);
         if (scratch.heap)
             break;
+        const auto room = parent->getMaxAllocatableSize(8);
+        if (room > available)
+            available = room;
     }
     if (!scratch.heap) {
-        if (!parents[0] && !heap && !mScratchParent)
+        if (!parents[0] && !parents[1] && !mScratchParent)
             return fail("no-scratch-heap");
         if (available >= writerSize)
             return fail("scratch-create");
@@ -462,12 +587,10 @@ bool STAS::captureCheckpoint(bool first) {
         return false;
     }
 
-    if (!heap)
-        return fail("history-alloc");
-    auto* point = mCheckpoints.allocate(heap, frame, len);
+    auto* point = mCheckpoints.allocate(&history, frame, len);
     if (!point) {
-        Logger::log("TAS checkpoint failed frame=%u reason=history-alloc bytes=%zu max=%zu\n",
-                    frame, sizeof(Timeline::Entry) + len, heap->getMaxAllocatableSize(8));
+        Logger::log("TAS checkpoint failed frame=%u reason=history-alloc bytes=%zu capacity=%u\n",
+                    frame, sizeof(Timeline::Entry) + len, history.capacity);
         return false;
     }
     u32 written;
@@ -477,16 +600,19 @@ bool STAS::captureCheckpoint(bool first) {
         written = stream.mSrc.mCurrentPos;
     }
     if (written != len) {
-        mCheckpoints.discardNewest(heap);
+        mCheckpoints.discardNewest(&history);
         Logger::log("TAS checkpoint failed frame=%u reason=stream-size written=%u expected=%u\n", frame, written, len);
         return false;
     }
     if (const char* reason = saveError(point->data())) {
-        mCheckpoints.discardNewest(heap);
+        mCheckpoints.discardNewest(&history);
         return fail(reason);
     }
     auto& s = point->state;
     s.entry = current;
+    s.arrivalWorld = field<int>(file, layout->GameDataFile_mCurrentWorldId);
+    if (first)
+        s.temporary = atStart;
     s.talk.read(file);
     s.file = file;
     s.slot = slot;
@@ -495,7 +621,7 @@ bool STAS::captureCheckpoint(bool first) {
         auto* player = tryGetPlayerActorHakoniwa();
         auto* hp = file->getPlayerHitPointData();
         if (!player || !hp) {
-            mCheckpoints.discardNewest(heap);
+            mCheckpoints.discardNewest(&history);
             return fail("no-player-state");
         }
         s.position = al::getTrans(player);
@@ -525,6 +651,8 @@ bool STAS::captureCheckpoint(bool first) {
         s.pads[i].read(pad);
     }
     memcpy(s.random, random, sizeof(s.random));
+    if (first)
+        mFirstMovement = &s;
     Logger::log("TAS checkpoint frame=%u stage=%s scenario=%d start=%s placement=%s warp=%d bytes=%u first=%d\n",
                 point->frame, current.stage.value, current.scenario, current.start.value, current.placement.value,
                 current.warp, len, first);
@@ -532,8 +660,17 @@ bool STAS::captureCheckpoint(bool first) {
 }
 
 bool STAS::selectCheckpoint() {
+    auto* holder = tryGetGameDataHolder();
     auto* point = mCheckpoints.atOrBefore(mTarget);
-    const char* reason = point ? point->state.restoreError(tryGetGameDataHolder(), point->data()) : "no-checkpoint";
+    while (point) {
+        const char* unsafe = point->state.unsafeArrival(holder);
+        if (!unsafe)
+            break;
+        Logger::log("Rewind: skip checkpoint=%u target=%u reason=%s fallback=%lld\n",
+                    point->frame, mTarget, unsafe, point->next ? static_cast<long long>(point->next->frame) : -1LL);
+        point = point->next;
+    }
+    const char* reason = point ? point->state.restoreError(holder, point->data()) : "no-checkpoint";
     if (reason) {
         Logger::log("Rewind: select failed target=%u reason=%s\n", mTarget, reason);
         return false;
@@ -543,7 +680,11 @@ bool STAS::selectCheckpoint() {
 }
 
 bool STAS::restoreGame(GameDataHolder* holder) {
-    const auto& s = mResume->state;
+    auto& s = mResume->state;
+    if (const char* reason = s.unsafeArrival(holder)) {
+        Logger::log("Rewind: restore failed reason=%s\n", reason);
+        return false;
+    }
     if (const char* reason = s.restoreError(holder, mResume->data())) {
         Logger::log("Rewind: restore failed reason=%s\n", reason);
         return false;
@@ -557,12 +698,25 @@ bool STAS::restoreGame(GameDataHolder* holder) {
         return false;
     }
     holder->setPlayingFileId(s.slot);
+    mRestored = s.entry.enter(holder, s.sceneStart);
+    if (!mRestored) {
+        Logger::log("Rewind: restore failed reason=%s\n", s.entry.warp ? "flight-request" : "stage-request");
+        return false;
+    }
+    if (s.sceneStart) {
+        // Both setPlayingFileId and the travel request reset temporary data.
+        s.temporary.transfer(holder, true);
+        if (s.entry.hasSeed) {
+            initSeed.file = s.file;
+            initSeed.stage = s.entry.stage;
+            initSeed.scenario = s.entry.scenario;
+            memcpy(initSeed.words, s.entry.seed, sizeof(initSeed.words));
+            seedPending.store(true, std::memory_order_release);
+        }
+    }
     holder->mIsRequireSave = s.saveRequested;
     holder->mRequireSaveFrame = s.saveFrame;
-    mRestored = s.entry.enter(holder, s.sceneStart);
-    if (!mRestored)
-        Logger::log("Rewind: restore failed reason=%s\n", s.entry.warp ? "flight-request" : "stage-request");
-    return mRestored;
+    return true;
 }
 
 bool STAS::waitingForPlacement() {
@@ -587,7 +741,7 @@ bool STAS::waitingForPlacement() {
 }
 
 bool STAS::restorePlayback() {
-    const auto& s = mResume->state;
+    auto& s = mResume->state;
     auto* random = TasRandom::state();
     auto* holder = tryGetGameDataHolder();
     auto fail = [](const char* reason) {
@@ -604,6 +758,8 @@ bool STAS::restorePlayback() {
         return fail("stage");
     if (s.entry.scenario != current.scenario)
         return fail("scenario");
+    if (s.entry.warp != current.warp)
+        return fail("arrival");
     if (s.entry.request && !s.entry.warp && strcmp(s.entry.placement.value, current.placement.value))
         return fail("placement");
     if (strcmp(s.entry.start.value, current.start.value))
@@ -643,13 +799,51 @@ bool STAS::restorePlayback() {
     mIsUseAbsJoystick = s.absolute;
     mIsSeparatePlay = s.separate;
     mWarnedMotion = s.warned;
-    mSavedSpeed = s.speed;
+    mSpeed = mSavedSpeed = s.speed;
     mSavedUntil = s.until;
     mSavedDone = s.done;
     Logger::log("Rewind: resume frame=%u stage=%s scenario=%d start=%s placement=%s warp=%d\n",
                 mResume->frame, current.stage.value, current.scenario, current.start.value, current.placement.value, current.warp);
+    if (s.sceneStart) {
+        s.initMatched = !memcmp(random, s.random, sizeof(s.random));
+        mFirstMovement = &s;
+    }
     memcpy(random, s.random, sizeof(s.random));
     return true;
+}
+
+// One sample after the original movement, one after each replay. Store no
+// actor pointers. Compare raw floats so even a subpixel difference is visible.
+void STAS::finishFirstMovement() {
+    auto& s = *mFirstMovement;
+    mFirstMovement = nullptr;
+    auto* random = TasRandom::state();
+    if (!random || !mScript)
+        return;
+    Snapshot::Observation now{};
+    now.frame = mCurFrame;
+    now.cursor = mScript->cursor();
+    memcpy(now.random, random, sizeof(now.random));
+    if (auto* player = tryGetPlayerActor()) {
+        now.player = true;
+        now.position = al::getTrans(player);
+    }
+    if (!s.recorded) {
+        s.after = now;
+        s.recorded = true;
+        return;
+    }
+    const auto& ref = s.after;
+    const bool same = now.frame == ref.frame && now.cursor == ref.cursor && now.player == ref.player &&
+                      !memcmp(now.random, ref.random, sizeof(now.random)) &&
+                      !memcmp(&now.position, &ref.position, sizeof(now.position));
+    Logger::log("Rewind: first movement match=%d init-rng=%d frame=%lld/%lld cursor=%llu/%llu "
+                "rng=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x player=%d/%d pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
+                same, s.initMatched, static_cast<long long>(now.frame), static_cast<long long>(ref.frame),
+                static_cast<unsigned long long>(now.cursor), static_cast<unsigned long long>(ref.cursor),
+                now.random[0], now.random[1], now.random[2], now.random[3],
+                ref.random[0], ref.random[1], ref.random[2], ref.random[3], now.player, ref.player,
+                now.position.x, now.position.y, now.position.z, ref.position.x, ref.position.y, ref.position.z);
 }
 
 bool STAS::installCheckpointHooks(bool v130) {
@@ -664,14 +858,19 @@ bool STAS::installCheckpointHooks(bool v130) {
     };
     auto restore = +[](GameDataHolder* holder) {
         auto* tas = STAS::instance();
-        if (tas && tas->mReloading && tas->mResume && !tas->mRestored && !tas->restoreGame(holder)) {
-            tas->endScript();
+        if (tas && tas->mReloading && tas->mResume && !tas->mRestored) {
+            if (!tas->restoreGame(holder)) {
+                tas->endScript();
+            } else if (tas->mResume->state.entry.warp) {
+                // H1 (510474 / 4b62c8): keep file->warp == 1 for StageScene,
+                // but take LoadStage now. The checkpoint is *after* the flight.
+                // Replaying DemoChangeWorldScene with STAS waiting for StageScene
+                // leaves its dialogue without the original input stream.
+                Logger::log("Rewind: post-flight LoadStage world=%d warp=1\n", tas->mResume->state.arrivalWorld);
+                return false;
+            }
         }
-        const bool flight = GameDataFunction::isPlayDemoWorldWarp(holder);
-        departing = {};
-        if (flight)
-            departing.read(holder->getGameDataFile());
-        return flight;
+        return GameDataFunction::isPlayDemoWorldWarp(holder);
     };
     struct Site { uintptr_t offset, original, replacement; };
     const uintptr_t warp = v130 ? 0x4d6720 : 0x52b3e8;

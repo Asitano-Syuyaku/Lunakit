@@ -13,6 +13,8 @@ def between(start, end):
 
 program = r'''
 #include <cassert>
+#include <atomic>
+namespace TasRandom { unsigned words[4]={}; auto state(){return words;} }
 #include <cstdio>
 #include <cstring>
 #include "compat/Layout.h"
@@ -29,21 +31,29 @@ template<int N> struct FixedSafeString {
 };
 }
 struct UniqObjInfo {sead::FixedSafeString<128> stageName, objId;};
+struct TempSaveData {
+    static constexpr int maxObjEntries=64;
+    struct Group { UniqObjInfo items[64]; auto begin(){return items;} } mWorldObjects,mMiniGameObjects,mScenarioObjects;
+    int mWorldIndex=2,mScenarioIndex=3;
+};
 struct WorldWarpTalkData {
     int mSize=20,mTipsId=15;
     bool mPrev[20]{},mNext[20]{},mIsTalkFindKoopa=true,mIsTalkBossRaid=false;
 };
 struct GameProgressData {
     using HomeStatus=int;using WaterfallWorldProgress=int;
-    int mHomeStatus=3,mWaterfallWorldProgress=1;
+    int mHomeStatus=2,mWaterfallWorldProgress=1;
     bool first[20]={true,true};bool* mIsFirstTimeWorld=first;
     struct Worlds { struct List {int size(){return 20;}} mWorldList; } list;
     Worlds* mWorldList=&list;
 };
 struct GameDataFile {
     alignas(8) unsigned char memory[0xc00]{};
-    int coins=10,calls=0;
-    void initializeData(){coins=0;calls++;}
+    int coins=10,calls=0,mCoinNum=99,mCurrentHealth=2;
+    bool mIsHaveMaxUpItem=false,mIsForceNormalMode=false;
+    sead::FixedSafeString<128> mCurrentStageName;
+    auto* getPlayerHitPointData(){return this;}
+    void initializeData(){coins=0;calls++;mCoinNum=0;mCurrentHealth=3;mCurrentStageName.clear();}
     bool tryReadByamlData(const u8* data){assert(coins==0);coins=*data;return true;}
 };
 struct GameDataHolder;
@@ -56,10 +66,12 @@ struct ChangeStageInfo {
     const char* getStageName()const{return stage.cstr();}
     const char* getChangeStageId()const{return entrance.cstr();}
     const char* getPlacementString()const{return mPlacementString.cstr();}
+    int getScenarioNo(){return scenario;}
     bool isReturn()const{return returning;}
     auto getSubScenarioType()const{return sub;}
 };
 struct GameDataHolder {
+    alignas(8) u8 memory[0x100]{};
     GameDataFile file; GameDataFile* mNextFile=nullptr;
     bool mIsStageChanging=false,mIsRequireSave=false,busy=false,warp=false;
     u32 mRequireSaveFrame=0;int slot=1,selected=-1;
@@ -69,7 +81,7 @@ struct GameDataHolder {
     bool getSaveDataAccessSequence(){return true;}
     void startStage(const char*,int);
     void changeNextStage(const ChangeStageInfo* info,int race){
-        assert(selected==1 && race==2 && info->scenario==1 && info->sub==ChangeStageInfo::Sub);
+        assert(selected==1 && race==2 && info->scenario==-1 && info->sub==ChangeStageInfo::Sub);
         assert(!strcmp(info->getStageName(),"WaterfallWorldHomeStage"));
         assert(!strcmp(info->getChangeStageId(),"start") && !strcmp(info->getPlacementString(),"obj711"));
         assert(!strcmp(info->mWipeType.cstr(),"WipeCircle") && info->mHintPriority==42);
@@ -90,16 +102,17 @@ void GameDataHolder::startStage(const char*,int) {
     field<sead::FixedSafeString<128>>(&file,layout->GameDataFile_mPlayerStartId).format("%s","effective");
 }
 void GameDataFunction::tryChangeNextStageWithDemoWorldWarp(GameDataHolder* holder,const char* name){
-    assert(!strcmp(name,"CloudStage") && holder->selected==1);
-    assert(field<GameProgressData*>(&holder->file,layout->GameDataFile_mGameProgressData)->mHomeStatus==3);
+    assert(!strcmp(name,"SandWorldHomeStage") && holder->selected==1);
+    assert(field<GameProgressData*>(&holder->file,layout->GameDataFile_mGameProgressData)->mHomeStatus==2);
     holder->warp=true;
+    field<int>(&holder->file,layout->GameDataFile_mWorldWarp)=1;
 }
 struct Logger { static void log(const char*,...){} };
 const char* saveError(const u8* data){return *data ? nullptr : "bad-save";}
 struct PadState{};
 struct STAS {
     struct Snapshot;
-    rewindTas::Checkpoints<Snapshot,65536>::Entry* mResume;
+    rewindTas::Checkpoints<Snapshot,262144>::Entry* mResume;
     u32 mTarget=0;bool mRestored=false;
     bool restoreGame(GameDataHolder*);
 };
@@ -110,18 +123,24 @@ int main(){
         layout=version;
         GameDataHolder holder;
         auto* file=&holder.file;
+        TempSaveData bank,backup;
+        field<TempSaveData*>(&holder,layout->GameDataHolder_mTempSaveData)=&bank;
+        field<TempSaveData*>(&holder,layout->GameDataHolder_mTempSaveData+8)=&backup;
+        auto& obj=bank.mScenarioObjects.items[7];
+        obj.stageName.format("%s","stage");obj.objId.format("%s","door");
+        file->mCurrentStageName.format("%s","before");
         GameProgressData progress;
         WorldWarpTalkData talk;
         field<WorldWarpTalkData*>(file,layout->GameDataFile_mWorldWarpTalkData)=&talk;
         if(warp){
-            departing.read(file);
+            field<int>(file,layout->GameDataFile_mCurrentWorldId)=2;
             talk.mTipsId=16;talk.mNext[5]=true;talk.mIsTalkFindKoopa=false;
         }
         UniqObjInfo objects[512]{};
         objects[0].stageName.format("%s","older");
         int scenarios[20]={0,1};
-        const char* name=warp?"CloudStage":"WaterfallWorldHomeStage";
-        ChangeStageInfo req(&holder,"start",name,false,1,ChangeStageInfo::Sub);
+        const char* name=warp?"SandWorldHomeStage":"WaterfallWorldHomeStage";
+        ChangeStageInfo req(&holder,"start",name,false,-1,ChangeStageInfo::Sub);
         req.mPlacementString.format("%s","obj711");req.mWipeType.format("%s","WipeCircle");req.mHintPriority=42;
         field<ChangeStageInfo*>(file,layout->GameDataFile_mChangeStageInfo)=&req;
         field<GameProgressData*>(file,layout->GameDataFile_mGameProgressData)=&progress;
@@ -130,11 +149,14 @@ int main(){
         field<int>(file,layout->GameDataFile_mWorldWarp)=warp;
         field<int>(file,layout->GameDataFile_mRaceType)=2;
         field<int>(file,layout->GameDataFile_mPrevWorldId)=7;
-        field<int>(file,layout->GameDataFile_mNextWorldId)=5;
+        field<int>(file,layout->GameDataFile_mNextWorldId)=2;
+        TasRandom::words[2]=42;
         startStage(&holder,name,1);
-        struct Point {rewindTas::Checkpoints<STAS::Snapshot,65536>::Entry e;u8 data[8];} point{};
+        struct Point {rewindTas::Checkpoints<STAS::Snapshot,262144>::Entry e;u8 data[8];} point{};
         auto& s=point.e.state;
         s.entry=current;s.sceneStart=true;s.file=file;s.slot=1;
+        s.arrivalWorld=2;s.temporary=atStart;
+        obj.stageName.clear();obj.objId.clear();bank.mWorldIndex=9;
         current={};req.mPlacementString.clear();
         field<int>(file,layout->GameDataFile_mPrevWorldId)=0;
         field<sead::FixedSafeString<128>>(file,layout->GameDataFile_mPlayerStartId).clear();
@@ -150,12 +172,20 @@ int main(){
         assert(!file->calls && file->coins==10);
         assert(tas.restoreGame(&holder) && tas.mRestored && file->calls==1 && file->coins==25);
         assert(holder.warp==warp && holder.mIsStageChanging!=warp);
-        if(warp)assert(talk.mTipsId==15 && !talk.mNext[5] && talk.mIsTalkFindKoopa);
+        if(warp)assert(talk.mTipsId==16 && talk.mNext[5] && !talk.mIsTalkFindKoopa);
+        assert(bank.mWorldIndex==2 && !strcmp(obj.objId.cstr(),"door"));
+        assert(!strcmp(file->mCurrentStageName.cstr(),"before") && file->mCoinNum==99 && file->mCurrentHealth==2);
         assert(progress.first[1] && scenarios[1]==1);
         assert(*objects[0].stageName.cstr() && !*objects[1].stageName.cstr());
         assert(!strcmp(field<sead::FixedSafeString<128>>(file,layout->GameDataFile_mPlayerStartId).cstr(),"effective"));
         assert(field<int>(file,layout->GameDataFile_mPrevWorldId)==7);
         assert(field<int>(file,layout->GameDataFile_mScenarioNoPlacement)==1);
+        TasRandom::words[2]=1234;
+        startStage(&holder,name,1);
+        assert(TasRandom::words[2]==42 && !seedPending && current.warp==warp);
+        TasRandom::words[2]=9;
+        startStage(&holder,name,1);
+        assert(TasRandom::words[2]==9); // seed consumed once
     }
 }
 '''

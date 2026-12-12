@@ -458,23 +458,37 @@ static const char* batchRefusal(HakoniwaSequence* seq, StageScene* stage) {
     if (!stage || tryGetStageScene(seq) != stage)
         return "stage";
     auto* sequenceKeeper = seq->getNerveKeeper();
-    if (!sequenceKeeper || sequenceKeeper->isNewNerve())
+    if (!sequenceKeeper || sequenceKeeper->isNewNerve() || !sequenceKeeper->mCurrentNerve)
         return "sequence-nerve";
-    if (al::isLessEqualStep(seq, 2))
+    // LoadStage can already own a live scene. Only PlayStage drives its
+    // regular movement. Its first step also finishes the load/wipe handoff.
+    if (strcmp(typeid(*sequenceKeeper->mCurrentNerve).name(), "N12_GLOBAL__N_128HakoniwaSequenceNrvPlayStageE"))
+        return "sequence";
+    if (sequenceKeeper->getCurrentStep() <= 0)
         return "sequence-step";
     auto* keeper = stage->getNerveKeeper();
-    // Only uninterrupted Play can skip the outer-frame services and draw.
     if (!keeper || keeper->isNewNerve() || !keeper->mCurrentNerve)
         return "stage-nerve";
+    // Give each nerve boundary a real draw (including screen captures).
+    // The following movement can batch, even if a demo owns the player.
     if (keeper->getCurrentStep() <= 0)
         return "stage-step";
-    if (strcmp(typeid(*keeper->mCurrentNerve).name(), "N12_GLOBAL__N_117StageSceneNrvPlayE"))
-        return "not-play";
-    auto* player = tryGetPlayerActor(stage);
-    if (!player)
+    const char* name = typeid(*keeper->mCurrentNerve).name();
+    constexpr char local[] = "N12_GLOBAL__N_1";
+    if (strncmp(name, local, sizeof(local) - 1))
+        return "stage-nerve";
+    name += sizeof(local) - 1;
+    while (*name >= '0' && *name <= '9')
+        ++name;
+    // Both images use StageSceneNrvDemo* for in-stage cinematics (including
+    // ShineGet and Talk). SkipDemo, wipes/warps, menus, pause, snapshot,
+    // death and unknown states may need a draw or outer-frame services.
+    constexpr char demo[] = "StageSceneNrvDemo";
+    if (strcmp(name, "StageSceneNrvPlayE") && strncmp(name, demo, sizeof(demo) - 1) &&
+        strcmp(name, "StageSceneNrvStartStageBgmE") && strcmp(name, "StageSceneNrvArriveAtCheckpointE"))
+        return "stage-state";
+    if (!tryGetPlayerActor(stage))
         return "no-player";
-    if (rs::isActiveDemo(player))
-        return "demo";
     auto* holder = tryGetGameDataHolder(seq);
     if (!holder)
         return "no-holder";
