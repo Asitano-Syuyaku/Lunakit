@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Run the boot decision and V130 hook checks with host-side Hakkun doubles."""
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+versions = (root / 'config/VersionList.sym').read_text().split('@smo = RedStar.nss')[1].split('@')[0]
+ids = {}
+for version in ('100', '130'):
+    value, = re.findall(rf'^{version} = ([0-9a-f]{{32}})$', versions, re.M)
+    ids[version] = ','.join(map(str, bytes.fromhex(value)))
+
+old, new = (root / 'syms/main.sym').read_text().split('@smo:130')
+symbols = {}
+for line in new.splitlines():
+    line = line.partition('//')[0].strip()
+    if line:
+        name, address = line.split(' = ')
+        assert name in old.split() and name not in symbols, name
+        symbols[name] = int(address, 16)
+assert len(symbols) == 439 and sum(bool(addr) for addr in symbols.values()) == 393
+assert symbols['_ZN10GameSystem4initEv'] == 0x4e1720
+
+main = (root / 'src/main.cpp').read_text()
+boot = main[main.index('HkTrampoline GameSystemInit130'):main.index('    GameSystemInit.installAtSym')]
+assert main.count('compat::detectGameVersion()') == 1
+mock = r'''
+#pragma once
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+struct Range {
+    uintptr_t base, length;
+    uintptr_t start() const { return base; }
+    uintptr_t size() const { return length; }
+    uintptr_t end() const { return base + length; }
+};
+struct Module {
+    const char* version;
+    const uint8_t* id;
+    Range code;
+    bool isVersion(const char* v) const { return !strcmp(version,v); }
+    int getVersionIndex() const { return version ? 0 : -1; }
+    const uint8_t* getBuildId() const { return id; }
+    Range text() const { return code; }
+};
+inline uint32_t word = 0xd10303ff;
+inline uintptr_t address = uintptr_t(&word), resolved = address;
+inline Module game{}, self{nullptr,nullptr,{address+4096,4096}};
+inline Module* module = &game;
+namespace hk::ro {
+    inline Module* getMainModule() { return module; }
+    inline Module* getSelfModule() { return &self; }
+}
+struct Name { char str[64]{}; constexpr Name(const char* s) {
+    for (int i=0; s[i]; ++i) str[i]=s[i];
+}};
+namespace hk::util {
+    template<Name name> uintptr_t lookupSymbol() {
+        assert(!strcmp(name.str,"_ZN10GameSystem4initEv"));
+        return resolved;
+    }
+}
+'''
+driver = r'''
+#include "compat/GameVersion.h"
+#include "hk/ro/RoUtil.h"
+namespace {
+int legacy, installed, calls;
+struct GameSystem {};
+#define TrampolineStatic() void (*orig)(GameSystem*)
+struct HkTrampoline {
+    using Callback = void (*)(void (*)(GameSystem*), GameSystem*);
+    Callback callback;
+    HkTrampoline(auto f) : callback(f) {}
+    void installAtPtr(uintptr_t p) {
+        assert(p == address);
+        ++installed;
+        callback([](GameSystem*) { ++calls; }, nullptr);
+    }
+};
+''' + boot + r'''
+    ++legacy;
+}
+int main() {
+    using enum compat::GameVersion;
+    const uint8_t a[] = {ID100}, b[] = {ID130};
+    assert(compat::gameVersion() == Unknown);
+    auto run = [](compat::GameVersion expected, int count=0) {
+        legacy = installed = calls = 0;
+        hkMain();
+        assert(compat::gameVersion() == expected);
+        assert(legacy == (expected == V100));
+        assert(installed == count && calls == count);
+    };
+    module = nullptr;
+    run(Unknown);
+    module = &game;
+    game = {"100",a,{address-0x4e1720,0x4e1724}};
+    run(V100);
+    game.version = "120";
+    run(Unknown);
+    game.version = "130";
+    run(Unknown);
+    game.id = nullptr;
+    run(Unknown);
+    game.id = b;
+    game.version = nullptr;
+    run(Unknown);
+    game.version = "130";
+    run(V130,1);
+    word ^= 1;
+    run(V130);
+    word ^= 1;
+    resolved += 4;
+    run(V130);
+    resolved = address;
+    game.code.length--;
+    run(V130);
+    game.code.length++;
+    self.code.base += 1u << 27;
+    run(V130);
+}
+'''
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp)
+    (path / 'hk/ro').mkdir(parents=True)
+    (path / 'hk/ro/RoUtil.h').write_text(mock)
+    (path / 'test.cpp').write_text(driver.replace('ID100', ids['100']).replace('ID130', ids['130']))
+    exe = path / 'test'
+    subprocess.run(['c++', '-std=c++20', '-I', path, '-I', root / 'include',
+                    root / 'src/compat/GameVersion.cpp', path / 'test.cpp', '-o', exe], check=True)
+    subprocess.run([exe], check=True)
+print('Game version and boot hook checks passed')

@@ -4,6 +4,7 @@
     Head to src/devgui/DevGuiManager.h to get started!
 */
 
+#include "compat/GameVersion.h"
 #include "hk/gfx/ImGuiBackendNvn.h"
 #include "hk/hook/Replace.h"
 #include "hk/hook/Trampoline.h"
@@ -448,7 +449,56 @@ HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void 
     orig(seq);
 };
 
+namespace {
+// Keep the V100 heap, GUI and nested hook installers out of the boot probe.
+HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> void {
+    orig(system);
+};
+
+struct BootHook130 {
+    uintptr_t offset;
+    uint32_t original;
+    uintptr_t (*resolve)();
+    void (*install)(uintptr_t);
+};
+
+void installBootHooks130() {
+    static constexpr BootHook130 hooks[] = {
+        {0x4e1720, 0xd10303ff,
+         [] { return hk::util::lookupSymbol<"_ZN10GameSystem4initEv">(); },
+         [](uintptr_t address) { GameSystemInit130.installAtPtr(address); }},
+    };
+
+    const auto text = hk::ro::getMainModule()->text();
+    const auto self = hk::ro::getSelfModule()->text();
+    for (const auto& hook : hooks) {
+        if (text.size() < hook.offset + sizeof(uint32_t))
+            return;
+        const auto address = text.start() + hook.offset;
+        // Both the hook and its static backup live in our text. Require a
+        // single A64 B in both directions so only the verified word changes.
+        constexpr uintptr_t reach = 1u << 27;
+        if (self.start() + reach <= address + 4 || address + reach <= self.end())
+            return;
+        if (hook.resolve() != address || *reinterpret_cast<const uint32_t*>(address) != hook.original)
+            return;
+    }
+    for (const auto& hook : hooks)
+        hook.install(text.start() + hook.offset);
+}
+} // namespace
+
 extern "C" void hkMain() {
+    switch (compat::detectGameVersion()) {
+    case compat::GameVersion::Unknown:
+        return;
+    case compat::GameVersion::V130:
+        installBootHooks130();
+        return;
+    case compat::GameVersion::V100:
+        break;
+    }
+
     GameSystemInit.installAtSym<"_ZN10GameSystem4initEv">();
     DrawMainHook.installAtSym<"_ZN10GameSystem8drawMainEv">();
     ReplaceSeadPrint.installAtSym<"_ZN4sead6system5PrintEPKcz">();
