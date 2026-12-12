@@ -5,6 +5,11 @@
 
 #include "hk/hook/InstrUtil.h"
 #include "hk/hook/Trampoline.h"
+#ifdef LUNAKIT_TAS_DETERMINISM
+#include "hk/svc/cpu.h"
+#include "hk/util/Context.h"
+#include "al/Library/Camera/CameraUtil.h"
+#endif
 #include "sead/heap/seadFrameHeap.h"
 #include "sead/heap/seadHeapMgr.h"
 #include "sead/stream/seadRamStream.h"
@@ -384,6 +389,134 @@ void logEntryDifference(const SceneEntry& e) {
                 current.checkpoint.value, current.checkpointStage.value, current.warpObj.value);
 }
 
+#ifdef LUNAKIT_TAS_DETERMINISM
+// init-rng compares the state *at movement entry*, before restorePlayback
+// copies it. Trace only the remaining interval, on the movement thread.
+struct MovementTrace {
+    static constexpr unsigned maxSites = 64, depth = 8;
+    struct Path {
+        u32 pc[depth]; // main call sites, innermost first: getU32, al wrapper, requesters
+        bool operator==(const Path&) const = default;
+    };
+    struct Site {
+        Path path;
+        unsigned count;
+    } sites[maxSites];
+    unsigned used, draws, dropped;
+    u8 order[1024];
+    bool hooked;
+    const char* nerve;
+    sead::Vector3f pos, at;
+
+    unsigned find(const Path& path) const {
+        for (unsigned i = 0; i < used; ++i)
+            if (sites[i].path == path)
+                return i;
+        return used;
+    }
+
+    void record(const Path& path) {
+        const unsigned i = find(path);
+        if (draws < sizeof(order))
+            order[draws] = i;
+        ++draws;
+        if (i == maxSites) {
+            ++dropped;
+            return;
+        }
+        if (i == used)
+            sites[used++] = {path, 0};
+        ++sites[i].count;
+    }
+
+    void compare(const MovementTrace& ref, const u32* start) const {
+        unsigned prefix = 0;
+        while (prefix < draws && prefix < ref.draws && prefix < sizeof(order)) {
+            const unsigned a = order[prefix], b = ref.order[prefix];
+            if (a >= used || b >= ref.used || sites[a].path != ref.sites[b].path)
+                break;
+            ++prefix;
+        }
+        Logger::log("Rewind: rng movement hook=%d/%d draws=%u/%u dropped=%u/%u prefix=%u "
+                    "start=%08x,%08x,%08x,%08x nerve=%s/%s\n",
+                    hooked, ref.hooked, draws, ref.draws, dropped, ref.dropped, prefix,
+                    start[0], start[1], start[2], start[3], nerve ? nerve : "-", ref.nerve ? ref.nerve : "-");
+        Logger::log("Rewind: rng camera pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g at=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
+                    pos.x, pos.y, pos.z, ref.pos.x, ref.pos.y, ref.pos.z,
+                    at.x, at.y, at.z, ref.at.x, ref.at.y, ref.at.z);
+        // Include the first difference even if two consumers just traded places.
+        auto report = [&](const Path& path) {
+            const unsigned a = find(path), b = ref.find(path);
+            const unsigned n = a < used ? sites[a].count : 0, m = b < ref.used ? ref.sites[b].count : 0;
+            const bool here = prefix < sizeof(order) && prefix < draws && order[prefix] == a && a < used;
+            const bool there = prefix < sizeof(order) && prefix < ref.draws && ref.order[prefix] == b && b < ref.used;
+            if (n != m || here || there) {
+                const auto& p = path.pc;
+                Logger::log("Rewind: rng count=%u/%u first-diff=%d/%d bl=%x,%x,%x,%x,%x,%x,%x,%x\n",
+                            n, m, here, there, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+            }
+        };
+        for (unsigned i = 0; i < used; ++i)
+            report(sites[i].path);
+        for (unsigned i = 0; i < ref.used; ++i)
+            if (find(ref.sites[i].path) == used)
+                report(ref.sites[i].path);
+    }
+};
+
+MovementTrace movementTrace;
+std::atomic<void*> movementThread{nullptr};
+uintptr_t randomOffset;
+
+HkTrampoline traceDraw = [](TrampolineStatic(), void* self) -> u32 {
+    const auto value = orig(self);
+    if (movementThread.load(std::memory_order_acquire) == hk::svc::getTLSPtr() && self == TasRandom::state()) {
+        MovementTrace::Path path{};
+        unsigned depth = 0;
+        const auto size = hk::ro::getMainModule()->text().size();
+        hk::util::visitReturnAddresses([&](uintptr_t lr, int) {
+            const auto pc = lr - 4 - TasRandom::base;
+            if (pc < size && depth < MovementTrace::depth)
+                path.pc[depth++] = pc;
+        }, MovementTrace::depth + 2);
+        movementTrace.record(path);
+    }
+    return value;
+};
+
+void endMovementTrace() {
+    movementThread.store(nullptr, std::memory_order_release);
+    if (traceDraw.isInstalled() && traceDraw.uninstall().failed())
+        movementTrace.hooked = false;
+}
+
+void beginMovementTrace() {
+    movementTrace = {};
+    if (auto* scene = tryGetStageScene()) {
+        auto* keeper = scene->getNerveKeeper();
+        if (const auto* nerve = keeper ? keeper->getCurrentNerve() : nullptr)
+            movementTrace.nerve = typeid(*nerve).name();
+        const auto& camera = al::getLookAtCamera(scene, 0);
+        movementTrace.pos = camera.mPos;
+        movementTrace.at = camera.mAt;
+    }
+    // Identical leaf on both builds. Never displace another mod's hook.
+    constexpr u32 getU32[] = {0x29402408, 0x4a082d08, 0xb9000009, 0x29412809, 0x4a482108, 0x4a0a0108,
+                              0x4a4a4d08, 0x2900a809, 0xb9000c08, 0x2a0803e0, 0xd65f03c0};
+    const auto* module = hk::ro::getMainModule();
+    const auto pc = TasRandom::base + randomOffset;
+    const auto code = hk::ro::getSelfModule()->text();
+    // Level-1 trampolines need a direct branch in both directions.
+    if (randomOffset + sizeof(getU32) > module->text().size() ||
+        code.end() > pc + 0x8000000 || pc + 4 >= code.start() + 0x8000000 ||
+        memcmp(reinterpret_cast<const void*>(pc), getU32, sizeof(getU32)) ||
+        traceDraw.installAtOffset(module, randomOffset).failed())
+        return;
+    movementTrace.hooked = true;
+    movementThread.store(hk::svc::getTLSPtr(), std::memory_order_release);
+}
+#endif
+
 struct PadState {
     sead::BitFlag32 hold, trigger, release, repeat;
     decltype(al::NpadController::mPadHoldCounts) counts;
@@ -467,6 +600,9 @@ const char* saveError(const u8* data) {
 struct STAS::Snapshot {
     SceneEntry entry;
     Temporary temporary;
+#ifdef LUNAKIT_TAS_DETERMINISM
+    MovementTrace trace;
+#endif
     struct Observation {
         s64 frame;
         u64 cursor;
@@ -535,6 +671,9 @@ struct STAS::Snapshot {
 };
 
 void STAS::clearCheckpoints() {
+#ifdef LUNAKIT_TAS_DETERMINISM
+    endMovementTrace();
+#endif
     seedPending.store(false, std::memory_order_release);
     mFirstMovement = nullptr;
     mCheckpoints.clear(&history);
@@ -688,8 +827,12 @@ bool STAS::captureCheckpoint(bool first) {
         s.pads[i].read(pad);
     }
     memcpy(s.random, random, sizeof(s.random));
-    if (first)
+    if (first) {
         mFirstMovement = &s;
+#ifdef LUNAKIT_TAS_DETERMINISM
+        beginMovementTrace();
+#endif
+    }
     Logger::log("TAS checkpoint frame=%u stage=%s scenario=%d start=%s placement=%s warp=%d bytes=%u first=%d\n",
                 point->frame, current.stage.value, current.scenario, current.start.value, current.placement.value,
                 current.warp, len, first);
@@ -848,12 +991,19 @@ bool STAS::restorePlayback() {
         mFirstMovement = &s;
     }
     memcpy(random, s.random, sizeof(s.random));
+#ifdef LUNAKIT_TAS_DETERMINISM
+    if (s.sceneStart)
+        beginMovementTrace();
+#endif
     return true;
 }
 
 // One sample after the original movement, one after each replay. Store no
 // actor pointers. Compare raw floats so even a subpixel difference is visible.
 void STAS::finishFirstMovement() {
+#ifdef LUNAKIT_TAS_DETERMINISM
+    endMovementTrace();
+#endif
     auto& s = *mFirstMovement;
     mFirstMovement = nullptr;
     auto* random = TasRandom::state();
@@ -869,6 +1019,9 @@ void STAS::finishFirstMovement() {
         samplePlayerDetail(player, now.velocity, now.nerve);
     }
     if (!s.recorded) {
+#ifdef LUNAKIT_TAS_DETERMINISM
+        s.trace = movementTrace;
+#endif
         s.after = now;
         s.recorded = true;
         return;
@@ -891,10 +1044,17 @@ void STAS::finishFirstMovement() {
                 now.velocity.x, now.velocity.y, now.velocity.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
                 now.nerve ? now.nerve : "-", ref.nerve ? ref.nerve : "-");
     logEntryDifference(s.entry);
+#ifdef LUNAKIT_TAS_DETERMINISM
+    if (memcmp(now.random, ref.random, sizeof(now.random)))
+        movementTrace.compare(s.trace, s.random);
+#endif
 }
 
 bool STAS::installCheckpointHooks(bool v130) {
     TasRandom::init(v130);
+#ifdef LUNAKIT_TAS_DETERMINISM
+    randomOffset = v130 ? 0x96a200 : 0x7620fc;
+#endif
     layout = v130 ? &compat::layout130 : &compat::layout100;
     // exeDestroy checks world warp twice. Force old stage resources to be
     // disposed on the first check. Only swap data at the second, after

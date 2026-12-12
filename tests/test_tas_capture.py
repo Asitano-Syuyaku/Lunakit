@@ -27,14 +27,17 @@ program = r'''
 #include <cstring>
 #include <cstdint>
 #include <string>
+#include <typeinfo>
 #include "smo-tas/Rewind.h"
 #define LK_SCOPE(name)
 using u8=unsigned char;using u32=unsigned;using s64=long long;using u64=unsigned long long;
 struct Logger {
     static inline int calls;
     static inline std::string last;
+    static inline std::vector<std::string> trace;
     template<class... Args> static void log(const char* fmt,Args... args) {
         char text[512]; std::snprintf(text,sizeof(text),fmt,args...); last=text; ++calls;
+        if(last.starts_with("Rewind: rng "))trace.push_back(last);
     }
 };
 constexpr unsigned MiB=1024*1024;
@@ -96,7 +99,12 @@ struct DevGuiManager {
 };
 namespace al {
 sead::Heap* getSceneHeap(){return sead::sceneHeap;}
-struct Scene{} stage,old;
+struct Scene {
+    Scene* getNerveKeeper(){return this;}
+    Scene* getCurrentNerve(){return this;}
+    sead::Vector3f mPos{},mAt{};
+} stage,old;
+const Scene& getLookAtCamera(Scene* scene,int){return *scene;}
 void setNerve(void*,int*){}
 struct PadGyroAddon {bool enabled;sead::Vector3f mAngularVelocity,mAngle,mSide,mUp,mFront;};
 struct NpadController {
@@ -193,6 +201,47 @@ struct GhostManager {static GhostManager* instance(){static GhostManager g;retur
  bool isRecording(){return false;}void setNerveRecordEnd(){}};
 struct {int Update;} NrvSTAS;
 auto* tryGetStageScene(){return &al::stage;}
+#ifdef LUNAKIT_TAS_DETERMINISM
+// Exercise the real trace boundary with simulated main text, callers and TLS.
+u32 textWords[11];
+namespace TasRandom {uintptr_t base=reinterpret_cast<uintptr_t>(textWords);}
+namespace hk::ro {
+struct Module {
+    auto text()const{return *this;}
+    auto size()const{return 0xc00000;}
+    auto start()const{return TasRandom::base;}
+    auto end()const{return start()+size();}
+} module;
+auto getMainModule(){return &module;}
+auto getSelfModule(){return &module;}
+}
+namespace hk::svc {int thread;void* getTLSPtr(){return &thread+thread;}}
+namespace hk::util {
+u32 caller;
+void visitReturnAddresses(auto visit,int) {
+    visit(TasRandom::base-16,0);
+    visit(TasRandom::base+0x692f40,1);
+    visit(TasRandom::base+caller+4,2);
+}
+}
+u32 orig(void* state) {
+    auto* w=static_cast<u32*>(state);
+    u32 t=w[0]^(w[0]<<11);
+    w[0]=w[1];w[1]=w[2];w[2]=w[3];
+    return w[3]=w[3]^(w[3]>>19)^t^(t>>8);
+}
+#define TrampolineStatic() int
+struct HkTrampoline {
+    u32 (*invoke)(int,void*);
+    bool active=false;
+    HkTrampoline(auto f):invoke(f){}
+    bool isInstalled(){return active;}
+    struct Result {bool failed(){return false;}};
+    Result installAtOffset(const hk::ro::Module*,uintptr_t){assert(!active);active=true;return {};}
+    Result uninstall(){assert(active);active=false;return {};}
+};
+''' + between(source, "struct MovementTrace {", "#endif") + r'''
+#endif
 struct STAS {
 ''' + between(header,"    struct Snapshot;", "    bool restoreGame(") + r'''
     Script* mScript=&script; s64 mCurFrame=-1,mNextFrame=-1;u64 mPrevButtons[2]{};
@@ -226,6 +275,75 @@ struct STAS {
     source, "bool STAS::restorePlayback()", "bool STAS::installCheckpointHooks") + "\n".join(
         method(signature) for signature in ["void STAS::stageInitialized(", "bool STAS::resolvePendingStart(",
             "void STAS::beginSeek()", "void STAS::cancelRewind()", "void STAS::exeUpdate()"]) + r'''
+
+#ifdef LUNAKIT_TAS_DETERMINISM
+void rngBoundary(){
+    STAS t;
+    t.mCurFrame=4057;
+    assert(t.captureCheckpoint(false) && !traceDraw.active);
+    beginMovementTrace();
+    assert(!traceDraw.active); // unexpected instructions
+    ''' + between(source, "constexpr u32 getU32[]", "    const auto* module = hk::ro::getMainModule();") + r'''
+    memcpy(textWords,getU32,sizeof(textWords));
+    // Synthetic split at draw 580. The two terminal states are from frame 4058.
+    u32 start[]={0xd84a7fde,0xad85326e,0xac32a4a1,0xcfdd7311};
+    memcpy(TasRandom::rng,start,sizeof(start));
+    assert(t.captureCheckpoint(true) && traceDraw.active);
+    auto* point=t.mCheckpoints.atOrBefore(4058);
+    auto draw=[&](unsigned caller){
+        hk::util::caller=caller;
+        const auto result=traceDraw.invoke(0,TasRandom::rng);
+        assert(result==TasRandom::rng[3]);
+    };
+    u32 local[]={1,2,3,4};
+    traceDraw.invoke(0,local);
+    hk::svc::thread=1;draw(0x333);hk::svc::thread=0;
+    assert(!movementTrace.draws);
+    memcpy(TasRandom::rng,start,sizeof(start));
+    auto finish=[&]{
+        t.mCurFrame=4058;
+        t.finishFirstMovement();
+        assert(!traceDraw.active && !t.mFirstMovement);
+    };
+    for(auto id:{0x100,0x200,0x100,0x200})draw(id);
+    finish();
+    auto& ref=point->state.trace;
+    assert(ref.draws==4 && ref.used==2 && ref.sites[0].count==2 && Logger::trace.empty());
+    const u32 expected[]={0x44e251bb,0xc0700d0b,0xf95eae08,0xdd3f0fc9};
+    assert(!memcmp(TasRandom::rng,expected,sizeof(expected)));
+    for(int extra:{9,9,0}){
+        memcpy(TasRandom::rng,start,sizeof(start));
+        t.mResume=point;
+        assert(t.restorePlayback() && traceDraw.active && point->state.initMatched);
+        for(auto id:{0x100,0x200,0x100,0x200})draw(id);
+        for(int i=0;i<extra;++i)draw(0x300);
+        finish();
+        assert(ref.draws==4);
+        if(extra){
+            const u32 replay[]={0x60236b99,0x44c4ab7d,0x65b1ee72,0xbcc4a5ac};
+            assert(!memcmp(TasRandom::rng,replay,sizeof(replay)));
+            assert(Logger::trace.size()==3);
+            assert(Logger::trace[0].find("hook=1/1 draws=13/4 dropped=0/0 prefix=4")!=std::string::npos);
+            assert(Logger::trace[2].find("count=9/0 first-diff=1/0 bl=692f3c,300,")!=std::string::npos);
+            Logger::trace.clear();
+        }else assert(Logger::trace.empty());
+    }
+    MovementTrace swapped{};
+    for(auto id:{1,0,1,0})swapped.record(ref.sites[id].path);
+    swapped.compare(ref,start);
+    assert(Logger::trace.size()==4 && Logger::trace[0].find("prefix=0")!=std::string::npos);
+    assert(Logger::trace[2].find("count=2/2 first-diff=1/0")!=std::string::npos);
+    assert(Logger::trace[3].find("count=2/2 first-diff=0/1")!=std::string::npos);
+    MovementTrace full{};
+    for(unsigned i=0;i<1100;++i)full.record({{i+1}});
+    full.record({{1}});
+    assert(full.draws==1101 && full.dropped==1036 && full.sites[0].count==2);
+    full.compare(full,start);
+    assert(t.restorePlayback() && traceDraw.active);
+    t.clearCheckpoints();
+    assert(!traceDraw.active && !t.mFirstMovement);
+}
+#endif
 
 // Use the actual start gate, snapshot, cursor, input injection, pad restore
 // and first-movement comparison on a boundary with a held input and motion.
@@ -342,10 +460,14 @@ int main(){
     assert(t.mCheckpoints.atOrBefore(4000)->frame==0);
     t.clearCheckpoints();assert(history.room==initial);
     Writer::len=111916;boundary();
+#ifdef LUNAKIT_TAS_DETERMINISM
+    rngBoundary();
+#endif
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
     exe = Path(directory) / 'capture'
-    subprocess.run(['clang++', '-std=c++20', '-fsanitize=address,undefined', '-I', root / 'include',
-                    '-x', 'c++', '-', '-o', exe], input=program, text=True, check=True)
-    subprocess.run([exe], check=True)
+    for flags in ([], ['-DLUNAKIT_TAS_DETERMINISM=1']):
+        subprocess.run(['clang++', '-std=c++20', '-fsanitize=address,undefined', *flags, '-I', root / 'include',
+                        '-x', 'c++', '-', '-o', exe], input=program, text=True, check=True)
+        subprocess.run([exe], check=True)

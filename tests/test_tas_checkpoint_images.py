@@ -1,5 +1,6 @@
 """Check both entry hooks and the new save imports against local game images."""
 from pathlib import Path
+import re
 from struct import unpack_from
 
 root = Path(__file__).resolve().parents[1]
@@ -21,6 +22,9 @@ starts = [
     (0x742ce4, 0x953e80, 0xf81b0ff9, 0xf81b0ff9),
 ]
 assert [int(value, 16) for value in imports.values()] == [entry[1] for entry in starts]
+fingerprint = source.split("constexpr u32 getU32[] = {", 1)[1].split("}", 1)[0]
+get_u32 = tuple(int(value, 16) for value in re.findall(r"0x[0-9a-f]+", fingerprint))
+assert len(get_u32) == 11 and "randomOffset = v130 ? 0x96a200 : 0x7620fc;" in source
 for i, version in enumerate((100, 130)):
     path = root.parent / f"Lunakit/build-hakkun/port130/images/main{version}-flat.bin"
     if not path.exists():
@@ -30,6 +34,20 @@ for i, version in enumerate((100, 130)):
 
     def word(pc):
         return unpack_from("<I", image, pc)[0]
+
+    # Trace a full caller chain through an al wrapper, not just the shared
+    # getU32 call. The saved LR in the wrapper identifies the consumer.
+    rng = (0x7620fc, 0x96a200)[i]
+    assert unpack_from("<11I", image, rng) == get_u32
+    wrapper = (0x9228a0, 0x692f20)[i]  # al::getRandom(int)
+    assert word(wrapper + 4) == 0xa9017bfd and word(wrapper + 8) == 0x910043fd
+    for call, target in [
+        ((0x9228bc, 0x692f3c)[i], rng),
+        ((0x4a4ddc, 0x444e88)[i], wrapper),  # BirdGatheringSpotDirector::execute
+        ((0xa98b54, 0x76e59c)[i], wrapper),  # SeRequest::setNew
+        ((0xa98b88, 0x76e5c8)[i], wrapper),
+    ]:
+        assert word(call) == 0x94000000 | ((target - call) // 4 & 0x3ffffff), hex(call)
 
     for entry in starts:
         assert word(entry[i]) == entry[i+2], hex(entry[i])
