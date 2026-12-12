@@ -1,6 +1,10 @@
 #include "devgui/windows/WindowEditor.h"
 
+#include <iterator>
+
 #include "hk/ro/RoUtil.h"
+
+#include "compat/GameVersion.h"
 
 #include "devgui/DevGuiManager.h"
 #include "devgui/categories/CategoryBase.h"
@@ -15,14 +19,24 @@
 
 namespace {
 
-// SMO 1.0.0 GrowFlowerPot calls to sead::DateTime::diff.
-constexpr struct {
+struct SeedGrowthSite {
     ptr offset;
     u32 original;
-} cSeedGrowthSites[] = {
+};
+
+// SMO 1.0.0 GrowFlowerPot calls to sead::DateTime::diff.
+constexpr SeedGrowthSite cSeedGrowthSites100[] = {
     {0x28e960, 0x941358e3},  // initAfterPlacement
     {0x28ede4, 0x941357c2},  // calcGrowLevelFromImplantTime
     {0x290634, 0x941351ae},  // calcGrowLevelTargetLocal
+};
+
+// SMO 1.3.0 has only these two calls to sead::DateTime::diff (0x96bef0) in the
+// whole executable, both in GrowFlowerPot: initAfterPlacement and the per-frame
+// grow level, which absorbed 1.0.0's calcGrowLevelFromImplantTime.
+constexpr SeedGrowthSite cSeedGrowthSites130[] = {
+    {0x25c428, 0x941c3eb2},  // initAfterPlacement
+    {0x25df18, 0x941c37f6},  // grow level
 };
 
 constexpr u32 cInstantElapsed = 0xd2a80000;  // mov x0, #0x40000000 (2^30 seconds)
@@ -30,22 +44,22 @@ constexpr u32 cInstantElapsed = 0xd2a80000;  // mov x0, #0x40000000 (2^30 second
 bool setInstantSeedGrowth(bool enabled) {
     const auto* module = hk::ro::getMainModule();
     const auto text = module->text();
-    for (const auto& site : cSeedGrowthSites) {
-        const u32 expected = enabled ? site.original : cInstantElapsed;
-        if (site.offset + sizeof(u32) > text.size() ||
-            *reinterpret_cast<const u32*>(text.start() + site.offset) != expected)
+    const bool v130 = compat::isV130();
+    const SeedGrowthSite* begin = v130 ? cSeedGrowthSites130 : cSeedGrowthSites100;
+    const SeedGrowthSite* end = v130 ? std::end(cSeedGrowthSites130) : std::end(cSeedGrowthSites100);
+    for (const auto* site = begin; site != end; ++site) {
+        const u32 expected = enabled ? site->original : cInstantElapsed;
+        if (site->offset + sizeof(u32) > text.size() ||
+            *reinterpret_cast<const u32*>(text.start() + site->offset) != expected)
             return false;
     }
 
-    for (const auto& site : cSeedGrowthSites) {
-        if (module->writeRo(site.offset, enabled ? cInstantElapsed : site.original).succeeded())
+    for (const auto* site = begin; site != end; ++site) {
+        if (module->writeRo(site->offset, enabled ? cInstantElapsed : site->original).succeeded())
             continue;
 
-        for (const auto& previous : cSeedGrowthSites) {
-            if (previous.offset == site.offset)
-                break;
-            module->writeRo(previous.offset, enabled ? previous.original : cInstantElapsed);
-        }
+        for (const auto* previous = begin; previous != site; ++previous)
+            module->writeRo(previous->offset, enabled ? previous->original : cInstantElapsed);
         return false;
     }
     return true;
@@ -83,6 +97,6 @@ WindowEditor::WindowEditor(DevGuiManager* parent, const char* winName, bool isAc
     createCategory<CategoryWarp>("Warp", "Save warp positions for player");
     createCategory<CategoryOutfit>("Outfit", "Change player's outfit quickly");
     createCategory<CategoryHomeShip>("Ship", "Edit Odyssey ship progression");
-    if (hk::ro::getMainModule()->isVersion("100"))
+    if (compat::isV100() || compat::isV130())
         createCategory<CategorySeeds>("Seeds", "Skip the growth timer for planted seeds");
 }
