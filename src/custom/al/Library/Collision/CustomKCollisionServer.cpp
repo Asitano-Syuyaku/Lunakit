@@ -1,3 +1,5 @@
+#include "custom/Hook130.h"
+#include "compat/v130/Reimpl.h"
 #include <nvn/nvn_CppMethods.h>
 #include <nvn/nvn_FuncPtrInline.h>
 
@@ -44,63 +46,89 @@ namespace al {
 CustomKCollisionServer::CustomKCollisionServer() {}
 
 void CustomKCollisionServer::initRender() {
-    u32 vertexMaxNum = 0;
+    // Select the KCL accessors once per server, outside the triangle loop.
+    auto build = [this]<bool V130>() {
+        auto triangleCount = [this](const KCPrismHeader* h) {
+            if constexpr (V130)
+                return compat::v130::getTriangleNum(this, h);
+            else
+                return getTriangleNum(h);
+        };
+        auto prism = [this](unsigned i, const KCPrismHeader* h) -> const KCPrismData& {
+            if constexpr (V130)
+                return compat::v130::getPrismData(this, i, h);
+            else
+                return getPrismData(i, h);
+        };
+        auto vertex = [this](unsigned i, const KCPrismHeader* h) -> const sead::Vector3f& {
+            if constexpr (V130)
+                return compat::v130::getVertexData(this, i, h);
+            else
+                return getVertexData(i, h);
+        };
 
-    for (const auto& model : mModelsData)
-        vertexMaxNum += getTriangleNum(&model) * 3;
+        u32 vertexMaxNum = 0;
 
-    // Buffers
-    auto vtxData = mVertexData.alloc(vertexMaxNum, nullptr);
+        for (const auto& model : mModelsData)
+            vertexMaxNum += triangleCount(&model) * 3;
 
-    // Vertex Attribute
-    mVertexStream.setUpBuffer(mVertexData, sizeof(Vertex), sizeof(Vertex) * vertexMaxNum);
-    mVertexStream.setUpStream(0, agl::VertexStreamFormat::RGB32F, offsetof(Vertex, position));
-    mVertexStream.setUpStream(1, agl::VertexStreamFormat::RGB32F, offsetof(Vertex, normal));
-    mVertexStream.setUpStream(2, agl::VertexStreamFormat::R32F, offsetof(Vertex, edgeDistance));
+        // Buffers
+        auto vtxData = mVertexData.alloc(vertexMaxNum, nullptr);
 
-    mVertexAttribute.create(1, nullptr);
-    mVertexAttribute.setVertexStream(0, &mVertexStream, 0);
-    mVertexAttribute.setVertexStream(1, &mVertexStream, 1);
-    mVertexAttribute.setVertexStream(2, &mVertexStream, 2);
-    mVertexAttribute.setUp();
+        // Vertex Attribute
+        mVertexStream.setUpBuffer(mVertexData, sizeof(Vertex), sizeof(Vertex) * vertexMaxNum);
+        mVertexStream.setUpStream(0, agl::VertexStreamFormat::RGB32F, offsetof(Vertex, position));
+        mVertexStream.setUpStream(1, agl::VertexStreamFormat::RGB32F, offsetof(Vertex, normal));
+        mVertexStream.setUpStream(2, agl::VertexStreamFormat::R32F, offsetof(Vertex, edgeDistance));
 
-    // Uniform Block
-    mUniformBlock = al::createUniformBlock(sUniformLayout.data(), sUniformLayout.size(), nullptr, 2);
+        mVertexAttribute.create(1, nullptr);
+        mVertexAttribute.setVertexStream(0, &mVertexStream, 0);
+        mVertexAttribute.setVertexStream(1, &mVertexStream, 1);
+        mVertexAttribute.setVertexStream(2, &mVertexStream, 2);
+        mVertexAttribute.setUp();
 
-    // Data
-    auto* vtx = vtxData.getData();
-    mVertexNum = 0;
+        // Uniform Block
+        mUniformBlock = al::createUniformBlock(sUniformLayout.data(), sUniformLayout.size(), nullptr, 2);
 
-    for (const auto& model : mModelsData) {
-        for (s32 i = 0; i < getTriangleNum(&model); i++) {
-            const auto& data = getPrismData(i, &model);
+        // Data
+        auto* vtx = vtxData.getData();
+        mVertexNum = 0;
 
-            auto& origin = getVertexData(data.posIndex, &model);
-            auto& faceNormal = getFaceNormal(&data, &model);
-            auto& edgeNormal1 = getEdgeNormal1(&data, &model);
-            auto& edgeNormal2 = getEdgeNormal2(&data, &model);
-            auto& edgeNormal3 = getEdgeNormal3(&data, &model);
+        for (const auto& model : mModelsData) {
+            for (s32 i = 0; i < triangleCount(&model); i++) {
+                const auto& data = prism(i, &model);
 
-            sead::Vector3f cross1, cross2, cross3;
-            cross1.setCross(edgeNormal1, faceNormal);
-            cross2.setCross(edgeNormal2, faceNormal);
-            cross3.setCross(edgeNormal3, faceNormal);
+                auto& origin = vertex(data.posIndex, &model);
+                auto& faceNormal = getFaceNormal(&data, &model);
+                auto& edgeNormal1 = getEdgeNormal1(&data, &model);
+                auto& edgeNormal2 = getEdgeNormal2(&data, &model);
+                auto& edgeNormal3 = getEdgeNormal3(&data, &model);
 
-            sead::Vector3f posA = origin;
-            sead::Vector3f posB = origin + cross2 * (data.length / cross2.dot(edgeNormal3));
-            sead::Vector3f posC = origin + cross1 * (data.length / cross1.dot(edgeNormal3));
+                sead::Vector3f cross1, cross2, cross3;
+                cross1.setCross(edgeNormal1, faceNormal);
+                cross2.setCross(edgeNormal2, faceNormal);
+                cross3.setCross(edgeNormal3, faceNormal);
 
-            f32 edgeDistA = (posA - posB).cross(cross3).length();
-            f32 edgeDistB = (posB - posC).cross(cross1).length();
-            f32 edgeDistC = (posC - posA).cross(cross2).length();
+                sead::Vector3f posA = origin;
+                sead::Vector3f posB = origin + cross2 * (data.length / cross2.dot(edgeNormal3));
+                sead::Vector3f posC = origin + cross1 * (data.length / cross1.dot(edgeNormal3));
 
-            // Nudge slightly to avoid Z-fighting
-            constexpr f32 nudge = 1.0f;
-            vtx[mVertexNum++] = Vertex(posA + faceNormal * nudge, faceNormal, edgeDistA);
-            vtx[mVertexNum++] = Vertex(posB + faceNormal * nudge, faceNormal, edgeDistB);
-            vtx[mVertexNum++] = Vertex(posC + faceNormal * nudge, faceNormal, edgeDistC);
+                f32 edgeDistA = (posA - posB).cross(cross3).length();
+                f32 edgeDistB = (posB - posC).cross(cross1).length();
+                f32 edgeDistC = (posC - posA).cross(cross2).length();
+
+                // Nudge slightly to avoid Z-fighting
+                constexpr f32 nudge = 1.0f;
+                vtx[mVertexNum++] = Vertex(posA + faceNormal * nudge, faceNormal, edgeDistA);
+                vtx[mVertexNum++] = Vertex(posB + faceNormal * nudge, faceNormal, edgeDistB);
+                vtx[mVertexNum++] = Vertex(posC + faceNormal * nudge, faceNormal, edgeDistC);
+            }
         }
-    }
+    };
+    if (compat::isV130())
+        build.operator()<true>();
+    else
+        build.operator()<false>();
 }
 
 void CustomKCollisionServer::draw(agl::DrawContext* context, const agl::ShaderProgram* shader, const al::CollisionParts* parts) const {
@@ -130,3 +158,10 @@ void CustomKCollisionServer::installHooks() {
 }
 
 }  // namespace al
+
+bool lunakit::detail::installServer130() {
+    static_assert(sizeof(al::CustomKCollisionServer) == 0x398);
+    return compat::applyPatch130(3) &&
+           compat::applyPatch130(4, reinterpret_cast<uintptr_t>(&al::CustomKCollisionServer_ctor)) &&
+           hookAt(5, al::hookKCollisionServerInit);
+}

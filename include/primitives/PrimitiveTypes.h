@@ -10,6 +10,8 @@
 #include "al/Library/Rail/Rail.h"
 #include "al/Project/Rail/BezierCurve.h"
 
+namespace sead { class PrimitiveRenderer; }
+
 enum PrimitiveTypes {
     PRIM_NONE = -1,
     PRIM_POINT,
@@ -30,6 +32,7 @@ public:
     virtual ~PrimitiveTypeBase() = default;
 
     virtual void render() = 0;
+    virtual void render130(sead::PrimitiveRenderer*) = 0;
 
     PrimitiveTypes getType() { return mType; }
 
@@ -52,6 +55,10 @@ public:
     sead::Color4f mColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeLine : public PrimitiveTypeBase {
@@ -72,6 +79,10 @@ public:
     sead::Color4f mColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeAxis : public PrimitiveTypeBase {
@@ -87,6 +98,10 @@ public:
     float mSize;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeBox : public PrimitiveTypeBase {
@@ -107,6 +122,10 @@ public:
     sead::Color4f mFillColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeArea : public PrimitiveTypeBase {
@@ -124,6 +143,10 @@ public:
     sead::Color4f mFillColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeTriangle : public PrimitiveTypeBase {
@@ -139,6 +162,10 @@ public:
     sead::Color4f mColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 enum HitSensorRenderTypes {
@@ -170,6 +197,10 @@ public:
     float mOpacity;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeHitSensorKeeper : public PrimitiveTypeBase {
@@ -191,6 +222,10 @@ public:
     int mSensorIdx;  // If this equals -1, draw all sensors!
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeBezierCurve : public PrimitiveTypeBase {
@@ -208,6 +243,10 @@ public:
     sead::Color4f mColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };
 
 class PrimitiveTypeRail : public PrimitiveTypeBase {
@@ -225,4 +264,8 @@ public:
     sead::Color4f mColor;
 
     void render() override;
+    void render130(sead::PrimitiveRenderer*) override;
+
+private:
+    template <bool V130> void draw(sead::PrimitiveRenderer* renderer);
 };

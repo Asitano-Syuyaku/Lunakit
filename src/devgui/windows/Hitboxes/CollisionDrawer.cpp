@@ -1,4 +1,5 @@
 #include "devgui/windows/Hitboxes/CollisionDrawer.h"
+#include "compat/GameVersion.h"
 
 #include "hk/hook/Trampoline.h"
 
@@ -62,6 +63,9 @@ static void drawCollisionWrapper() {
 }
 
 CollisionDrawer::CollisionDrawer() {
+    if (compat::isV130())
+        return;  // Installed by lunakit::installCollisionAndExecute130.
+
     mShader = SEAD_INSTANCE(ShaderHelper)->getShaderProgram("lkRenderCollision");
 
     hookEndInit.installAtSym<"_ZN2al12LiveActorKit7endInitEv">();

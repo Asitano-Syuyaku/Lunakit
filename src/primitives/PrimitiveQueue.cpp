@@ -1,7 +1,9 @@
 #include "primitives/PrimitiveQueue.h"
 
 #include "sead/gfx/seadCamera.h"
-#include "sead/gfx/seadPrimitiveRenderer.h"
+#include "compat/Layout.h"
+#include "compat/v130/GameFunctions.h"
+#include "compat/v130/Reimpl.h"
 #include "sead/heap/seadDisposer.h"
 #include "sead/heap/seadHeapMgr.h"
 
@@ -21,7 +23,13 @@
 PrimitiveQueue::PrimitiveQueue(sead::Heap* heap) {
     mHeap = heap;
     sead::ScopedCurrentHeapSetter setter(mHeap);
-    mRenderQueue.tryAllocBuffer(mMaxQueueSize, mHeap);
+    if (compat::isV130()) {
+        mDrawEntries = drawEntries<true>;
+        compat::v130::tryAllocBuffer(&mRenderQueue, mMaxQueueSize, mHeap, sizeof(void*));
+    } else {
+        mDrawEntries = drawEntries<false>;
+        mRenderQueue.tryAllocBuffer(mMaxQueueSize, mHeap);
+    }
 }
 
 void PrimitiveQueue::render() {
@@ -46,25 +54,45 @@ void PrimitiveQueue::render() {
 
     // getDrawInfo() is at same offset in both versions
     agl::DrawContext* drawContext = static_cast<HakoniwaSequence*>(seq)->getDrawInfo()->drawContext;
-    sead::PrimitiveRenderer* renderer = sead::PrimitiveRenderer::instance();
-    const sead::LookAtCamera* cam = &al::getLookAtCamera(curScene, 0);
-    const sead::Projection* proj = &al::getProjectionSead(curScene, 0);
-
-    renderer->mDrawer.setDrawContext(drawContext);
-    renderer->setCamera(*cam);
-    renderer->setProjection(*proj);
-    renderer->setModelMatrix(sead::Matrix34f::ident);
-
-    for (int i = 0; i < mRenderQueue.size(); ++i) {
-        renderer->begin();
-
-        auto* entry = mRenderQueue[i];
-        entry->render();
-        delete entry;
-
-        renderer->end();
-    }
+    mDrawEntries(*this, curScene, drawContext);
     mRenderQueue.clear();
+}
+
+template <bool V130>
+void PrimitiveQueue::drawEntries(PrimitiveQueue& queue, al::Scene* curScene, agl::DrawContext* drawContext) {
+    const auto& cam = al::getLookAtCamera(curScene, 0);
+    const auto& proj = al::getProjectionSead(curScene, 0);
+    sead::PrimitiveRenderer* renderer;
+    if constexpr (V130) {
+        using namespace compat::v130;
+        renderer = *game::bind<sead::PrimitiveRenderer**>(compat::layout130.PrimitiveRenderer_sInstance);
+        setDrawContext(&renderer->mDrawer, drawContext);
+        setCamera(renderer, cam);
+        // N3 n21, sead::Projection::getDeviceProjectionMatrix.
+        setProjection(renderer, proj, game::bind<DeviceMatrix>(0x967d30));
+        setModelMatrix(renderer, sead::Matrix34f::ident);
+    } else {
+        renderer = sead::PrimitiveRenderer::instance();
+        renderer->mDrawer.setDrawContext(drawContext);
+        renderer->setCamera(cam);
+        renderer->setProjection(proj);
+        renderer->setModelMatrix(sead::Matrix34f::ident);
+    }
+
+    for (int i = 0; i < queue.mRenderQueue.size(); ++i) {
+        auto* entry = queue.mRenderQueue[i];
+        if constexpr (V130) {
+            compat::v130::begin(renderer);
+            entry->render130(renderer);
+            delete entry;
+            compat::v130::end(renderer);
+        } else {
+            renderer->begin();
+            entry->render();
+            delete entry;
+            renderer->end();
+        }
+    }
 }
 
 void PrimitiveQueue::emptyQueue() {

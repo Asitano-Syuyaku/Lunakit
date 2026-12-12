@@ -1,3 +1,5 @@
+#include "custom/Hook130.h"
+#include "compat/v130/Reimpl.h"
 #include "helpers/ExecuteHelper.h"
 
 #include "hk/hook/Trampoline.h"
@@ -16,7 +18,8 @@ ExecuteHelper::ExecuteHelper() {
     mCustomDrawLists.allocBuffer(32, nullptr);
     mCustomUpdateLists.allocBuffer(32, nullptr);
 
-    installHooks();
+    if (!compat::isV130())
+        installHooks();
 }
 
 ExecuteHelper::~ExecuteHelper() {
@@ -176,22 +179,60 @@ HkTrampoline hookUpdateTableInit = [](TrampolineStatic(), al::ExecuteTableHolder
     }
 };
 
+// Both tables use capacity, count, entries in that order. Update's
+// PtrArray declaration reverses the two integers (610130, 610164).
+static bool hasRoom130(const void* holder, unsigned offset) {
+    struct Slot {
+        s32 capacity;
+        s32 count;
+        void* entries;
+    } slot;
+    __builtin_memcpy(&slot, static_cast<const unsigned char*>(holder) + offset, sizeof(slot));
+    return slot.entries && slot.count >= 0 && slot.count < slot.capacity;
+}
+
 static al::ExecutorListBase* registerCustomDrawList(al::ExecuteTableHolderDraw* table, const al::ExecuteOrder* order,
                                                     const al::ExecuteSystemInitInfo& initInfo) {
     if (const auto customList = SEAD_INSTANCE(ExecuteHelper)->findCustomDrawListCreator(order->executeGroup)) {
+        const bool v130 = compat::isV130();
+        if (v130) {
+            switch (customList->type) {
+            case ExecuteHelper::DrawListType::Actor:
+                if (!hasRoom130(table, 0x30))
+                    return nullptr;
+                break;
+            case ExecuteHelper::DrawListType::ActorModel:
+                if (!hasRoom130(table, 0x40))
+                    return nullptr;
+                break;
+            case ExecuteHelper::DrawListType::Layout:
+                if (!hasRoom130(table, 0x50))
+                    return nullptr;
+                break;
+            }
+        }
         auto* list = customList->createFunc(order, initInfo);
 
         switch (customList->type) {
         case ExecuteHelper::DrawListType::Actor:
-            table->registerExecutorListActor(reinterpret_cast<al::ExecutorListActorDraw*>(list));
+            if (v130)
+                compat::v130::registerExecutorListActor(table, reinterpret_cast<al::ExecutorListActorDraw*>(list));
+            else
+                table->registerExecutorListActor(reinterpret_cast<al::ExecutorListActorDraw*>(list));
             Logger::log("Created custom draw list '%s' for type Actor on table '%s'", order->executeGroup, table->getName());
             break;
         case ExecuteHelper::DrawListType::ActorModel:
-            table->registerExecutorListActorModel(reinterpret_cast<al::ExecutorListActorModelDrawBase*>(list));
+            if (v130)
+                compat::v130::registerExecutorListActorModel(table, reinterpret_cast<al::ExecutorListActorModelDrawBase*>(list));
+            else
+                table->registerExecutorListActorModel(reinterpret_cast<al::ExecutorListActorModelDrawBase*>(list));
             Logger::log("Created custom draw list '%s' for type ActorModel on table '%s'", order->executeGroup, table->getName());
             break;
         case ExecuteHelper::DrawListType::Layout:
-            table->registerExecutorListLayout(reinterpret_cast<al::ExecutorListLayoutDrawBase*>(list));
+            if (v130)
+                compat::v130::registerExecutorListLayout(table, reinterpret_cast<al::ExecutorListLayoutDrawBase*>(list));
+            else
+                table->registerExecutorListLayout(reinterpret_cast<al::ExecutorListLayoutDrawBase*>(list));
             Logger::log("Created custom draw list '%s' for type Layout on table '%s'", order->executeGroup, table->getName());
             break;
         }
@@ -204,15 +245,34 @@ static al::ExecutorListBase* registerCustomDrawList(al::ExecuteTableHolderDraw* 
 
 static al::ExecutorListBase* registerCustomUpdateList(al::ExecuteTableHolderUpdate* table, const al::ExecuteOrder* order) {
     if (const auto customList = SEAD_INSTANCE(ExecuteHelper)->findCustomUpdateListCreator(order->executeGroup)) {
+        const bool v130 = compat::isV130();
+        if (v130) {
+            switch (customList->type) {
+            case ExecuteHelper::UpdateListType::Actor:
+                if (!hasRoom130(table, 0x30))
+                    return nullptr;
+                break;
+            case ExecuteHelper::UpdateListType::Layout:
+                if (!hasRoom130(table, 0x40))
+                    return nullptr;
+                break;
+            }
+        }
         auto* list = customList->createFunc(order);
 
         switch (customList->type) {
         case ExecuteHelper::UpdateListType::Actor:
-            table->registerExecutorListActor(reinterpret_cast<al::ExecutorListActorExecuteBase*>(list));
+            if (v130)
+                compat::v130::registerExecutorListActor(table, reinterpret_cast<al::ExecutorListActorExecuteBase*>(list));
+            else
+                table->registerExecutorListActor(reinterpret_cast<al::ExecutorListActorExecuteBase*>(list));
             Logger::log("Created custom update list '%s' for type Actor on table '%s' ", order->executeGroup, table->getName());
             break;
         case ExecuteHelper::UpdateListType::Layout:
-            table->registerExecutorListLayout(reinterpret_cast<al::ExecutorListLayoutUpdate*>(list));
+            if (v130)
+                compat::v130::registerExecutorListLayout(table, reinterpret_cast<al::ExecutorListLayoutUpdate*>(list));
+            else
+                table->registerExecutorListLayout(reinterpret_cast<al::ExecutorListLayoutUpdate*>(list));
             Logger::log("Created custom update list '%s' for type Layout on table '%s'", order->executeGroup, table->getName());
             break;
         }
@@ -320,4 +380,16 @@ void ExecuteHelper::installHooks() {
 
     hk::hook::writeBranchLinkAtSym<"$registerDrawListHook">(registerCustomDrawListWrapper);
     hk::hook::writeBranchLinkAtSym<"$registerUpdateListHook">(registerCustomUpdateListWrapper);
+}
+
+bool lunakit::detail::installLists130() {
+    return hookAt(41, hookDrawTableInit) &&
+           hookAt(42, hookUpdateTableInit) &&
+           hookAt(43, hookCalcDrawListActorNumMax) &&
+           hookAt(44, hookCalcDrawListActorModelNumMax) &&
+           hookAt(45, hookCalcDrawListLayoutNumMax) &&
+           hookAt(46, hookCalcUpdateListActorNumMax) &&
+           hookAt(47, hookCalcUpdateListLayoutNumMax) &&
+           compat::applyPatch130(48, reinterpret_cast<uintptr_t>(&registerCustomDrawListWrapper)) &&
+           compat::applyPatch130(49, reinterpret_cast<uintptr_t>(&registerCustomUpdateListWrapper));
 }

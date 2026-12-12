@@ -51,6 +51,7 @@
 
 #include "custom/al/Library/Collision/CustomKCollisionServer.h"
 #include "custom/al/Library/Execute/CustomActorExecuteInfo.h"
+#include "custom/Install130.h"
 #include "custom/game/Scene/StageScene.h"
 
 #include <cstring>
@@ -606,6 +607,14 @@ bool initCommon130() {
         return false;
     }
     imgui::setup(lkHeap);
+
+    // Same order as 1.0.0: the helpers exist before the collision and
+    // execute-list hooks, which read the collision shader from ShaderHelper.
+    ExecuteHelper::createInstance(lkHeap);
+    ShaderHelper::createInstance(lkHeap);
+    bootLog("[LunaKit] collision and execute hooks %s\n",
+            lunakit::installCollisionAndExecute130() ? "installed" : "skipped");
+
     DevGuiManager::createInstance(lkHeap);
     auto* gui = DevGuiManager::instance();
     gui->init(lkHeap);
@@ -633,7 +642,6 @@ void installGui130() {
     bootLog("[LunaKit] StageScene hooks %s\n", installStageScene130() ? "installed" : "skipped");
     bootLog("[LunaKit] TAS hooks %s\n", STAS::installHooks130() ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
-    // Collision and drawing hooks are added once that part is ported.
 }
 
 HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> void {

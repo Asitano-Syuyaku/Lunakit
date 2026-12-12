@@ -1,3 +1,4 @@
+#include "custom/Hook130.h"
 #include "custom/al/Library/Execute/CustomActorExecuteInfo.h"
 
 #include "hk/hook/Replace.h"
@@ -92,3 +93,13 @@ void CustomActorExecuteInfo::installHooks() {
 }
 
 }  // namespace al
+
+bool lunakit::detail::installActor130() {
+    // C1 and C2 share one entry (L2:6,7).
+    if (!hookAt(6, al::hookCtor) || !hookAt(8, al::hookAddUpdater) || !hookAt(9, al::hookAddDrawer))
+        return false;
+    for (unsigned line = 10; line <= 14; ++line)
+        if (!compat::applyPatch130(line))
+            return false;
+    return true;
+}

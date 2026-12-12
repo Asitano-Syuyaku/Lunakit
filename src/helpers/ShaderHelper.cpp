@@ -1,3 +1,5 @@
+#include "compat/GameVersion.h"
+#include "compat/v130/Reimpl.h"
 #include "helpers/ShaderHelper.h"
 
 #include "sead/gfx/seadGraphics.h"
@@ -31,11 +33,12 @@ const agl::ShaderProgram* ShaderHelper::getShaderProgram(const sead::SafeString&
 }
 
 void ShaderHelper::loadResource(const al::Resource* res) {
+    const auto contains = compat::isV130() ? compat::v130::isEqualSubString : static_cast<decltype(&compat::v130::isEqualSubString)>(al::isEqualSubString);
     for (s32 i = 0; i < res->getEntryNum("/"); i++) {
         sead::FixedSafeString<256> entryName;
         res->getEntryName(&entryName, "/", i);
 
-        if (al::isEqualSubString(entryName, ".sharcb")) {
+        if (contains(entryName, ".sharcb")) {
             sead::Graphics::instance()->lockDrawContext();
 
             auto* archive = new agl::ShaderProgramArchive();

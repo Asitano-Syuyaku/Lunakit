@@ -18,6 +18,9 @@
 
 #include <utility>
 
+namespace al { class Scene; }
+namespace agl { class DrawContext; }
+
 class PrimitiveQueue {
 public:
     PrimitiveQueue(sead::Heap* heap);
@@ -79,6 +82,9 @@ public:
     }
 
 private:
+    template <bool V130> static void drawEntries(PrimitiveQueue& queue, al::Scene* scene, agl::DrawContext* context);
+    decltype(&drawEntries<false>) mDrawEntries;
+
     template <class T, class... Args>
     void push(Args&&... args) {
         if (mRenderQueue.isFull())

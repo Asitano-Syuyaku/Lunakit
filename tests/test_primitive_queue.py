@@ -50,15 +50,46 @@ struct HakoniwaSequence:al::Sequence{struct Info{agl::DrawContext* drawContext=n
 bool hasSequence=true,hasScene=true;HakoniwaSequence* tryGetHakoniwaSequence(){static HakoniwaSequence s;return hasSequence?&s:nullptr;}
 al::Scene* tryGetScene(HakoniwaSequence*){static al::Scene s;return hasScene?&s:nullptr;}bool isInScene(al::Scene* s){return s!=nullptr;}
 '''
+prefix += r'''
+namespace compat {
+bool newer=false;
+int checks=0;
+bool isV130(){++checks;return newer;}
+struct {unsigned PrimitiveRenderer_sInstance=0x14ae7f8;} layout130;
+namespace v130 {
+using R=sead::PrimitiveRenderer;
+using DeviceMatrix=void(*)();
+namespace game {
+template<class T>T bind(unsigned offset){
+ if constexpr(std::is_same_v<T,R**>){
+  assert(offset==0x14ae7f8);
+  static R* r=R::instance();
+  return &r;
+ }else{assert(offset==0x967d30);return nullptr;}
+}
+}
+void tryAllocBuffer(auto* a,int n,sead::Heap* h,int align){assert(align==8);a->tryAllocBuffer(n,h);}
+void setDrawContext(R::Drawer* d,void* ctx){d->setDrawContext(ctx);}
+void setCamera(R* r,const sead::LookAtCamera& c){r->setCamera(c);}
+void setProjection(R* r,const sead::Projection& p,DeviceMatrix){r->setProjection(p);}
+void setModelMatrix(R* r,const sead::Matrix34f& m){r->setModelMatrix(m);}
+void begin(R* r){r->begin();}
+void end(R* r){r->end();}
+}
+}
+'''
 types = read('include/primitives/PrimitiveTypes.h')
 queue = read('include/primitives/PrimitiveQueue.h').replace('private:', 'public:')
 source = read('src/primitives/PrimitiveQueue.cpp')
 classes = ['Point', 'Line', 'Axis', 'Box', 'Area', 'Triangle', 'HitSensor', 'BezierCurve', 'Rail']
 if not args.baseline:
     classes.append('HitSensorKeeper')
-renderers = '\n'.join(f'void PrimitiveType{name}::render() {{ rendered.push_back(getType()); }}' for name in classes)
+renderers = '\n'.join(f'void PrimitiveType{name}::render() {{ assert(!compat::newer);rendered.push_back(getType()); }}' for name in classes)
+if 'render130' in types:
+    renderers += '\n'.join(f'void PrimitiveType{name}::render130(sead::PrimitiveRenderer* r) {{ assert(compat::newer && r==sead::PrimitiveRenderer::instance());rendered.push_back(getType()); }}' for name in classes)
 main = r'''
-int main(){
+int main(int argc,char**){
+ compat::newer=argc>1;
  sead::Heap heap;PrimitiveQueue queue(&heap);sead::Vector3f pos;sead::Color4f color;
  queue.pushPoint(pos,2,color);queue.pushLine(pos,pos,color);queue.pushLine(pos,pos,color,3);queue.pushLine(pos,pos,color,4,5);
  queue.pushAxis(pos,1);queue.pushBox(pos,6,color,color);queue.pushArea("Area",color,color);queue.pushTriangle({},color);
@@ -81,6 +112,7 @@ int main(){
  queue.pushPoint(pos,2,color);hasSequence=false;queue.render();assert(queue.mRenderQueue.isEmpty());hasSequence=true;
  queue.pushAxis(pos,2);hasScene=false;queue.render();assert(queue.mRenderQueue.isEmpty());hasScene=true;
  queue.pushPoint(pos,2,color);queue.render();assert(queue.mRenderQueue.isEmpty());
+ CHECK_VERSION
 }
 '''.replace('EXPECT_WORK', 'assert(fullAllocations==1152 && shifts==523776);' if args.baseline else 'assert(fullAllocations==1024 && shifts==0);')
 if args.baseline:
@@ -93,7 +125,13 @@ else:
     main = main.replace('EXPECTED_COUNT', '13').replace('EXPECTED_TYPES', '0,1,1,1,2,3,3,4,5,6,6,7,8').replace('EXPECTED_BEGINS', '1037')
 with tempfile.TemporaryDirectory(prefix='lunakit-queue-test-') as directory:
     cpp, exe = Path(directory) / 'queue.cpp', Path(directory) / 'queue'
+    if 'render130' in types:
+        main = main.replace('CHECK_VERSION', 'assert(compat::checks==1);')
+    else:
+        main = main.replace('CHECK_VERSION', '')
     cpp.write_text(prefix + types + queue + renderers + source + main)
     subprocess.run(['clang++', '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    if 'render130' in types:
+        subprocess.run([str(exe), '130'], check=True)
 print('PASS: enqueue variants, FIFO, capacity, skipped frames, reuse and sanitizers')
