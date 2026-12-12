@@ -1,3 +1,4 @@
+#include "compat/Layout.h"
 #include "camera/ObserverCamera.h"
 #include "camera/ObserverArrowPool.h"
 #include "camera/ObserverCloneRegistry.h"
@@ -41,6 +42,12 @@
 
 namespace ObserverCamera {
 namespace {
+using ObserverCode::NativeCode;
+const ObserverCode::Table* sCode = &ObserverCode::v100;
+const compat::Layout* sLayout = &compat::layout100;
+bool sSupported = false;
+ObserverPrivateNativeFunctions sNative130;
+
 enum class Status { Off, Following, Scene, Camera, Player, Freecam, Collision, Paused, Demo, Waiting, TasIdle };
 std::atomic<bool> sEnabled{false};
 std::atomic<bool> sTasOnly{true};
@@ -75,18 +82,18 @@ long long tasFrame() {
     return tas && tas->isRunning() ? static_cast<long long>(tas->getCurFrame()) : -1;
 }
 void output(const char* line) { hk::svc::OutputDebugString(line, std::strlen(line)); }
-ObserverCameraPreflight nativeClonePreflight(const al::CameraDirector* director, bool version100) {
-    if (!version100) return ObserverCameraPreflight::UnsupportedBuild;
+ObserverCameraPreflight nativeClonePreflight(const al::CameraDirector* director, bool supportedBuild) {
+    if (!supportedBuild) return ObserverCameraPreflight::UnsupportedBuild;
     if (!director) return ObserverCameraPreflight::DirectorUnavailable;
     if (!director->mPoseUpdaters || director->mCountCameraPoseUpdaters < 1 || !director->mPoseUpdaters[0])
         return ObserverCameraPreflight::ViewUnavailable;
     const auto* ticket = director->mPoseUpdaters[0]->mTicket;
     const auto* poser = ticket ? ticket->mPoser : nullptr;
-    if (!ticket || !ticket->mTicketId || !poser || !poser->mPoserFlag) return ObserverCameraPreflight::CameraUnavailable;
-    if (!isObserverNativeCameraSupported(poser->mPoserName)) return ObserverCameraPreflight::UnsupportedCamera;
+    if (!ticket || !ticket->mTicketId || !poser || !ObserverPoser::field(poser->mPoserFlag)) return ObserverCameraPreflight::CameraUnavailable;
+    if (!isObserverNativeCameraSupported(ObserverPoser::field(poser->mPoserName))) return ObserverCameraPreflight::UnsupportedCamera;
     if (ticket->mPriority < 0 || ticket->mPriority >= 13) return ObserverCameraPreflight::InvalidPriority;
     if (!director->mPoserFactory || !director->mPoserSceneInfo || !director->mInputHolder || !director->mCameraResourceHolder ||
-        poser->mSceneInfo != director->mPoserSceneInfo || director->mPoserSceneInfo->inputHolder != director->mInputHolder ||
+        ObserverPoser::field(poser->mSceneInfo) != director->mPoserSceneInfo || director->mPoserSceneInfo->inputHolder != director->mInputHolder ||
         !director->mPoserSceneInfo->collisionDirector)
         return ObserverCameraPreflight::MissingResources;
     return ObserverCameraPreflight::Ready;
@@ -97,8 +104,8 @@ void* allocateClone(void* context, std::size_t size, std::size_t alignment) {
 }
 void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) {
     const auto* module = hk::ro::getMainModule();
-    const bool version100 = module && module->isVersion("100");
-    if (nativeClonePreflight(director,version100) != ObserverCameraPreflight::Ready) return;
+    const bool supportedBuild = module && sSupported;
+    if (nativeClonePreflight(director,supportedBuild) != ObserverCameraPreflight::Ready) return;
     const auto* ticket = director->mPoseUpdaters[0]->mTicket;
     const auto key = reinterpret_cast<std::uintptr_t>(ticket);
     if (sClones.find(key)) return;
@@ -110,7 +117,8 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
     }
     ObserverPrivateNativeFunctions native;
     const auto text = module->text();
-    if (resolveObserverPrivateNative(module->getBuildId(),16,true,
+    if (sCode == &ObserverCode::v130) native = sNative130;
+    else if (resolveObserverPrivateNative(module->getBuildId(),16,true,
             reinterpret_cast<const std::uint8_t*>(text.start()),text.size(),native) != ObserverPrivateNativeStatus::Ready) {
         output("OBSERVER_CLONE result=native_unavailable\n");
         return;
@@ -123,12 +131,13 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
     }
     const auto freeBefore = heap->getFreeSize();
     sead::ScopedCurrentHeapSetter setter(heap);
-    auto clone = createObserverPrivateClone(director,native,allocateClone,heap,nullptr,nullptr,nativeClonePreflight);
+    auto clone = createObserverPrivateClone(director,native,allocateClone,heap,nullptr,nullptr,nativeClonePreflight,
+                                            sLayout->CameraDirector_size);
     if (sceneEpoch != sSceneEpoch.load(std::memory_order_acquire)) return;
     slot->clone.clone = clone;
     slot->failed = clone.status != ObserverPrivateCloneStatus::Created || !clone.ticket;
     if (!slot->failed && !prepareObserverPrivateView(slot->clone.view,*director->mPoseUpdaters[0],
-            reinterpret_cast<const std::uint8_t*>(text.start()),text.size(),allocateClone,heap))
+            reinterpret_cast<const std::uint8_t*>(text.start()),text.size(),allocateClone,heap,*sCode))
         slot->failed = true;
     char line[160];
     std::snprintf(line,sizeof(line),"OBSERVER_CLONE frame=%lld result=%s status=%d used=%zu free=%zu\n",tasFrame(),
@@ -136,28 +145,9 @@ void prepareNativeClone(al::CameraDirector* director, std::uint64_t sceneEpoch) 
                   (size_t)(freeBefore-heap->getFreeSize()),(size_t)heap->getFreeSize());
     output(line);
 }
-// Game functions called directly, each checked against the 1.0.0 code.
-struct NativeCode { std::uintptr_t offset; std::uint8_t bytes[16]; };
-constexpr NativeCode cInterpoleCtor{0xa49ca4,{0xf7,0x0f,0x1c,0xf8,0xf6,0x57,0x01,0xa9,0xf4,0x4f,0x02,0xa9,0xfd,0x7b,0x03,0xa9}};
-constexpr NativeCode cInterpoleStart{0xa49e24,{0xff,0x83,0x01,0xd1,0xe9,0x23,0x02,0x6d,0xf6,0x57,0x03,0xa9,0xf4,0x4f,0x04,0xa9}};
-constexpr NativeCode cInterpoleUpdate{0xa4a264,{0xff,0x03,0x06,0xd1,0xef,0x3b,0x0e,0x6d,0xed,0x33,0x0f,0x6d,0xeb,0x2b,0x10,0x6d}};
-constexpr NativeCode cInterpoleIsActive{0xa4a9b8,{0xfd,0x7b,0xbf,0xa9,0xfd,0x03,0x00,0x91,0x21,0x9e,0x00,0xd0,0x21,0xc0,0x03,0x91}};
-constexpr NativeCode cInterpoleMake{0xa4a9dc,{0xee,0x0f,0x1a,0xfc,0xed,0x33,0x01,0x6d,0xeb,0x2b,0x02,0x6d,0xe9,0x23,0x03,0x6d}};
-constexpr NativeCode cLookAtCtor{0x75c144,{0xf6,0x57,0xbd,0xa9,0xf4,0x4f,0x01,0xa9,0xfd,0x7b,0x02,0xa9,0xfd,0x83,0x00,0x91}};
-constexpr NativeCode cKeepPreSelfPose{0x8341a4,{0x08,0x14,0x40,0x39,0xa8,0x00,0x00,0x34,0x08,0x18,0x40,0x39,0x1f,0x01,0x00,0x71}};
-constexpr NativeCode cIsAbsorbing{0x9811b8,{0x08,0xa8,0x46,0x39,0x68,0x00,0x00,0x35,0x08,0xa4,0x46,0x39,0x68,0x00,0x00,0x34}};
-constexpr NativeCode cTransferParam{0x832d14,{0xf9,0x0f,0x1b,0xf8,0xf8,0x5f,0x01,0xa9,0xf6,0x57,0x02,0xa9,0xf4,0x4f,0x03,0xa9}};
-constexpr NativeCode cNextInterpoleStep{0x83a434,{0x08,0x0c,0x40,0xf9,0x00,0x09,0x40,0xb9,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
-constexpr NativeCode cIsNextKeepPose{0x83a440,{0x08,0x0c,0x40,0xf9,0x00,0x31,0x40,0x39,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
-constexpr NativeCode cIsSetNextPoseInfo{0x83a44c,{0x08,0x0c,0x40,0xf9,0x00,0x35,0x40,0x39,0xc0,0x03,0x5f,0xd6,0x08,0x0c,0x40,0xf9}};
-constexpr NativeCode cGetNextPoseInfo{0x83a458,{0x08,0x0c,0x40,0xf9,0x00,0x41,0x00,0x91,0xc0,0x03,0x5f,0xd6,0x1f,0x7c,0x00,0xa9}};
-constexpr NativeCode cPoserFovy{0x833030,{0xf3,0x0f,0x1e,0xf8,0xfd,0x7b,0x01,0xa9,0xfd,0x43,0x00,0x91,0xf3,0x03,0x00,0xaa}};
-constexpr NativeCode cNormalize{0x91fa1c,{0xf3,0x0f,0x1e,0xf8,0xfd,0x7b,0x01,0xa9,0xfd,0x43,0x00,0x91,0xf3,0x03,0x00,0xaa}};
-constexpr NativeCode cAtan2{0xbef108,{0xf0,0x92,0x00,0xd0,0x11,0xa2,0x43,0xf9,0x10,0x02,0x1d,0x91,0x20,0x02,0x1f,0xd6}};
-constexpr NativeCode cAsin{0xbef128,{0xf0,0x92,0x00,0xd0,0x11,0xaa,0x43,0xf9,0x10,0x42,0x1d,0x91,0x20,0x02,0x1f,0xd6}};
 template <typename F> F nativeFunction(const NativeCode& code) {
     const auto* module = hk::ro::getMainModule();
-    if (!module || !module->isVersion("100") || module->text().size() < code.offset+16) return nullptr;
+    if (!module || !sSupported || module->text().size() < code.offset+16) return nullptr;
     auto* text = reinterpret_cast<std::uint8_t*>(module->text().start())+code.offset;
     return std::memcmp(text,code.bytes,16) ? nullptr : reinterpret_cast<F>(text);
 }
@@ -167,8 +157,8 @@ using InterpoleIsActive = bool (*)(const al::CameraInterpole*);
 using InterpoleMake = void (*)(const al::CameraInterpole*,sead::LookAtCamera*);
 struct InterpoleFunctions { InterpoleStart start; InterpoleUpdate update; InterpoleIsActive isActive; InterpoleMake make; };
 bool interpoleFunctions(InterpoleFunctions& out) {
-    out = {nativeFunction<InterpoleStart>(cInterpoleStart),nativeFunction<InterpoleUpdate>(cInterpoleUpdate),
-           nativeFunction<InterpoleIsActive>(cInterpoleIsActive),nativeFunction<InterpoleMake>(cInterpoleMake)};
+    out = {nativeFunction<InterpoleStart>(sCode->cInterpoleStart),nativeFunction<InterpoleUpdate>(sCode->cInterpoleUpdate),
+           nativeFunction<InterpoleIsActive>(sCode->cInterpoleIsActive),nativeFunction<InterpoleMake>(sCode->cInterpoleMake)};
     return out.start && out.update && out.isActive && out.make;
 }
 
@@ -183,8 +173,8 @@ void prepareInterpole(const al::CameraPoseUpdater& primary, std::uint64_t sceneE
     sInterpoleSceneEpoch = sceneEpoch; sInterpole = nullptr; sInterpoleCamera = nullptr;
     using Ctor = void (*)(al::CameraInterpole*);
     using LookCtor = void (*)(sead::LookAtCamera*,const sead::Vector3f&,const sead::Vector3f&,const sead::Vector3f&);
-    auto ctor = nativeFunction<Ctor>(cInterpoleCtor);
-    auto lookCtor = nativeFunction<LookCtor>(cLookAtCtor);
+    auto ctor = nativeFunction<Ctor>(sCode->cInterpoleCtor);
+    auto lookCtor = nativeFunction<LookCtor>(sCode->cLookAtCtor);
     InterpoleFunctions functions;
     auto* heap = al::getSceneHeap();
     if (!ctor || !lookCtor || !interpoleFunctions(functions) || !heap || heap->getFreeSize() < 1024*1024) {
@@ -214,7 +204,7 @@ void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket&
     auto* poser = pre.mPoser;
     info.prePriorityType = static_cast<al::CameraTicket::Priority>(pre.mPriority);
     info.preCameraName = poser->getName();
-    const auto* flag = reinterpret_cast<const std::uint8_t*>(poser->mPoserFlag);
+    const auto* flag = reinterpret_cast<const std::uint8_t*>(ObserverPoser::field(poser->mPoserFlag));
     if (flag) {
         info.isInvalidCollidePreCamera = flag[2];
         info.isInvalidKeepPreCameraDistance = flag[7];
@@ -222,19 +212,19 @@ void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket&
         info.isValidResetPreCameraPose = flag[3];
     }
     const auto* switcher = updater.mSwitcher;
-    auto keepPose = nativeFunction<SwitcherBool>(cIsNextKeepPose);
-    auto keepPreSelf = nativeFunction<FlagQuery>(cKeepPreSelfPose);
+    auto keepPose = nativeFunction<SwitcherBool>(sCode->cIsNextKeepPose);
+    auto keepPreSelf = nativeFunction<FlagQuery>(sCode->cKeepPreSelfPose);
     if (!(switcher && keepPose && keepPose(switcher)) && flag && keepPreSelf)
         info.isValidKeepPreSelfCameraPose = keepPreSelf(flag);
-    auto absorbing = nativeFunction<FlagQuery>(cIsAbsorbing);
-    info._25 = poser->mVerticalAbsorber && absorbing && absorbing(poser->mVerticalAbsorber);
-    if (poser->mAngleSwingInfo)
-        std::memcpy(&info.preCameraSwingAngleH,reinterpret_cast<const std::uint8_t*>(poser->mAngleSwingInfo)+4,16);
-    auto setPose = nativeFunction<SwitcherBool>(cIsSetNextPoseInfo);
-    auto getPose = nativeFunction<SwitcherPose>(cGetNextPoseInfo);
-    auto normalize = nativeFunction<Normalize>(cNormalize);
-    auto atan2 = nativeFunction<Atan2>(cAtan2);
-    auto asin = nativeFunction<Asin>(cAsin);
+    auto absorbing = nativeFunction<FlagQuery>(sCode->cIsAbsorbing);
+    info._25 = ObserverPoser::field(poser->mVerticalAbsorber) && absorbing && absorbing(ObserverPoser::field(poser->mVerticalAbsorber));
+    if (ObserverPoser::field(poser->mAngleSwingInfo))
+        std::memcpy(&info.preCameraSwingAngleH,reinterpret_cast<const std::uint8_t*>(ObserverPoser::field(poser->mAngleSwingInfo))+4,16);
+    auto setPose = nativeFunction<SwitcherBool>(sCode->cIsSetNextPoseInfo);
+    auto getPose = nativeFunction<SwitcherPose>(sCode->cGetNextPoseInfo);
+    auto normalize = nativeFunction<Normalize>(sCode->cNormalize);
+    auto atan2 = nativeFunction<Atan2>(sCode->cAtan2);
+    auto asin = nativeFunction<Asin>(sCode->cAsin);
     if (switcher && setPose && getPose && normalize && atan2 && asin && setPose(switcher)) {
         const float* pose = getPose(switcher);
         sead::Vector3f dir{pose[0]-pose[3],pose[1]-pose[4],pose[2]-pose[5]};
@@ -284,12 +274,12 @@ void logPoser(const al::CameraDirector* director, const char* stage) {
     const auto* updater = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0 ? director->mPoseUpdaters[0] : nullptr;
     const auto* ticket = updater ? updater->mTicket : nullptr;
     const auto* poser = ticket ? ticket->mPoser : nullptr;
-    const char* name = poser && poser->mPoserName ? poser->mPoserName : "unavailable";
+    const char* name = poser && ObserverPoser::field(poser->mPoserName) ? ObserverPoser::field(poser->mPoserName) : "unavailable";
     if (std::strncmp(sLastPoser,name,sizeof(sLastPoser)-1) == 0) return;
     std::snprintf(sLastPoser,sizeof(sLastPoser),"%s",name);
     char line[320];
     std::snprintf(line,sizeof(line),"OBSERVER_POSER frame=%lld name=%s native=%d stage=%s\n",tasFrame(),sLastPoser,
-                  isObserverNativeCameraSupported(poser ? poser->mPoserName : nullptr) ? 1 : 0,stage ? stage : "unknown");
+                  isObserverNativeCameraSupported(poser ? ObserverPoser::field(poser->mPoserName) : nullptr) ? 1 : 0,stage ? stage : "unknown");
     output(line);
 }
 
@@ -300,7 +290,6 @@ bool freecamEnabled() {
 }
 // The pose last shown by the observer. A camera switch interpolates from it.
 struct CullingView { sead::Matrix34f view; sead::Matrix44f projection; };
-constexpr NativeCode cProjectionMatrix{0x9c0a64,{0xfd,0x7b,0xbf,0xa9,0xfd,0x03,0x00,0x91,0x9d,0x7a,0xf6,0x97,0xfd,0x7b,0xc1,0xa8}};
 CullingView sCullingViews[2];
 std::atomic<int> sCullingView{-1};
 // Per-buffer sequence (odd while written) so a reader never uses a torn copy.
@@ -332,10 +321,9 @@ class SharedCollisionScope {
 public:
     explicit SharedCollisionScope(al::CollisionDirector* director) : mDirector(director) {
         auto* module = hk::ro::getMainModule();
-        constexpr unsigned char id[] = {0x3c,0xa1,0x2d,0xfa,0xaf,0x9c,0x82,0xda,0x06,0x4d,0x16,0x98,0xdf,0x79,0xcd,0xa1};
-        if (!module || !module->isVersion("100") || !module->getBuildId() || std::memcmp(module->getBuildId(), id, sizeof(id))) { arrowFailure("unsupported build"); return; }
+        if (!module || !sSupported || !module->getBuildId() || std::memcmp(module->getBuildId(), sCode->id, 16)) { arrowFailure("unsupported build"); return; }
         auto base = module->text().start();
-        auto address = base + 0x1dd9498;
+        auto address = base + sLayout->ArrowRing_mainOffset;
         auto data = module->data();
         if (address < data.start() || address > data.end() || data.end()-address < sizeof(sRingBackup)) { arrowFailure("ring outside data"); return; }
         mRing = reinterpret_cast<unsigned char*>(address);
@@ -484,10 +472,9 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     auto*& viewTarget1 = targetHolder->mViewTargetArray[1];
     al::CameraTargetBase* const savedTarget1 = viewTarget1;
     auto* module = hk::ro::getMainModule();
-    if (!module || module->text().size() < 0x833534+16) return fail("start unavailable");
-    auto* code = reinterpret_cast<const std::uint8_t*>(module->text().start()) + 0x833534;
-    constexpr std::uint8_t appearCode[] = {0xff,0x03,0x01,0xd1,0xf5,0x0b,0x00,0xf9,0xf4,0x4f,0x02,0xa9,0xfd,0x7b,0x03,0xa9};
-    if (std::memcmp(code,appearCode,sizeof(appearCode))) return fail("start code mismatch");
+    if (!module || module->text().size() < sCode->appearCode.offset+16) return fail("start unavailable");
+    auto* code = reinterpret_cast<const std::uint8_t*>(module->text().start()) + sCode->appearCode.offset;
+    if (std::memcmp(code,sCode->appearCode.bytes,16)) return fail("start code mismatch");
     InterpoleFunctions interpole;
     if (!sInterpole || !sInterpoleCamera || !interpoleFunctions(interpole)) return fail("interpole unavailable");
     PrimarySnapshot before, after;
@@ -518,7 +505,7 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
         }
         slot->clone.view.projection->copyFrom(*updater->mProjection);
         privateView->isFirstCalc = updater->mViewInfo->isFirstCalc;
-        poser->setViewInfo(privateView);
+        ObserverPoser::field(poser->mViewInfo) = privateView;
         al::CameraStartInfo startInfo{};
         if (previous) makeStartInfo(*updater,*previous->clone.clone.ticket,startInfo);
         using Appear = void (*)(al::CameraPoser*,const al::CameraStartInfo&);
@@ -531,11 +518,11 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
             // As trySwitchCamera: interpolate from the shown view with the switcher's step.
             using Transfer = bool (*)(const al::CameraParamTransfer*,al::CameraPoser*,al::CameraPoser*);
             using SwitcherInt = s32 (*)(const al::CameraSwitcher*);
-            auto nextStep = nativeFunction<SwitcherInt>(cNextInterpoleStep);
+            auto nextStep = nativeFunction<SwitcherInt>(sCode->cNextInterpoleStep);
             sInterpole->setTicket(previous->clone.clone.ticket);
             interpole.start(sInterpole,slot->clone.clone.ticket,shownFovy,
                             updater->mSwitcher && nextStep ? nextStep(updater->mSwitcher) : -1);
-            auto transfer = nativeFunction<Transfer>(cTransferParam);
+            auto transfer = nativeFunction<Transfer>(sCode->cTransferParam);
             if (updater->mParamTransfer && transfer) transfer(updater->mParamTransfer,previous->clone.clone.ticket->mPoser,poser);
         } else {
             // From the TAS camera or the fallback follow, which are not posers:
@@ -555,8 +542,8 @@ bool updateNative(al::CameraDirector* director, PlayerActorHakoniwa* player, con
     const bool interpolating = interpole.isActive(sInterpole);
     // As exeActive: CameraPoser::getFovyDegree also covers snapshot control.
     using GetFovy = f32 (*)(const al::CameraPoser*);
-    auto getFovy = nativeFunction<GetFovy>(cPoserFovy);
-    const float nativeFovy = interpolating ? sInterpole->getFovyDegree() : (getFovy ? getFovy(poser) : poser->mFovyDegree);
+    auto getFovy = nativeFunction<GetFovy>(sCode->cPoserFovy);
+    const float nativeFovy = interpolating ? sInterpole->getFovyDegree() : (getFovy ? getFovy(poser) : ObserverPoser::field(poser->mFovyDegree));
     const bool restored = collision.restore();
     const bool stable = primarySnapshot(director,after) && samePrimary(before,after);
     if (!restored || !stable) {
@@ -630,7 +617,7 @@ void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdate
         out.view.m[row][3] = -(a.x*pose.position.x+a.y*pose.position.y+a.z*pose.position.z);
     }
     using ProjMtx = const sead::Matrix44f& (*)(const al::Projection*);
-    auto projMtx = nativeFunction<ProjMtx>(cProjectionMatrix);
+    auto projMtx = nativeFunction<ProjMtx>(sCode->cProjectionMatrix);
     if (!projMtx || !updater.mProjection) { sCullingView.store(-1,std::memory_order_release); return; }
     out.projection = projMtx(updater.mProjection);
     const float p11 = out.projection.m[1][1];
@@ -640,7 +627,6 @@ void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdate
     out.projection.m[0][0] *= scale; out.projection.m[1][1] *= scale;
     sCullingView.store(next,std::memory_order_release);
 }
-constexpr NativeCode cUpdateSubMesh{0x940740,{0xff,0x43,0x05,0xd1,0xfc,0x6f,0x0f,0xa9,0xfa,0x67,0x10,0xa9,0xf8,0x5f,0x11,0xa9}};
 HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
     const int index = sCullingView.load(std::memory_order_acquire);
     if (index < 0 || !model) return orig(model);
@@ -651,18 +637,48 @@ HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
     if (sCullingSeq[index].load(std::memory_order_relaxed) != seq) return orig(model);
     auto* bytes = static_cast<std::uint8_t*>(model);
     const sead::Matrix34f* view; const sead::Matrix44f* projection;
-    std::memcpy(&view,bytes+1040,8); std::memcpy(&projection,bytes+1056,8);
+    std::memcpy(&view,bytes+0x410,8); std::memcpy(&projection,bytes+0x420,8);
     const sead::Matrix34f* observerView = &local.view;
     const sead::Matrix44f* observerProjection = &local.projection;
-    std::memcpy(bytes+1040,&observerView,8); std::memcpy(bytes+1056,&observerProjection,8);
+    std::memcpy(bytes+0x410,&observerView,8); std::memcpy(bytes+0x420,&observerProjection,8);
     const bool result = orig(model);
-    std::memcpy(bytes+1040,&view,8); std::memcpy(bytes+1056,&projection,8);
+    std::memcpy(bytes+0x410,&view,8); std::memcpy(bytes+0x420,&projection,8);
     return result;
 };
 }
+// Called only by ObserverPrivateInput::install after ownership, bounds,
+// overlap and empty-slot checks. The native getter verifies both writes.
+static void setPrivateInput130(al::CameraDirector* director, const al::ICameraInput* input, s32 index) {
+    std::memcpy(&director->mInputHolder->mInputs[index], &input, sizeof(input));
+}
+
+bool install130() {
+    const auto* module = hk::ro::getMainModule();
+    constexpr auto& table = ObserverCode::v130;
+    if (!compat::isV130() || !module || !module->getBuildId() ||
+        std::memcmp(module->getBuildId(), table.id, 16)) return false;
+    auto* text = reinterpret_cast<std::uint8_t*>(module->text().start());
+    if (!ObserverCode::matches(table, text, module->text().size())) return false;
+    if (sUpdateSubMeshHook.installAtOffset(module, table.cUpdateSubMesh.offset).failed()) return false;
+
+    sNative130 = {
+        reinterpret_cast<ObserverNativeDirectorCtor>(text + table.directorCtor.offset),
+        reinterpret_cast<ObserverNativeInputHolderCtor>(text + table.holderCtor.offset),
+        setPrivateInput130,
+        reinterpret_cast<ObserverNativeGetViewInput>(text + table.getInput.offset),
+        reinterpret_cast<ObserverNativeCameraCreate>(text + table.create.offset),
+    };
+    sCode = &table;
+    sLayout = &compat::layout130;
+    ObserverPoser::shift = compat::layout130.CameraPoser_mPoserName - compat::layout100.CameraPoser_mPoserName;
+    sSupported = true;
+    return true;
+}
+
 void installCullingHook() {
     const auto* module = hk::ro::getMainModule();
-    if (!nativeFunction<void*>(cUpdateSubMesh) || sUpdateSubMeshHook.installAtOffset(module,cUpdateSubMesh.offset).failed())
+    sSupported = module && module->isVersion("100");
+    if (!nativeFunction<void*>(sCode->cUpdateSubMesh) || sUpdateSubMeshHook.installAtOffset(module,sCode->cUpdateSubMesh.offset).failed())
         Logger::log("Observer culling hook unavailable\n");
 }
 bool frameLogEnabled() { return sFrameLogEnabled.load(std::memory_order_relaxed); }

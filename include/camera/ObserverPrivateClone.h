@@ -52,9 +52,10 @@ inline ObserverPrivateCloneResult createObserverPrivateClone(
     al::CameraDirector* primary, const ObserverPrivateNativeFunctions& native,
     ObserverPrivateAllocate allocate, void* allocatorContext, ObserverPrivateCloneProgress progress = nullptr,
     al::CollisionDirector* privateCollision = nullptr,
-    ObserverClonePreflight check = checkObserverCameraPreflight) {
+    ObserverClonePreflight check = checkObserverCameraPreflight,
+    std::size_t directorSize = sizeof(al::CameraDirector)) {
     ObserverPrivateCloneResult result;
-    if (!primary || !primary->mPoserSceneInfo || !native.directorCtor || !native.inputHolderCtor ||
+    if (directorSize < sizeof(al::CameraDirector) || !primary || !primary->mPoserSceneInfo || !native.directorCtor || !native.inputHolderCtor ||
         !native.getViewInput || !native.setViewInput || !native.createCamera || !allocate)
         return result;
     if (check(primary, true) != ObserverCameraPreflight::Ready) {
@@ -66,7 +67,7 @@ inline ObserverPrivateCloneResult createObserverPrivateClone(
         progress(ObserverPrivateCloneStage::Allocate);
     struct Storage { void* ptr; std::size_t size; std::size_t alignment; };
     Storage memory[] = {
-        {allocate(allocatorContext, sizeof(al::CameraDirector), alignof(al::CameraDirector)), sizeof(al::CameraDirector), alignof(al::CameraDirector)},
+        {allocate(allocatorContext, directorSize, alignof(al::CameraDirector)), directorSize, alignof(al::CameraDirector)},
         {allocate(allocatorContext, sizeof(al::CameraInputHolder), alignof(al::CameraInputHolder)), sizeof(al::CameraInputHolder), alignof(al::CameraInputHolder)},
         {allocate(allocatorContext, sizeof(al::CameraPoserSceneInfo), alignof(al::CameraPoserSceneInfo)), sizeof(al::CameraPoserSceneInfo), alignof(al::CameraPoserSceneInfo)},
         {allocate(allocatorContext, sizeof(ObserverCameraInput), alignof(ObserverCameraInput)), sizeof(ObserverCameraInput), alignof(ObserverCameraInput)},

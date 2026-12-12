@@ -82,6 +82,8 @@ namespace hk::ro {const Module* getMainModule(){return &module;}}
 struct InterpoleFunctions{};void* sInterpole=(void*)1;void* sInterpoleCamera=(void*)1;bool interpoleFunctions(InterpoleFunctions&){return true;}
 struct PrimarySnapshot{};bool primaryOK=true;bool primarySnapshot(al::CameraDirector*,PrimarySnapshot&){return primaryOK;}
 bool collisionOK=true;struct SharedCollisionScope {SharedCollisionScope(void*){}explicit operator bool(){return collisionOK;}};
+#include "''' + str(ROOT / 'include/camera/ObserverCode.h') + r'''"
+constexpr auto* sCode = &ObserverCode::v100;
 ''' + head + r'''
     sLastNativeTransientReason = nullptr;
     return true;
