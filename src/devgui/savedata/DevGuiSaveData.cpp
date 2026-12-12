@@ -222,7 +222,10 @@ bool DevGuiSaveData::trySave() {
 hk::Result DevGuiSaveData::write() {
     // A failed heap allocation halts the game, so a fragmented LunaKit heap
     // (long TAS scripts and recordings) postpones the save instead.
-    constexpr size_t writerHeapSize = 1500000;
+    // The written file is about 2 KB (window states, ~45 settings, 32 favourite
+    // names, input colours). 128 KiB keeps a wide margin for the writer's nodes
+    // while fitting in what ImGuiHeap leaves of LunaKitHeap (1.5 MB did not).
+    constexpr size_t writerHeapSize = 128 * 1024;
     if (mHeap->getMaxAllocatableSize(8) < writerHeapSize + 0x1000) {
         Logger::log("Save postponed: not enough contiguous LunaKit heap\n");
         queueSaveWrite();
