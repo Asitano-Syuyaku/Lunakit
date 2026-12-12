@@ -563,18 +563,6 @@ bool sdkEntry130(const char* name, uintptr_t address) {
     return valid;
 }
 
-HkTrampoline DrawMainHook130 = [](TrampolineStatic(), GameSystem* system) -> void {
-    orig(system);
-    imgui::updateImGuiInput();
-    InputHelper::updatePadState();
-    ImGui::NewFrame();
-    DevGuiManager::instance()->updateDisplay();
-    ImGui::Render();
-    auto* context = Application::instance()->mDrawSystemInfo->drawContext;
-    hk::gfx::ImGuiBackendNvn::instance()->draw(ImGui::GetDrawData(),
-        context->getCommandBuffer()->ToData()->pNvnCommandBuffer);
-};
-
 HkTrampoline UpdateLunaKit130 = [](TrampolineStatic(), HakoniwaSequence* sequence) -> void {
     orig(sequence);
     DevGuiManager::instance()->update();
@@ -622,6 +610,8 @@ bool initCommon130() {
         bootLog("[LunaKit] GUI skipped: registry allocation failed\n");
         return false;
     }
+    STAS::createInstance(lkHeap);
+    GhostManager::createInstance(lkHeap);
     return true;
 }
 
@@ -629,12 +619,17 @@ void installGui130() {
     InputHelper::initKBM();
     if (!installChecked130({"GameSystem::drawMain", 0x4e29a0, 0xf81e0ff3,
             [] { return hk::util::lookupSymbol<"_ZN10GameSystem8drawMainEv">(); },
-            [](uintptr_t p) { return !DrawMainHook130.installAtPtr(p).failed(); }}))
+            [](uintptr_t p) { return !DrawMainHook.installAtPtr(p).failed(); }}))
         return;
     // L2: use the V130 entry instruction for the trampoline backup.
     if (!installChecked130({"HakoniwaSequence::drawMain", 0x4b5030, 0xd10183ff,
             [] { return hk::util::lookupSymbol<"_ZNK16HakoniwaSequence8drawMainEv">(); },
-            [](uintptr_t p) { return !UpdateLunaKit130.installAtPtr(p).failed(); }}))
+            [](uintptr_t p) {
+                // The minimal V130 registry has no primitive queue.
+                if (DevGuiManager::instance()->getPrimitiveQueue())
+                    return !UpdateLunaKit.installAtPtr(p).failed();
+                return !UpdateLunaKit130.installAtPtr(p).failed();
+            }}))
         return;
 
     // Each feature checks its own original instructions and installs nothing
@@ -642,6 +637,16 @@ void installGui130() {
     bootLog("[LunaKit] StageScene hooks %s\n", installStageScene130() ? "installed" : "skipped");
     bootLog("[LunaKit] TAS hooks %s\n", STAS::installHooks130() ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
+    // Speedup calls DrawMainHook.orig, so drawMain must be installed first.
+    installChecked130({"al::Scene::endInit", 0x74cc20, 0xa9be4ff4,
+        [] { return hk::util::lookupSymbol<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">(); },
+        [](uintptr_t p) { return !SceneEndInitHook.installAtPtr(p).failed(); }});
+    installChecked130({"al::Scene::movement", 0x74c900, 0xf81e0ff3,
+        [] { return hk::util::lookupSymbol<"_ZN2al5Scene8movementEv">(); },
+        [](uintptr_t p) { return !RunTasHookScene.installAtPtr(p).failed(); }});
+    installChecked130({"HakoniwaSequence::update", 0x4b4e90, 0xf81e0ff3,
+        [] { return hk::util::lookupSymbol<"_ZN16HakoniwaSequence6updateEv">(); },
+        [](uintptr_t p) { return !RunTasHook.installAtPtr(p).failed(); }});
 }
 
 HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> void {
@@ -665,6 +670,22 @@ void installBootHooks130() {
             [] { return hk::util::lookupSymbol<"_ZN10GameSystem4initEv">(); },
             [](uintptr_t p) { return !GameSystemInit130.installAtPtr(p).failed(); }}))
         return;
+    // FileDeviceMgr can be constructed before GameSystem::init.
+    installChecked130({"sead::FileDeviceMgr::FileDeviceMgr", 0x943d60, 0xf81d0ff5,
+        [] { return hk::util::lookupSymbol<"_ZN4sead13FileDeviceMgrC2Ev">(); },
+        [](uintptr_t p) { return !CreateFileDeviceMgr.installAtPtr(p).failed(); }});
+    installChecked130({"sead::FileDeviceMgr::findDeviceFromPath", 0x944260, 0xd10243ff,
+        [] { return hk::util::lookupSymbol<"_ZNK4sead13FileDeviceMgr18findDeviceFromPathERKNS_14SafeStringBaseIcEEPNS_22BufferedSafeStringBaseIcEE">(); },
+        [](uintptr_t p) { return !RedirectFileDevice.installAtPtr(p).failed(); }});
+    installChecked130({"al::FileLoader::loadArchiveLocal", 0x6156b0, 0xd102c3ff,
+        [] { return hk::util::lookupSymbol<"_ZN2al10FileLoader16loadArchiveLocalERKN4sead14SafeStringBaseIcEEPKcPNS1_10FileDeviceE">(); },
+        [](uintptr_t p) { return !FileLoaderLoadArc.installAtPtr(p).failed(); }});
+    installChecked130({"al::FileLoader::isExistFile", 0x615620, 0xaa0203e8,
+        [] { return hk::util::lookupSymbol<"_ZNK2al10FileLoader11isExistFileERKN4sead14SafeStringBaseIcEEPNS1_10FileDeviceE">(); },
+        [](uintptr_t p) { return !FileLoaderIsExistFile.installAtPtr(p).failed(); }});
+    installChecked130({"al::FileLoader::isExistArchive", 0x615660, 0xaa0203e8,
+        [] { return hk::util::lookupSymbol<"_ZNK2al10FileLoader14isExistArchiveERKN4sead14SafeStringBaseIcEEPNS1_10FileDeviceE">(); },
+        [](uintptr_t p) { return !FileLoaderIsExistArchive.installAtPtr(p).failed(); }});
     installChecked130({"sead::system::Print", 0x97b530, 0xa9be4ffc,
         [] { return hk::util::lookupSymbol<"_ZN4sead6system5PrintEPKcz">(); },
         [](uintptr_t p) { return !ReplaceSeadPrint.installAtPtr(p).failed(); }});

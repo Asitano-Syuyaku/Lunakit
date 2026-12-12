@@ -24,15 +24,31 @@ assert len(symbols) == 439 and sum(bool(addr) for addr in symbols.values()) == 3
 assert symbols['_ZN10GameSystem4initEv'] == 0x4e1720
 
 main = (root / 'src/main.cpp').read_text()
+# Cross-check the shared callbacks against the audited V130 sites and sail.
+sites = (root / 'src/compat/PatchSites.cpp').read_text()
+for name in ('CreateFileDeviceMgr', 'RedirectFileDevice', 'FileLoaderLoadArc',
+             'FileLoaderIsExistFile', 'FileLoaderIsExistArchive', 'RunTasHook',
+             'RunTasHookScene', 'SceneEndInitHook', 'DrawMainHook'):
+    symbol, = re.findall(rf'\b{name}\.installAtSym<"([^"]+)"', main)
+    site, = (line for line in sites.splitlines() if line.endswith(' ' + name))
+    offset, word = re.findall(r'0x[0-9a-f]+', site)[2:4]
+    assert int(offset, 16) == symbols[symbol]
+    assert re.search(r'installChecked130\(\{"[^"]+", ' + offset + ', ' + word +
+                     r',\s+\[\] \{ return hk::util::lookupSymbol<"' + symbol +
+                     r'">\(\); \},\s+\[\]\(uintptr_t p\) \{ return !' + name +
+                     r'\.installAtPtr\(p\)', main), name
 boot = main[main.index('constexpr char bootPath'):main.index('    GameSystemInit.installAtSym')]
 # Exercise the real checks and callbacks without the target GPU and heap.
-boot = boot[:boot.index('HkTrampoline DrawMainHook130')] + r"""
+boot = boot[:boot.index('HkTrampoline UpdateLunaKit130')] + r"""
 int common, gui;
 bool ready;
 void installAllocFailedLogger() {}
 bool initCommon130() { ++common; return ready; }
 void installGui130() { ++gui; }
 HkTrampoline ReplaceSeadPrint = [](TrampolineStatic(), GameSystem*) {};
+auto CreateFileDeviceMgr = ReplaceSeadPrint, RedirectFileDevice = ReplaceSeadPrint;
+auto FileLoaderLoadArc = ReplaceSeadPrint, FileLoaderIsExistFile = ReplaceSeadPrint;
+auto FileLoaderIsExistArchive = ReplaceSeadPrint;
 """ + boot[boot.index('HkTrampoline GameSystemInit130'):]
 assert main.count('compat::detectGameVersion()') == 1
 mock = r'''
@@ -92,7 +108,7 @@ namespace hk::ro {
     inline Module* getMainModule() { return module; }
     inline Module* getSelfModule() { return &self; }
 }
-struct Name { char str[64]{}; constexpr Name(const char* s) {
+struct Name { char str[128]{}; constexpr Name(const char* s) {
     for (int i=0; s[i]; ++i) str[i]=s[i];
 }};
 namespace hk::util {
