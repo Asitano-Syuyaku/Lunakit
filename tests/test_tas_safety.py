@@ -48,7 +48,9 @@ struct PadGyroAddon:sead::ControllerAddon {Vec mAngularVelocity,mSide,mUp,mFront
 int ports[2]={0,1}; int getPlayerControllerPort(int player){return ports[player];}
 void setNerve(void*,void*){}
 }
+void enableGyro(al::PadGyroAddon* gyro){gyro->mGyroStatus=true;}
 namespace TasController {
+auto getAddonByOrder(al::NpadController* pad,int id,int side){return pad->getAddonByOrder(id,side);}
 '''
 prefix += get_controller + '\n}\n'
 prefix += r'''

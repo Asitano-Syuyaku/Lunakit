@@ -1,3 +1,4 @@
+#include "helpers/TasController.h"
 #include "devgui/categories/info/CategoryInfInput.h"
 
 #include "nn/hid.h"
@@ -27,13 +28,14 @@ CategoryInfInput::CategoryInfInput(const char* catName, const char* catDesc, sea
 
 void CategoryInfInput::updateCatDisplay() {
     for (int player = 0; player < 2; player++) {
-        sead::ControllerMgr* controllerMgr = sead::ControllerMgr::instance();
-        auto* controller = (al::NpadController*)controllerMgr->getController(al::getPlayerControllerPort(player));
+        auto* controller = TasController::get(player);
+        if (!controller)
+            continue;
 
-        auto* accelLeft = (al::JoyPadAccelerometerAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 0);
-        auto* accelRight = (al::JoyPadAccelerometerAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, 1);
-        auto* gyroLeft = (al::PadGyroAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 0);
-        auto* gyroRight = (al::PadGyroAddon*)controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, 1);
+        auto* accelLeft = (al::JoyPadAccelerometerAddon*)TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Accelerometer, 0);
+        auto* accelRight = (al::JoyPadAccelerometerAddon*)TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Accelerometer, 1);
+        auto* gyroLeft = (al::PadGyroAddon*)TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Gyro, 0);
+        auto* gyroRight = (al::PadGyroAddon*)TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Gyro, 1);
 
         snprintf(textBuffer, sizeof(textBuffer), "Controller #%i (%s):", player, controller->isConnected() ? "connected" : "disconnected");
         if (ImGui::CollapsingHeader(textBuffer)) {
@@ -49,23 +51,31 @@ void CategoryInfInput::updateCatDisplay() {
 
             ImGui::Separator();
 
-            ImGui::Text("Left Accelerometer X: %.3f", accelLeft->mAcceleration.x);
-            ImGui::Text("Left Accelerometer Y: %.3f", accelLeft->mAcceleration.y);
-            ImGui::Text("Left Accelerometer Z: %.3f", accelLeft->mAcceleration.z);
+            if (accelLeft) {
+                ImGui::Text("Left Accelerometer X: %.3f", accelLeft->mAcceleration.x);
+                ImGui::Text("Left Accelerometer Y: %.3f", accelLeft->mAcceleration.y);
+                ImGui::Text("Left Accelerometer Z: %.3f", accelLeft->mAcceleration.z);
+            }
 
-            ImGui::Text("Right Accelerometer X: %.3f", accelRight->mAcceleration.x);
-            ImGui::Text("Right Accelerometer Y: %.3f", accelRight->mAcceleration.y);
-            ImGui::Text("Right Accelerometer Z: %.3f", accelRight->mAcceleration.z);
+            if (accelRight) {
+                ImGui::Text("Right Accelerometer X: %.3f", accelRight->mAcceleration.x);
+                ImGui::Text("Right Accelerometer Y: %.3f", accelRight->mAcceleration.y);
+                ImGui::Text("Right Accelerometer Z: %.3f", accelRight->mAcceleration.z);
+            }
 
             ImGui::Separator();
 
-            ImGui::Text("Left Gyroscope X: Angle: %.3f Velocity: %.3f", gyroLeft->mAngle.x, gyroLeft->mAngularVelocity.x);
-            ImGui::Text("Left Gyroscope Y: Angle: %.3f Velocity: %.3f", gyroLeft->mAngle.y, gyroLeft->mAngularVelocity.y);
-            ImGui::Text("Left Gyroscope Z: Angle: %.3f Velocity: %.3f", gyroLeft->mAngle.z, gyroLeft->mAngularVelocity.z);
+            if (gyroLeft) {
+                ImGui::Text("Left Gyroscope X: Angle: %.3f Velocity: %.3f", gyroLeft->mAngle.x, gyroLeft->mAngularVelocity.x);
+                ImGui::Text("Left Gyroscope Y: Angle: %.3f Velocity: %.3f", gyroLeft->mAngle.y, gyroLeft->mAngularVelocity.y);
+                ImGui::Text("Left Gyroscope Z: Angle: %.3f Velocity: %.3f", gyroLeft->mAngle.z, gyroLeft->mAngularVelocity.z);
+            }
 
-            ImGui::Text("Right Gyroscope X: Angle: %.3f Velocity: %.3f", gyroRight->mAngle.x, gyroRight->mAngularVelocity.x);
-            ImGui::Text("Right Gyroscope Y: Angle: %.3f Velocity: %.3f", gyroRight->mAngle.y, gyroRight->mAngularVelocity.y);
-            ImGui::Text("Right Gyroscope Z: Angle: %.3f Velocity: %.3f", gyroRight->mAngle.z, gyroRight->mAngularVelocity.z);
+            if (gyroRight) {
+                ImGui::Text("Right Gyroscope X: Angle: %.3f Velocity: %.3f", gyroRight->mAngle.x, gyroRight->mAngularVelocity.x);
+                ImGui::Text("Right Gyroscope Y: Angle: %.3f Velocity: %.3f", gyroRight->mAngle.y, gyroRight->mAngularVelocity.y);
+                ImGui::Text("Right Gyroscope Z: Angle: %.3f Velocity: %.3f", gyroRight->mAngle.z, gyroRight->mAngularVelocity.z);
+            }
 
             ImGui::Separator();
 

@@ -31,6 +31,8 @@ class STAS : public al::NerveExecutor {
 
 public:
     static void installHooks();
+    // Includes TAS Tools. Call once before any input processing.
+    [[nodiscard]] static bool installHooks130();
 
     void endScript(bool preserveMotion = false);
     void prepareFrame(al::Scene* scene);

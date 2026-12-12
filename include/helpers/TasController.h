@@ -6,6 +6,9 @@
 #include "al/Library/Controller/NpadController.h"
 
 namespace TasController {
+using Lookup = sead::ControllerAddon* (*)(const sead::Controller*, sead::ControllerDefine::AddonId, int);
+extern Lookup getAddonByOrder;
+
 inline al::NpadController* get(int player) {
     auto* manager = sead::ControllerMgr::instance();
     if (!manager || player < 0 || player > 1)

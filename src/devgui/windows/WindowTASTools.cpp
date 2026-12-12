@@ -1,3 +1,4 @@
+#include "compat/PatchSites.h"
 #include "devgui/windows/WindowTASTools.h"
 
 #include "hk/hook/InstrUtil.h"
@@ -1338,6 +1339,8 @@ static void installObserverSceneTraceHooks() {
 }
 
 void DevGuiHooks::setupTasHooks() {
+    if (compat::isV130())
+        return; // Installed together with STAS::installHooks130().
     Logger::log("Setting up TAS Tools hooks\n");
     hk::hook::writeBranchLinkAtSym<"$isPatternReverseHook">(isPatternReverse);
     hk::hook::writeBranchLinkAtSym<"$getMofumofuTargetHook">(getMofumofuTarget);
@@ -1367,4 +1370,25 @@ void WindowTASTools::drawObserverStatus() {
     auto* draw = ImGui::GetForegroundDrawList();
     draw->AddRectFilled({pos.x - 12, pos.y - 8}, {pos.x + size.x + 12, pos.y + size.y + 8}, IM_COL32(20, 20, 20, 220), 6);
     draw->AddText(pos, IM_COL32(255, 255, 255, 255), text);
+}
+
+// Keep both BL backups for rollback if a later hook fails.
+bool installTasTools130() {
+    static hk::hook::HookOneInstr calls[2];
+    const auto* module = hk::ro::getMainModule();
+    const uintptr_t targets[] = {reinterpret_cast<uintptr_t>(&isPatternReverse), reinterpret_cast<uintptr_t>(&getMofumofuTarget)};
+    unsigned installed = 0;
+    for (; installed < 2; ++installed) {
+        const auto offset = compat::patchSites[38 - 2 + installed].offset130;
+        const auto pc = module->text().start() + offset;
+        const auto delta = targets[installed] - pc;
+        if ((delta & 3) || delta + 0x8000000u >= 0x10000000u ||
+            calls[installed].installAtOffset(module, offset, hk::hook::makeBL(pc, targets[installed])).failed())
+            break;
+    }
+    if (installed == 2 && !getPlayerViewMtxHook.installAtOffset(module, compat::patchSites[40 - 2].offset130).failed())
+        return true;
+    while (installed)
+        calls[--installed].uninstall();
+    return false;
 }

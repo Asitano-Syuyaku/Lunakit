@@ -44,9 +44,29 @@
 #include "ghost/GhostManager.h"
 #include "helpers/GetHelper.h"
 #include "helpers/TasController.h"
+#include "compat/Layout.h"
+#include "compat/PatchSites.h"
+#include "compat/v130/Reimpl.h"
 #include "helpers/fsHelper.h"
 #include "logger/Logger.hpp"
 #include "smo-tas/Script.h"
+
+// Shared offsets confirmed by the 1.3.0 controller probes.
+static_assert(offsetof(al::NpadController, mPadHold) == 0x114);
+static_assert(offsetof(al::NpadController, mLeftStick) == 0x120);
+static_assert(offsetof(al::NpadController, mNpadStyleIndex) == 0x180);
+static_assert(offsetof(al::NpadController, mSixAxisSensorCount) == 0x184);
+static_assert(offsetof(al::PadGyroAddon, mGyroStatus) == compat::layout100.PadGyroAddon_mGyroStatus);
+
+TasController::Lookup TasController::getAddonByOrder = [](const sead::Controller* pad, sead::ControllerDefine::AddonId id, int side) {
+    return pad->getAddonByOrder(id, side);
+};
+
+static const compat::Layout* sTasLayout = &compat::layout100;
+
+static void enableGyro(al::PadGyroAddon* gyro) {
+    *reinterpret_cast<bool*>(reinterpret_cast<unsigned char*>(gyro) + sTasLayout->PadGyroAddon_mGyroStatus) = true;
+}
 
 namespace {
 NERVE_IMPL(STAS, Update);
@@ -277,8 +297,8 @@ void STAS::refreshReleasedMotion(al::NpadController* controller) {
             continue;
         int count = 0;
         for (int side = 0; side < 2; ++side) {
-            auto* a = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, side);
-            auto* g = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, side);
+            auto* a = TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Accelerometer, side);
+            auto* g = TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Gyro, side);
             if (!a || !g || a->mController != controller || g->mController != controller || a->mId != sead::ControllerDefine::cAddon_Accelerometer ||
                 g->mId != sead::ControllerDefine::cAddon_Gyro)
                 break;
@@ -287,7 +307,7 @@ void STAS::refreshReleasedMotion(al::NpadController* controller) {
             accel->mAcceleration = {0, 0, 0};
             accel->mIsEnable = true;
             gyro->mAngularVelocity = {0, 0, 0};
-            gyro->mGyroStatus = true;
+            enableGyro(gyro);
             ++count;
         }
         controller->mSixAxisSensorCount = count;
@@ -487,8 +507,8 @@ void STAS::applyCommand(const Command* cmd) {
         al::PadGyroAddon* gyro[2] = {};
         int count = 0;
         for (int side = 0; side < 2; ++side) {
-            auto* a = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Accelerometer, side);
-            auto* g = controller->getAddonByOrder(sead::ControllerDefine::cAddon_Gyro, side);
+            auto* a = TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Accelerometer, side);
+            auto* g = TasController::getAddonByOrder(controller, sead::ControllerDefine::cAddon_Gyro, side);
             if (!a || !g || a->mController != controller || g->mController != controller || a->mId != sead::ControllerDefine::cAddon_Accelerometer ||
                 g->mId != sead::ControllerDefine::cAddon_Gyro)
                 break;
@@ -518,7 +538,7 @@ void STAS::applyCommand(const Command* cmd) {
             accel[side]->mAcceleration = c.accel;
             accel[side]->mIsEnable = true;
             gyro[side]->mAngularVelocity = c.gyro;
-            gyro[side]->mGyroStatus = true;
+            enableGyro(gyro[side]);
             gyro[side]->mSide = {1.0f, 0.0f, 0.0f};
             gyro[side]->mUp = {0.0f, 1.0f, 0.0f};
             gyro[side]->mFront = {0.0f, 0.0f, 1.0f};
@@ -530,7 +550,9 @@ void STAS::applyCommand(const Command* cmd) {
         CmdSaveFile* c = (CmdSaveFile*)cmd->data;
         if (StageScene* scene = tryGetStageScene(); scene) {
             if (GameDataHolder* holder = tryGetGameDataHolder(); holder) {
-                scene->mStagePauseMenu->mStateOption->mIsLoadData = true;
+                auto* menu = reinterpret_cast<unsigned char*>(scene->mStagePauseMenu);
+                auto* option = *reinterpret_cast<StageSceneStateOption**>(menu + sTasLayout->StageSceneStatePauseMenu_mStateOption);
+                option->mIsLoadData = true;
                 holder->requestSetPlayingFileId(c->reload ? holder->getPlayingFileId() : c->fileId);
                 scene->kill();
             }
@@ -761,4 +783,36 @@ void STAS::installHooks() {
     inputHookCont.installAtSym<"_ZN2al14NpadController9calcImpl_Ev">();
     inputHookAccel.installAtSym<"_ZN2al24JoyPadAccelerometerAddon4calcEv">();
     inputHookGyro.installAtSym<"_ZN2al12PadGyroAddon4calcEv">();
+}
+
+// WindowTASTools.cpp, only called after checking all six original words.
+bool installTasTools130();
+
+bool STAS::installHooks130() {
+    const auto* module = hk::ro::getMainModule();
+    if (!compat::isV130() || !module)
+        return false;
+    const auto code = module->text();
+    for (unsigned line : {38u, 39u, 40u, 63u, 64u, 65u}) {
+        const auto& site = compat::patchSites[line - 2];
+        if (site.kind != compat::Kind::Branch || !site.offset130 || site.offset130 + sizeof(uint32_t) > code.size() ||
+            *reinterpret_cast<const uint32_t*>(code.start() + site.offset130) != site.original130)
+            return false;
+    }
+
+    if (inputHookCont.installAtOffset(module, compat::patchSites[63 - 2].offset130).failed())
+        return false;
+    if (!inputHookAccel.installAtOffset(module, compat::patchSites[64 - 2].offset130).failed()) {
+        if (!inputHookGyro.installAtOffset(module, compat::patchSites[65 - 2].offset130).failed()) {
+            if (installTasTools130()) {
+                sTasLayout = &compat::layout130;
+                TasController::getAddonByOrder = compat::v130::getAddonByOrder;
+                return true;
+            }
+            inputHookGyro.uninstall();
+        }
+        inputHookAccel.uninstall();
+    }
+    inputHookCont.uninstall();
+    return false;
 }
