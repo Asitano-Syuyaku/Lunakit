@@ -3,6 +3,23 @@
 #include <cstdint>
 #include <cstring>
 
+// The linked memcmp compares one byte per iteration. For the 84 KiB pool
+// and 12 KiB ring we only need equality. Use unaligned-safe word loads and
+// a reduction so the compiler can vectorize the complete restore check.
+template<std::size_t Size>
+inline bool observerScratchMatches(const void* live, const unsigned char (&saved)[Size]) {
+    static_assert(Size % sizeof(std::uint64_t) == 0);
+    auto* bytes = static_cast<const unsigned char*>(live);
+    std::uint64_t difference = 0;
+    for (std::size_t i = 0; i < Size; i += sizeof(std::uint64_t)) {
+        std::uint64_t a, b;
+        std::memcpy(&a, bytes + i, sizeof(a));
+        std::memcpy(&b, saved + i, sizeof(b));
+        difference |= a ^ b;
+    }
+    return difference == 0;
+}
+
 // Native 1.0.0 Arrow result holder: +0x10 is the changing free-list head;
 // +0x18 retains the original allocation that also owns the pointer table.
 inline bool observerArrowPool(const unsigned char* holder, std::uintptr_t& allocation) {

@@ -27,13 +27,13 @@
 #include "al/Library/LiveActor/ActorPoseUtil.h"
 #include "al/Library/LiveActor/LiveActorKit.h"
 #include "al/Library/Nerve/NerveUtil.h"
+#include "al/Library/Nerve/NerveKeeper.h"
 #include "al/Library/Memory/HeapUtil.h"
 #include "sead/heap/seadHeapMgr.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/windows/WindowFreecam.h"
 #include "game/Util/PlayerUtil.h"
 #include "game/Util/DemoUtil.h"
-#include "game/System/GameDataFunction.h"
 #include "helpers/GetHelper.h"
 #include "hk/hook/Trampoline.h"
 #include "hk/ro/RoUtil.h"
@@ -43,6 +43,7 @@
 #include <atomic>
 #include <cstring>
 #include <cstdio>
+#include <typeinfo>
 
 namespace ObserverCamera {
 namespace {
@@ -79,7 +80,6 @@ alignas(16) unsigned char sRingBackup[0x3018];
 unsigned sRestoreMismatches = 0;
 bool sReported = false;
 const char* sArrowFailure = nullptr;
-char sLastPoser[256] = {};
 
 long long tasFrame() {
     auto* tas = STAS::instance();
@@ -247,62 +247,33 @@ void makeStartInfo(const al::CameraPoseUpdater& updater, const al::CameraTicket&
 }
 ClipRecords<al::LiveActor, 4096> sClipped;
 
-// setClippingInfo (8d72c8/65a5e0) follows scene->director+0x18.
-// Holder::setTypeToSphere (8417e0/5b9530) searches four lists linearly.
-// Index their stable info objects once per scene, including group and inactive
-// actors. Moving between lists does not change the object or its live center.
-struct SphereIndex {
-    using Info = al::ClippingActorInfo;
-    static constexpr unsigned capacity = 32768;
-    const Info* entries[capacity]{};
-    const void* holder = nullptr;
-    int registered = 0;
-    unsigned used = 0;
+SphereIndex<al::ClippingActorInfo> sSpheres;
 
-    template<class T>
-    static T read(const void* base, unsigned offset) {
-        T result;
-        std::memcpy(&result, static_cast<const unsigned char*>(base)+offset, sizeof(T));
-        return result;
-    }
+// Both versions use these RTTI names. StageScene can be alive in LoadStage
+// and through a pending warp. Only regular play owns the observer sweep.
+al::ClippingDirector* playingDirector() {
+    auto* sequence = tryGetHakoniwaSequence();
+    auto* stage = sequence ? tryGetStageScene(sequence) : nullptr;
+    if (!stage) return nullptr;
+    auto playing = [](const al::NerveKeeper* keeper, const char* name) {
+        return keeper && !keeper->isNewNerve() && keeper->mCurrentNerve &&
+               keeper->getCurrentStep() > 0 && !std::strcmp(typeid(*keeper->mCurrentNerve).name(), name);
+    };
+    if (!playing(sequence->getNerveKeeper(), "N12_GLOBAL__N_128HakoniwaSequenceNrvPlayStageE") ||
+        !playing(stage->getNerveKeeper(), "N12_GLOBAL__N_117StageSceneNrvPlayE")) return nullptr;
+    auto* data = tryGetGameDataHolder(sequence);
+    if (!data || data->mIsStageChanging || data->mIsStageEnding) return nullptr;
+    auto* kit = stage->getLiveActorKit();
+    return kit ? kit->getClippingDirector() : nullptr;
+}
 
-    const Info*& slot(const al::LiveActor* actor) {
-        unsigned i = clipHash(actor) % capacity;
-        while (entries[i] && entries[i]->mLiveActor != actor) i = (i+1) % capacity;
-        return entries[i];
-    }
-
-    const Info* find(const al::LiveActor* actor) {
-        auto* scene = actor->mSceneInfo;
-        if (!scene || !scene->clippingDirector) return nullptr;
-        auto* current = read<const void*>(scene->clippingDirector, 0x18);
-        if (!current) return nullptr;
-        if (holder != current) {
-            std::memset(entries, 0, sizeof(entries));
-            holder = current;
-            registered = used = 0;
-        }
-        auto& entry = slot(actor);
-        if (entry) return entry;
-        const int total = read<int>(holder, 4);
-        if (registered == total) return nullptr;
-        registered = total;
-        for (unsigned offset = 8; offset <= 32; offset += 8) {
-            auto* list = read<const void*>(holder, offset);
-            if (!list) continue;
-            const int size = read<int>(list, 4);
-            auto** data = read<const Info**>(list, 8);
-            for (int i = 0; i < size && used < capacity*3/4; ++i) {
-                const auto* info = data[i];
-                if (!info || !info->mLiveActor) continue;
-                auto& dest = slot(info->mLiveActor);
-                if (!dest) ++used;
-                dest = info;
-            }
-        }
-        return slot(actor);
-    }
-} sSpheres;
+// LiveActorKit+0x80 (91046c/681eac), director+0x18 (8d72ec/65a604).
+const void* clipHolder(const al::ClippingDirector* director) {
+    if (!director) return nullptr;
+    const void* holder;
+    std::memcpy(&holder, reinterpret_cast<const unsigned char*>(director) + 0x18, sizeof(holder));
+    return holder;
+}
 
 ClipFrustum sFrustum;
 bool sFrustumValid = false;
@@ -318,9 +289,17 @@ bool observerVisible(al::LiveActor* actor) {
                                info ? info->mClippingRadius : 300.f);
 }
 
+void updateClipped() {
+    const auto* holder = clipHolder(playingDirector());
+    if (!holder) return;
+    if (!sSpheres.owns(holder)) sClipped.clear();
+    sSpheres.advance(holder, 64);
+    sClipped.update(64, 8, observerVisible, originalAddDraw, originalRemoveDraw);
+}
+
 void clearClipped() {
     sClipped.clear();
-    sSpheres.holder = nullptr;
+    sSpheres.clear();
     sFrustumValid = false;
 }
 
@@ -355,16 +334,6 @@ void logPoolLayout(const unsigned char* holder) {
     std::memcpy(&pointers,holder+8,8); std::memcpy(&head,holder+0x10,8); std::memcpy(&base,holder+0x18,8);
     (void)count; (void)capacity; (void)pointers; (void)head; (void)base;
 }
-void logPoser(const al::CameraDirector* director, const char* stage) {
-    const auto* updater = director && director->mPoseUpdaters && director->mCountCameraPoseUpdaters > 0 ? director->mPoseUpdaters[0] : nullptr;
-    const auto* ticket = updater ? updater->mTicket : nullptr;
-    const auto* poser = ticket ? ticket->mPoser : nullptr;
-    const char* name = poser && ObserverPoser::field(poser->mPoserName) ? ObserverPoser::field(poser->mPoserName) : "unavailable";
-    if (std::strncmp(sLastPoser,name,sizeof(sLastPoser)-1) == 0) return;
-    std::snprintf(sLastPoser,sizeof(sLastPoser),"%s",name);
-    (void)stage;
-}
-
 bool freecamEnabled() {
     auto* manager = DevGuiManager::instance();
     auto* freecam = manager ? manager->getWindow<WindowFreecam>(windowNameFreecam) : nullptr;
@@ -438,8 +407,9 @@ public:
         mDirector->mActivePartsKeeper = mActiveKeeper;
         mDirector->mCollisionPartsFilterBase = mPartsFilter;
         mDirector->mTriangleFilterBase = mTriangleFilter;
-        bool mismatch = std::memcmp(mHolder,mSavedHolder,sizeof(mSavedHolder)) || std::memcmp(reinterpret_cast<void*>(mPool),sPoolBackup,sizeof(sPoolBackup)) ||
-            std::memcmp(mRing,sRingBackup,sizeof(sRingBackup)) || std::memcmp(mKeeperSlot,&mKeeperValue,sizeof(mKeeperValue)) ||
+        bool mismatch = std::memcmp(mHolder,mSavedHolder,sizeof(mSavedHolder)) ||
+            !observerScratchMatches(reinterpret_cast<void*>(mPool),sPoolBackup) ||
+            !observerScratchMatches(mRing,sRingBackup) || std::memcmp(mKeeperSlot,&mKeeperValue,sizeof(mKeeperValue)) ||
             mDirector->mActivePartsKeeper != mActiveKeeper || mDirector->mCollisionPartsFilterBase != mPartsFilter || mDirector->mTriangleFilterBase != mTriangleFilter;
         if (mismatch)
             ++sRestoreMismatches;
@@ -699,7 +669,7 @@ void publishCullingView(const ObserverDrawPose& pose, const al::CameraPoseUpdate
     if (!(tanHalf > 0.f) || !(p11 > 0.f)) { sCullingView.store(-1,std::memory_order_release); return; }
     const float scale = 1.f/(tanHalf*1.25f)/p11;
     out.projection.m[0][0] *= scale; out.projection.m[1][1] *= scale;
-    sFrustumValid = sFrustum.build(out.view.m, out.projection.m);
+    sFrustumValid = originalAddDraw && sFrustum.build(out.view.m, out.projection.m);
     sCullingView.store(next,std::memory_order_release);
 }
 HkTrampoline sUpdateSubMeshHook = [](TrampolineStatic(), void* model) -> bool {
@@ -785,10 +755,11 @@ const char* statusText() {
 RemoveDraw originalRemoveDraw = nullptr, originalAddDraw = nullptr;
 
 void onClipDraw(al::LiveActor* actor) {
-    if (sStatus.load(std::memory_order_acquire) == Status::Following && enabled()) {
+    if (sStatus.load(std::memory_order_acquire) == Status::Following && enabled() && sFrustumValid) {
         const auto* flags = actor->getFlags();
-        if (!flags->isDead) {
-            const bool drawn = !flags->isModelHidden && (!sFrustumValid || observerVisible(actor));
+        const auto* director = actor->mSceneInfo ? actor->mSceneInfo->clippingDirector : nullptr;
+        if (!flags->isDead && director && director == playingDirector() && sSpheres.owns(clipHolder(director))) {
+            const bool drawn = !flags->isModelHidden && observerVisible(actor);
             if (sClipped.retain(actor, drawn) && drawn) return;
         }
     }
@@ -802,6 +773,11 @@ void resetScene() {
     sEpoch.fetch_add(1,std::memory_order_acq_rel);
 }
 void update(al::Scene* scene) {
+    // Allow the transition to Off to restore retained draws exactly once.
+    if (!enabled()) {
+        const auto status = sStatus.load(std::memory_order_acquire);
+        if (status == Status::Off || status == Status::Scene) return;
+    }
     LK_SCOPE(observerUpdate);
     if (sUpdateBusy.test_and_set(std::memory_order_acquire)) return;
     struct UpdateGuard { ~UpdateGuard() { sUpdateBusy.clear(std::memory_order_release); } } guard;
@@ -809,14 +785,13 @@ void update(al::Scene* scene) {
     auto sceneEpoch = sSceneEpoch.load(std::memory_order_acquire);
     if (sCloneSceneEpoch != sceneEpoch) { sCloneSceneEpoch = sceneEpoch; sClones.clear(); sCloneLimitReported = false; sNativeActiveTicket = 0; sLastPoseValid = false; }
     if (sStateEpoch != epoch) {
-        sStateEpoch = epoch; ObserverFollow::reset(sFollow); sInput.clear(); sReady.update(false); sLastPoser[0] = 0;
+        sStateEpoch = epoch; ObserverFollow::reset(sFollow); sInput.clear(); sReady.update(false);
         sClones.forEach([](auto& entry) { entry.clone.started = false; });
         sNativeActiveTicket = 0;
     }
     if (!scene || scene != tryGetScene() || !scene->mIsAlive || !isInStageScene(scene)) { passthrough(Status::Scene); return; }
     auto* kit = scene->getLiveActorKit();
     auto* director = kit ? kit->getCameraDirector() : nullptr;
-    logPoser(director,GameDataFunction::getCurrentStageName(scene));
     if (!enabled()) { passthrough(Status::Off); return; }
     // Manual play moves relative to the game camera, so the observer only replaces it during a TAS.
     if (tasOnly()) {
@@ -894,7 +869,7 @@ void update(al::Scene* scene) {
         sLastPose = outputPose; sLastFovy = fovy; sLastPoseValid = true;
         setStatus(Status::Following);
         publishCullingView(outputPose,*updater,fovy);
-        if (sFrustumValid) sClipped.update(64, observerVisible, originalAddDraw, originalRemoveDraw);
+        if (sFrustumValid) updateClipped();
     }
     // Per-frame observer view for diagnosing visible jumps.
     if (frameLogEnabled()) {

@@ -182,6 +182,8 @@ void runTas(al::Scene* scene) {
     ghostManager->updateGhostNerve();
 }
 
+static void updateObserver(al::Scene* scene);
+
 HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void {
     LK_SCOPE(RunTasHookScene);
     ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementBegin, scene);
@@ -211,7 +213,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 #endif
     orig(scene);
     logTestBCamera(scene);
-    ObserverCamera::update(scene);
+    updateObserver(scene);
 #ifdef LUNAKIT_TAS_DETERMINISM
     TasDeterminism::record(scene, inputs, tasPaused);
 #endif
@@ -561,6 +563,25 @@ static void runTasUpdates(HakoniwaSequence* seq, STAS* tas, WindowStagePause* wi
     }
 }
 
+// Both hooks run on the movement thread. A speedup batch has one display
+// and one physical pad sample. A movement can schedule its observer update
+// here without predicting whether a later movement will be refused.
+namespace al { class Scene; }
+namespace {
+struct ObserverBatch {
+    static inline ObserverBatch* active = nullptr;
+    ObserverBatch* previous = active;
+    al::Scene* last = nullptr;
+    void (*follow)(al::Scene*) = nullptr;
+
+    ObserverBatch() { active = this; }
+    ~ObserverBatch() {
+        active = previous;
+        if (follow) follow(last);
+    }
+};
+}
+
 HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void {
     LK_SCOPE(RunTasHook);
     auto* tas = STAS::instance();
@@ -569,12 +590,25 @@ HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void 
         if (const char* reason = pauseRefusal(win)) {
             logBatchRefusal(reason);
         } else {
+            ObserverBatch observerBatch;
             runTasUpdates(seq, tas, win, [&] { orig(seq); });
             return;
         }
     }
     orig(seq);
 };
+
+static void updateObserver(al::Scene* scene) {
+    auto* batch = ObserverBatch::active;
+    // Keep per-movement Test B captures paired. update() rechecks against
+    // the current live scene before dereferencing a deferred scene pointer.
+    if (batch && ObserverCamera::enabled() && !ObserverCamera::frameLogEnabled()) {
+        batch->last = scene;
+        batch->follow = ObserverCamera::update;
+    } else {
+        ObserverCamera::update(scene);
+    }
+}
 
 namespace {
 constexpr char bootPath[] = "lk130:/lunakit130/boot.log";
