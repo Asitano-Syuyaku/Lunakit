@@ -156,7 +156,7 @@ hk::Result STAS::tryStartScript() {
     // the next scene runs (TAS frames only advance with scene movement).
     al::Sequence* seq = tryGetSequence();
     if (!seq || !seq->mCurrentScene || !seq->mCurrentScene->mIsAlive) {
-        mIsStartPending = true;
+        mStartTasks |= Pending;
         al::setNerve(this, &NrvSTAS.Update);
         Logger::log("TAS start pending until the scene runs\n");
         return hk::ResultSuccess();
@@ -165,6 +165,8 @@ hk::Result STAS::tryStartScript() {
     if (hk::Result r = applyPlayerMode(); r.failed())
         return r;
 
+    // The button is processed at draw time. Sample only when movement resumes.
+    mStartTasks |= Immediate;
     al::setNerve(this, &NrvSTAS.Update);
 
     return hk::ResultSuccess();
@@ -194,18 +196,46 @@ hk::Result STAS::applyPlayerMode() {
     return hk::ResultSuccess();
 }
 
-bool STAS::resolvePendingStart() {
-    if (!mIsStartPending)
+bool STAS::resolvePendingStart(al::Scene* scene) {
+    const auto tasks = mStartTasks.load(std::memory_order_acquire);
+    if (!tasks)
         return true;
-    if (!isRunning()) {
-        mIsStartPending = false;
+
+    const bool first = (tasks & NewStage) && scene == mInitialStage;
+    if (first)
+        mStartTasks &= ~NewStage;
+    if (mReloading) {
+        // A world flight can move a different scene while StageScene loads.
+        if (!first)
+            return true;
+        if (mResume && !mRestored) {
+            Logger::log("Rewind: stage loaded without restore, stopping playback\n");
+            endScript();
+            return false;
+        }
+        beginSeek();
+    } else if (!isRunning() || (!first && !(tasks & (Immediate | Pending)))) {
         return true;
     }
-    mIsStartPending = false;
-    if (applyPlayerMode().failed()) {
+
+    if (tasks & (Immediate | Pending))
+        mStartTasks &= ~(Immediate | Pending);
+    if (((tasks & Pending) || mReloading) && applyPlayerMode().failed()) {
         Logger::log("TAS pending start failed: player mode\n");
         endScript();
         return false;
+    }
+    mReloading = false;
+    if (mResume) {
+        if (!restorePlayback()) {
+            Logger::log("Rewind: checkpoint does not match the loaded scene or controllers\n");
+            endScript();
+            return false;
+        }
+        mResume = nullptr;
+        mRestored = false;
+    } else if (tryGetStageScene() == scene && !captureCheckpoint(first)) {
+        Logger::log("TAS: could not capture checkpoint at frame %lld\n", mCurFrame + 1);
     }
     return true;
 }
@@ -249,7 +279,8 @@ void STAS::endScript(bool preserveMotion) {
     al::setNerve(this, &NrvSTAS.Wait);
     cancelRewind();
     mFinishTasks &= ~End;
-    mIsStartPending = false;
+    mStartTasks &= NewStage;
+    clearCheckpoints();
     mCurFrame = -1;
     mNextFrame = -1;
     mPrevButtons.fill(0);
@@ -644,10 +675,11 @@ void STAS::applyCommand(const Command* cmd) {
     }
 
     case CommandType::SPEEDUP: {
-        if (rewinding())
-            break;
         CmdSpeedup* c = (CmdSpeedup*)cmd->data;
-        mSpeed = c->speed;
+        if (seeking())
+            mSavedSpeed = c->speed;
+        else
+            mSpeed = c->speed;
         break;
     }
 
@@ -764,7 +796,8 @@ void STAS::finishRewindFrame() {
         if (!pause || !pause->getStagePaused())
             Logger::log("Rewind: stage pause unavailable\n");
         cancelRewind();
-        mIsSpeedupDone = true;
+        if (mSpeedupFrame && mCurFrame >= mSpeedupFrame)
+            mIsSpeedupDone = true;
     }
     if (mFinishTasks & End) {
         const bool active = mActiveMotion[0][0] || mActiveMotion[0][1] || mActiveMotion[1][0] || mActiveMotion[1][1];
@@ -798,11 +831,21 @@ bool STAS::isRunning() {
     return al::isNerve(this, &NrvSTAS.Update);
 }
 
-#define hookCode(ORIG, owner)                                                                                                                        \
-    STAS* tas = STAS::instance();                                                                                                                    \
-    if (tas && tas->ownsMotionController(owner))                                                                                                     \
-        return;                                                                                                                                      \
-    orig(ORIG);
+// The framework calculates controllers once before the outer update. Each
+// additional sequence update needs the same derivative, repeat and addon pass.
+// The virtual calcImpl_ and addon hooks below retain ownership of TAS samples.
+bool STAS::advanceControllers() {
+    if (!mScript || mWarnedMotion)
+        return false;
+    auto* pad = TasController::get(0);
+    auto* second = mScript->is2P() ? TasController::get(1) : nullptr;
+    if (!pad || !ownsController(pad) || (mScript->is2P() && (!second || second == pad || !ownsController(second))))
+        return false;
+    pad->calc();
+    if (second)
+        second->calc();
+    return true;
+}
 
 HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controller) -> void {
     LK_SCOPE(inputHookCont);
@@ -813,11 +856,22 @@ HkTrampoline inputHookCont = [](TrampolineStatic(), al::NpadController* controll
     if (tas)
         tas->refreshReleasedMotion(controller);
 };
-HkTrampoline inputHookAccel = [](TrampolineStatic(), al::JoyPadAccelerometerAddon* addon) -> void {
+// Both addon virtuals return bool. Controller::calc consumes that result for
+// idle accounting even when the physical sample is suppressed.
+HkTrampoline inputHookAccel = [](TrampolineStatic(), al::JoyPadAccelerometerAddon* addon) -> bool {
     LK_SCOPE(inputHookAccel);
-    hookCode(addon, addon ? addon->mController : nullptr);
+    auto* tas = STAS::instance();
+    if (tas && tas->ownsMotionController(addon ? addon->mController : nullptr))
+        return false;
+    return orig(addon);
 };
-HkTrampoline inputHookGyro = [](TrampolineStatic(), al::PadGyroAddon* addon) -> void { LK_SCOPE(inputHookGyro); hookCode(addon, addon ? addon->mController : nullptr); };
+HkTrampoline inputHookGyro = [](TrampolineStatic(), al::PadGyroAddon* addon) -> bool {
+    LK_SCOPE(inputHookGyro);
+    auto* tas = STAS::instance();
+    if (tas && tas->ownsMotionController(addon ? addon->mController : nullptr))
+        return false;
+    return orig(addon);
+};
 
 void STAS::installHooks() {
     inputHookCont.installAtSym<"_ZN2al14NpadController9calcImpl_Ev">();
@@ -948,39 +1002,49 @@ void STAS::tryKillForRewind() {
         return;
 
     mFinishTasks &= ~Kill;
-    if (!scene || !tryGetPlayerActorHakoniwa() || !tryGetGameDataHolder() ||
-        !CategoryReloadScene::tryReloadAtEntrance(scene))
+    if (!scene || !tryGetPlayerActorHakoniwa() || !tryGetGameDataHolder())
         return;
+    // With no active run the existing Rewind button starts a fresh run
+    // from the selected script. Never silently do that for a running TAS.
+    if (isRunning() && !selectCheckpoint()) {
+        Logger::log("Rewind: no usable checkpoint for frame %u or save busy\n", mTarget);
+        return;
+    }
+    if (!CategoryReloadScene::tryReloadAtEntrance(scene)) {
+        mResume = nullptr;
+        return;
+    }
 
-    // Retain the parsed script even if the file or selection changes during playback.
-    auto* script = mScript;
-    mScript = nullptr;
-    endScript();
-    mScript = script;
-    script->rewindCommands();
+    // Keep the parsed script, cursor references and checkpoints alive until
+    // End All. No game data is replaced while the old scene can still use it.
+    al::setNerve(this, &NrvSTAS.Wait);
+    mFinishTasks &= ~End;
+    restoreMotion();
     mReloading = true;
 }
 
-void STAS::stageInitialized() {
+void STAS::stageInitialized(al::Scene* scene) {
     if (mHistory)
         mHistory->next = mHistory->count = 0;
-    if (!mReloading)
-        return;
-    mReloading = false;
+    mInitialStage = scene;
+    mStartTasks.fetch_or(NewStage, std::memory_order_release);
+}
+
+void STAS::beginSeek() {
     mSavedSpeed = mSpeed;
     mSavedUntil = mSpeedupFrame;
     mSavedDone = mIsSpeedupDone;
-    mSpeed = 8;
     mSpeedupFrame = 0;
     mIsSpeedupDone = false;
     mFinishTasks |= Seek;
-    mIsStartPending = true;
     al::setNerve(this, &NrvSTAS.Update);
 }
 
 void STAS::cancelRewind() {
     mFinishTasks &= ~Kill;
     mReloading = false;
+    mResume = nullptr;
+    mRestored = false;
     if (mFinishTasks & Seek) {
         mFinishTasks &= ~Seek;
         mSpeed = mSavedSpeed;

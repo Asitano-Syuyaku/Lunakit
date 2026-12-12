@@ -27,6 +27,7 @@
 #include "devgui/DevGuiManager.h"
 #include "helpers/GetHelper.h"
 #include "helpers/TasController.h"
+#include "smo-tas/STAS.h"
 #include "imgui.h"
 #include "stage-pause/StageSceneStateStagePause.h"
 
@@ -60,6 +61,9 @@ void WindowStagePause::runFrame() {
     for (int player = 0; player < players; ++player) {
         auto* controller = TasController::get(player);
         if (!controller)
+            continue;
+        // A draw-time physical input buffer must not erase a held TAS sample.
+        if (auto* tas = STAS::instance(); tas && tas->ownsController(controller))
             continue;
         controller->mLeftStick = {0, 0};
         controller->mRightStick = {0, 0};

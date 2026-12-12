@@ -6,7 +6,12 @@ first = "0 1 " + "00000000 " * 10 + "abc 0\n"
 last = "1" + first[1:-2] + "1\n"
 trace = [first, last]
 assert compare(trace, trace) == 2
+pad = last.replace("abc ", "abc " + "00000000 " * 40)
+assert compare([pad], [pad]) == 1
 for a, b, message in [
+    ([pad], [last], "different trace formats"),
+    ([pad], [pad.replace("abc 00000000 00000000", "abc 00000000 00000002")], "p1_trigger"),
+    ([pad], [pad[:-11] + "00000001 1\n"], "p2_right_gz"),
     ([], [], "incomplete"),
     ([first], [first], "incomplete"),
     (trace, [first], "early"),
@@ -24,7 +29,7 @@ for a, b, message in [
 
 # Recover the GlobalRandom GOT load in al::getRandom(int) from each local image.
 root = Path(__file__).resolve().parents[1]
-source = (root / "src/camera/TasDeterminism.h").read_text()
+source = (root / "include/smo-tas/TasRandom.h").read_text()
 for version, function in [(100, 0x9228a0), (130, 0x692f20)]:
     image = root.parent / f"Lunakit/build-hakkun/port130/images/main{version}-flat.bin"
     if not image.exists():

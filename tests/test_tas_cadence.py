@@ -1,0 +1,133 @@
+"""Exercise the shipping update loop, controller pass and command injection together."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+source = (root / 'src/smo-tas/STAS.cpp').read_text()
+main = (root / 'src/main.cpp').read_text()
+
+
+def body(text, signature):
+    start = text.index(signature)
+    return text[start:text.index('\n}', start) + 2]
+
+
+controller = source.split('case CommandType::CONTROLLER: {')[1].split('case CommandType::MOTION:')[0]
+controller = controller.rsplit('}', 1)[0]
+program = r'''
+#include <cassert>
+#include <cstdint>
+#include <vector>
+#include <cstring>
+using u32=unsigned;using u64=uint64_t;using f32=float;
+#define LK_SCOPE(x)
+int ticks;
+namespace hk::svc {int getSystemTick(){return ticks;} int getSystemTickFrequency(){return 1000;}}
+struct HakoniwaSequence {bool play=true;};
+using StageScene=HakoniwaSequence;
+StageScene* tryGetStageScene(HakoniwaSequence* seq){return seq;}
+bool canBatch(HakoniwaSequence* seq,StageScene*){return seq->play;}
+struct WindowStagePause {
+ bool requested=false;
+ bool isPausing(){return false;} bool getStagePaused(){return false;} bool pauseRequested(){return requested;}
+};
+namespace sead {struct Controller {enum {cPadIdx_1=30};};struct ScopedCurrentHeapSetter {ScopedCurrentHeapSetter(int){}};}
+struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager d;return &d;}int getHeap(){return 0;}};
+struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}
+ bool isRecording(){return false;}void setNerveRecordEnd(){}};
+struct Flag {
+ u64 value=0; Flag& operator=(u64 n){value=n;return *this;}
+ bool isOnBit(int n){return value&(1ull<<n);} void makeAllZero(){value=0;}
+};
+struct Pad {
+ struct Vec {float x,y;}; Vec mLeftStick,mRightStick;
+ Flag mPadTrig,mPadRelease;u64 mPadHold;
+ int updates,held;
+ void calc(){updates++;held=mPadHold ? held+1 : 0;}
+} pads[2];
+namespace TasController {bool alias; Pad* get(int i){return &pads[alias?0:i];}}
+u64 convertButtonsSTASToSead(u64 b){return b;}
+struct CmdController {int player;struct {int x,y;}stickL,stickR; u64 buttons[1];};
+struct Command {unsigned size;CmdController* data;};
+namespace hk {template<class T> struct ValueOrResult {
+ T value;bool hasValue(){return value.data;}T& getInnerValue(){return value;}
+};}
+struct Script {
+ int cursor=0;CmdController cmd{};
+ bool is2P(){return true;}int getFrames(){return 99;}
+ hk::ValueOrResult<Command> tryReadCommand(){
+   int frame=cursor/2, player=cursor++%2;
+   cmd.player=player;cmd.buttons[0]=((frame+player)%4==0 ? 1 : 0) | ((frame+player)%7<3 ? 2 : 0);
+   cmd.stickL.x=frame*7;return {{sizeof(cmd),&cmd}};
+ }
+};
+struct STAS {
+ bool running=true,seek=false,mWarnedMotion=false,mIsSpeedupDone=false,mIsUseAbsJoystick=false;
+ Script* mScript;
+ int mCurFrame=-1,mNextFrame=-1;u32 mSpeedupFrame=0,mSpeed=10;u64 mPrevButtons[2]={};
+ enum { End=1 };unsigned mFinishTasks=0;
+ bool isSeparatePlayScene(){return true;} bool ownsController(Pad*){return running;}
+ bool isRunning(){return running;}bool seeking(){return seek;}int getCurFrame(){return mCurFrame;}
+ void endScript(){running=false;}
+ bool advanceControllers();void exeUpdate();
+ void applyCommand(Command* cmd){
+   if (cmd->data->player==1) {
+      // FRAME advances the cursor even when the following tick holds both pads unchanged.
+      mNextFrame=mCurFrame+1+(mCurFrame%9==4);
+   }
+   do {
+''' + controller + r'''
+   }while(false);
+ }
+};
+''' + body(source, 'bool STAS::advanceControllers()') + body(source, 'void STAS::exeUpdate()') + '\n' + body(
+    main, 'template<class Update>\nstatic void runTasUpdates(') + r'''
+std::vector<int> run(int speed, bool timed){
+    pads[0]={};pads[1]={};STAS tas;Script script;tas.mScript=&script;tas.mSpeed=speed;tas.seek=timed;
+    HakoniwaSequence seq;WindowStagePause pause;std::vector<int> log;
+    int displays=0;
+    while(tas.running){
+        ++displays;int before=tas.getCurFrame();ticks=0;
+        pads[0].calc();pads[1].calc();
+        runTasUpdates(&seq,&tas,&pause,[&]{
+            ticks+=3;tas.exeUpdate();
+            for(auto& pad:pads){
+                assert(pad.updates==tas.getCurFrame()+1);
+                for(int v:{int(pad.mPadHold),int(pad.mPadTrig.value),int(pad.mPadRelease.value),
+                           pad.held,int(pad.mLeftStick.x*32767)})log.push_back(v);
+            }
+            if(tas.getCurFrame()==36)pause.requested=true;
+            if(tas.getCurFrame()==52)seq.play=false;
+            if(tas.getCurFrame()==81)tas.running=false;
+        });
+        assert(tas.mCurFrame-before<=(timed?5:speed));
+        if(pause.requested){assert(tas.mCurFrame==36);pause.requested=false;}
+        if(!seq.play){assert(tas.mCurFrame==52);seq.play=true;}
+    }
+    assert(tas.mCurFrame==81 && (displays==82)==(!timed && speed==1));
+    return log;
+}
+int main(){
+    auto ref=run(1,false);
+    for(auto n:{2,3,8,10,100})assert(ref==run(n,false));
+    assert(ref==run(1,true));
+    HakoniwaSequence seq;WindowStagePause pause;STAS tas;Script script;tas.mScript=&script;
+    int count=0;tas.seek=true;
+    runTasUpdates(&seq,&tas,&pause,[&]{if(++count==4)tas.seek=false; ++tas.mCurFrame;});
+    assert(count==4); // reached target
+    runTasUpdates(&seq,&tas,&pause,[&]{++count;});
+    assert(count==5); // no movement
+    seq.play=false;
+    runTasUpdates(&seq,&tas,&pause,[&]{++count;++tas.mCurFrame;});
+    assert(count==6); // transition
+    seq.play=true;TasController::alias=true;int before=pads[0].updates;
+    runTasUpdates(&seq,&tas,&pause,[&]{++count;++tas.mCurFrame;});
+    assert(count==7 && pads[0].updates==before); // never partially update invalid 2P
+}
+'''
+with tempfile.TemporaryDirectory() as directory:
+    exe = Path(directory) / 'cadence'
+    subprocess.run(['clang++', '-std=c++20', '-fsanitize=address,undefined', '-x', 'c++', '-', '-o', exe],
+                   input=program, text=True, check=True)
+    subprocess.run([exe], check=True)

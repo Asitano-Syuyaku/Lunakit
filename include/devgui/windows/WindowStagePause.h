@@ -37,6 +37,7 @@ public:
 
     bool isCamDuringPause() { return mCamDuringPause; };
 
+    bool pauseRequested() const { return mShouldPause; }
     void requestPause() { mShouldPause = true; };
 
     al::NerveKeeper* getPreviousNerveKeeper() { return &mPreviousNerveKeeper; }

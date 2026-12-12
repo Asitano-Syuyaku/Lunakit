@@ -76,7 +76,7 @@ struct STAS {
  al::NpadController* mMotionControllers[2]={}; int mOriginalSensorCounts[2]={};u32 mOriginalStyles[2]={}; bool mWarnedMotion=false;enum {End=1,Record=2,Seek=4,Kill=8}; unsigned char mFinishTasks=0;
  void tryKillForRewind(){} void finishRewindFrame();void playerState(bool){} void cancelRewind();
  bool mReloading=false,mSavedDone=false;int mSpeed=8,mSavedSpeed=2,mSpeedupFrame=0,mSavedUntil=99;
- int mTarget=0;bool mIsSpeedupDone=false;bool mIsStartPending=false;
+ int mTarget=0;bool mIsSpeedupDone=false;enum {NewStage=4};unsigned mStartTasks=0;void clearCheckpoints(){}void* mResume=nullptr;bool mRestored=false;
  long long mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
  void exeUpdate();void finishFrame();void applyCommand(const Command* cmd){motion(cmd);}
  void endScript(bool preserveMotion=false); void motion(const Command* cmd){do {
@@ -195,7 +195,7 @@ int main(){
      tas.exeUpdate();tas.finishFrame();
      assert(tas.mCurFrame==frame && pause->paused==(frame==target));
    }
-   assert(tas.mIsSpeedupDone && tas.mSpeed==2 && tas.mSpeedupFrame==99 && !tas.mFinishTasks);
+   assert(!tas.mIsSpeedupDone && tas.mSpeed==2 && tas.mSpeedupFrame==99 && !tas.mFinishTasks);
    pause->tryTogglePause();tas.endScript();
  }
  tas.mReloading=true;tas.endScript();assert(!tas.mReloading);

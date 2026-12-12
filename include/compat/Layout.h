@@ -33,6 +33,32 @@ struct Layout {
     uint32_t CameraPoser_mArrowCollider;
     uint32_t CameraPoser_mSnapShotCtrl;
     uint32_t GameDataHolder_mWorldList;
+    // GameDataHolder::startStage / GameDataFile::changeNextStage and enteredStage.
+    uint32_t GameDataFile_mPlayerStartId;
+    uint32_t GameDataFile_mReturnId;
+    uint32_t GameDataFile_mCheckpointName;
+    uint32_t GameDataFile_mCheckpointStage;
+    uint32_t GameDataFile_mPrevStageName;
+    uint32_t GameDataFile_mCheckpointWarpObjId;
+    uint32_t GameDataFile_mStartedObj;
+    uint32_t GameDataFile_mScenarios;
+    uint32_t GameDataFile_mNextWorldId;
+    uint32_t GameDataFile_mPrevWorldId;
+    uint32_t GameDataFile_mRestartPoint;
+    uint32_t GameDataFile_mCurrentWorldId;
+    uint32_t GameDataFile_mWorldWarp;
+    uint32_t GameDataFile_mAlreadyWarp;
+    uint32_t GameDataFile_mReturnToHome;
+    uint32_t GameDataFile_mAwardSpecial;
+    uint32_t GameDataFile_mWorldWarpHole;
+    uint32_t GameDataFile_mIsEnterStageFirst;
+    uint32_t GameDataFile_mIsWarpCheckpoint;
+    uint32_t GameDataFile_mScenarioNoPlacement;
+    uint32_t GameDataFile_mScenarioOverride;
+    uint32_t GameDataFile_mChangeStageInfo;
+    uint32_t GameDataFile_mRaceType;
+    uint32_t GameDataFile_mMissRestart;
+    uint32_t GameDataFile_mWorldWarpTalkData;
     uint32_t GameDataFile_mGameProgressData;
     uint32_t GameDataFile_mCurrentCostumeName;
     uint32_t GameDataFile_mCurrentCapName;
@@ -87,6 +113,31 @@ constexpr Layout Layout::make(bool v130) {
         .CameraPoser_mArrowCollider = v130 ? 0xd8u : 0xd0u, // N1:73 実機未
         .CameraPoser_mSnapShotCtrl = v130 ? 0x110u : 0x108u, // N1:81 実機未
         .GameDataHolder_mWorldList = v130 ? 0x1a0u : 0x190u, // N1:95 実機未
+        .GameDataFile_mPlayerStartId = v130 ? 0x30u : 0x30u,
+        .GameDataFile_mReturnId = v130 ? 0x160u : 0x160u,
+        .GameDataFile_mCheckpointName = v130 ? 0x1f8u : 0x1f8u,
+        .GameDataFile_mCheckpointStage = v130 ? 0x290u : 0x290u,
+        .GameDataFile_mPrevStageName = v130 ? 0x3c0u : 0x3c0u,
+        .GameDataFile_mCheckpointWarpObjId = v130 ? 0x490u : 0x490u,
+        .GameDataFile_mStartedObj = v130 ? 0x5c0u : 0x5c0u,
+        .GameDataFile_mScenarios = v130 ? 0x7e0u : 0x7d8u,
+        .GameDataFile_mNextWorldId = v130 ? 0x81cu : 0x810u,
+        .GameDataFile_mPrevWorldId = v130 ? 0x820u : 0x814u,
+        .GameDataFile_mRestartPoint = v130 ? 0x950u : 0x908u,
+        .GameDataFile_mCurrentWorldId = v130 ? 0xa38u : 0x9f0u,
+        .GameDataFile_mWorldWarp = v130 ? 0xa40u : 0x9f8u,
+        .GameDataFile_mAlreadyWarp = v130 ? 0x689u : 0x691u,
+        .GameDataFile_mReturnToHome = v130 ? 0xa44u : 0x9fcu,
+        .GameDataFile_mAwardSpecial = v130 ? 0xa45u : 0x9fdu,
+        .GameDataFile_mWorldWarpHole = v130 ? 0xa46u : 0x9feu,
+        .GameDataFile_mIsEnterStageFirst = v130 ? 0xa50u : 0xa08u,
+        .GameDataFile_mIsWarpCheckpoint = v130 ? 0xa52u : 0xa0au,
+        .GameDataFile_mScenarioNoPlacement = v130 ? 0xa6cu : 0xa24u,
+        .GameDataFile_mScenarioOverride = v130 ? 0xa70u : 0xa28u,
+        .GameDataFile_mChangeStageInfo = v130 ? 0xa78u : 0xa30u,
+        .GameDataFile_mRaceType = v130 ? 0xa8cu : 0xa44u,
+        .GameDataFile_mMissRestart = v130 ? 0xb80u : 0xb38u,
+        .GameDataFile_mWorldWarpTalkData = v130 ? 0x690u : 0x698u,
         .GameDataFile_mGameProgressData = v130 ? 0x6a0u : 0x6a8u, // N1:97 実機未
         .GameDataFile_mCurrentCostumeName = v130 ? 0x718u : 0x710u, // N1:98 実機未
         .GameDataFile_mCurrentCapName = v130 ? 0x770u : 0x768u, // N1:99 実機未

@@ -168,6 +168,9 @@ public:
 
     hk::ValueOrResult<Command> tryReadCommand();
 
+    u64 cursor() const { return mCursor; }
+    // Only restore cursors taken from this same retained script.
+    void restoreCursor(u64 cursor) { mCursor = cursor; }
     void rewindCommands() { mCursor = mCommandStart; }
     u32 getFrames() { return mScriptHeader.frameCount; }
 

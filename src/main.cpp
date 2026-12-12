@@ -47,6 +47,8 @@
 #include "game/System/Application.h"
 #include "game/System/GameDataFile.h"
 #include "game/System/GameDataFunction.h"
+#include "game/System/GameDataHolder.h"
+#include "game/Player/PlayerActorBase.h"
 #include "game/System/GameSystem.h"
 #include "game/Util/DemoUtil.h"
 
@@ -168,7 +170,7 @@ void runTas(al::Scene* scene) {
         }
     }
 
-    if (!tas->resolvePendingStart())
+    if (!tas->resolvePendingStart(scene))
         return;
     tas->prepareFrame(scene);
     tas->setScene(scene);
@@ -207,11 +209,15 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     ObserverCameraResearch::runPrivateCloneTest(scene);
     ObserverCameraResearch::runPrivateCollisionCloneTest(scene);
     const auto phaseFrame = ObserverCameraResearch::beginPhaseFrame(scene);
+#ifdef LUNAKIT_TAS_DETERMINISM
+    const bool tasPaused = al::isNerve(scene, &StageSceneNrvStagePause::sInstance);
+    const auto inputs = TasDeterminism::sampleInputs();
+#endif
     orig(scene);
     logTestBCamera(scene);
     ObserverCamera::update(scene);
 #ifdef LUNAKIT_TAS_DETERMINISM
-    TasDeterminism::record(scene);
+    TasDeterminism::record(scene, inputs, tasPaused);
 #endif
     ObserverCameraResearch::endPhaseFrame(scene, phaseFrame);
     if (auto* tas = STAS::instance())
@@ -225,7 +231,7 @@ HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const a
         ObserverCamera::resetScene();
         ObserverCameraResearch::resetForScene(scene);
         if (auto* tas = STAS::instance())
-            tas->stageInitialized();
+            tas->stageInitialized(scene);
     }
     if (auto* manager = DevGuiManager::instance()) {
         if (auto* browser = manager->getWindow<WindowActorBrowse2>(windowNameActorBrowse2))
@@ -449,27 +455,54 @@ HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
     draw();
 };
 
+// StageScene and screen capture both use drawMain. Keep one real draw (and
+// one GUI update) per display. Never re-enter drawMain from the update loop.
+static bool canBatch(HakoniwaSequence* seq, StageScene* stage) {
+    if (!stage || tryGetStageScene(seq) != stage || al::isLessEqualStep(seq, 2) ||
+        !seq->getNerveKeeper() || seq->getNerveKeeper()->isNewNerve())
+        return false;
+    auto* keeper = stage->getNerveKeeper();
+    // A demo, pause, transition or first step may require a draw or an
+    // outer-frame service. Only ordinary uninterrupted Play can batch.
+    if (!keeper || keeper->isNewNerve() || keeper->getCurrentStep() <= 0 || !keeper->mCurrentNerve ||
+        strcmp(typeid(*keeper->mCurrentNerve).name(), "N12_GLOBAL__N_117StageSceneNrvPlayE"))
+        return false;
+    auto* player = tryGetPlayerActor(stage);
+    auto* holder = tryGetGameDataHolder(seq);
+    return player && !rs::isActiveDemo(player) && holder && !holder->mIsStageChanging && !holder->mIsStageEnding;
+}
+
+template<class Update>
+static void runTasUpdates(HakoniwaSequence* seq, STAS* tas, WindowStagePause* win, Update update) {
+    auto* stage = tryGetStageScene(seq);
+    const bool timed = tas->seeking();
+    const auto start = timed ? hk::svc::getSystemTick() : 0;
+    const auto budget = timed ? hk::svc::getSystemTickFrequency() * 14 / 1000 : 0;
+    auto frame = tas->getCurFrame();
+    const bool batch = canBatch(seq, stage);
+    // ControllerMgr has already prepared the first update. Recheck all stop
+    // conditions *after* each movement, including the last one in a batch.
+    for (u32 count = 1; ; ++count) {
+        update();
+        if (!batch || !tas->isRunning() || tas->seeking() != timed || tas->mIsSpeedupDone ||
+            tas->getCurFrame() != ++frame || win->isPausing() || win->getStagePaused() || win->pauseRequested() ||
+            (tas->mSpeedupFrame && frame >= tas->mSpeedupFrame) ||
+            (timed ? hk::svc::getSystemTick() - start >= budget : count >= tas->mSpeed) ||
+            !canBatch(seq, stage) || !tas->advanceControllers())
+            break;
+    }
+}
+
 HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void {
     LK_SCOPE(RunTasHook);
-    al::Scene* scene = tryGetSuperScene(seq);
-    if (!scene) {
-        orig(seq);
-        return;
-    }
-
-    WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
-    STAS* tas = STAS::instance();
-    if (tas && win && tas->isRunning() && !win->isPausing() && !al::isLessEqualStep(seq, 2) && !tas->mIsSpeedupDone) {
-        for (int i = 1; i < tas->mSpeed; i++) {
-            if (tas->mIsSpeedupDone)
-                break;
-            orig(seq);
-            if (tryGetScene(seq) && al::isFirstStep(tryGetScene(seq)))
-                // seq->drawMain();
-                DrawMainHook.orig(GameSystemFunction::getGameSystem());
+    auto* tas = STAS::instance();
+    if (tas && !tas->mIsSpeedupDone && (tas->mSpeed > 1 || tas->seeking()) && tas->isRunning()) {
+        auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
+        if (win && !win->isPausing() && !win->getStagePaused() && !win->pauseRequested()) {
+            runTasUpdates(seq, tas, win, [&] { orig(seq); });
+            return;
         }
     }
-
     orig(seq);
 };
 
@@ -729,21 +762,26 @@ void installGui130() {
     // Each feature checks its own original instructions and installs nothing
     // on a mismatch, so one failure leaves the others usable.
     bootLog("[LunaKit] StageScene hooks %s\n", installStageScene130() ? "installed" : "skipped");
-    bootLog("[LunaKit] TAS hooks %s\n", STAS::installHooks130() ? "installed" : "skipped");
+    const bool inputInstalled = STAS::installHooks130();
+    bootLog("[LunaKit] TAS hooks %s\n", inputInstalled ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
     bootLog("[LunaKit] settings hooks %s\n", installSettingsHooks130() ? "installed" : "skipped");
     // As on 1.0.0, freecam stacks a second trampoline on drawMain after
     // DrawMainHook, which installGui130 has already placed and verified.
     WindowFreecam::installHooks();
     bootLog("[LunaKit] freecam hook installed\n");
-    // Speedup calls DrawMainHook.orig, so drawMain must be installed first.
     const bool resetInstalled = installChecked130({"al::Scene::endInit", 0x74cc20, 0xa9be4ff4,
         [] { return hk::util::lookupSymbol<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">(); },
         [](uintptr_t p) { return !SceneEndInitHook.installAtPtr(p).failed(); }});
     const bool movementInstalled = installChecked130({"al::Scene::movement", 0x74c900, 0xf81e0ff3,
         [] { return hk::util::lookupSymbol<"_ZN2al5Scene8movementEv">(); },
         [](uintptr_t p) { return !RunTasHookScene.installAtPtr(p).failed(); }});
-    if (resetInstalled && movementInstalled) installClipDraw();
+    if (resetInstalled && movementInstalled) {
+        installClipDraw();
+        bootLog("[LunaKit] TAS checkpoint hooks %s\n", STAS::installCheckpointHooks(true) ? "installed" : "skipped");
+    }
+    if (!inputInstalled || !movementInstalled || !resetInstalled)
+        return;
     installChecked130({"HakoniwaSequence::update", 0x4b4e90, 0xf81e0ff3,
         [] { return hk::util::lookupSymbol<"_ZN16HakoniwaSequence6updateEv">(); },
         [](uintptr_t p) { return !RunTasHook.installAtPtr(p).failed(); }});
@@ -822,9 +860,6 @@ extern "C" void hkMain() {
         return;
     case compat::GameVersion::V130: {
         BootTimer timer;
-#ifdef LUNAKIT_TAS_DETERMINISM
-        TasDeterminism::init(true);
-#endif
         startBootLog("1.3.0");
         const auto logStart = timer.lapUs();
         installBootHooks130();
@@ -834,9 +869,6 @@ extern "C" void hkMain() {
         return;
     }
     case compat::GameVersion::V100:
-#ifdef LUNAKIT_TAS_DETERMINISM
-        TasDeterminism::init(false);
-#endif
         break;
     }
 
@@ -861,6 +893,7 @@ extern "C" void hkMain() {
     RunTasHookScene.installAtSym<"_ZN2al5Scene8movementEv">();
     SceneEndInitHook.installAtSym<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">();
     STAS::installHooks();
+    STAS::installCheckpointHooks(false);
 
     // Utilities
     WindowFreecam::installHooks();

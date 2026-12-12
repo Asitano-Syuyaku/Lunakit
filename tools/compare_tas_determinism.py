@@ -4,7 +4,9 @@ import re
 from itertools import zip_longest
 
 FIELDS = "frame player x y z vx vy vz rng0 rng1 rng2 rng3 nerve end".split()
-ROW = re.compile(r"-?\d+ [01](?: [0-9a-f]{8}){10} [0-9a-f]{1,16} [01]\n")
+PAD = "hold trigger release repeat lx ly rx ry left_ax left_ay left_az left_gx left_gy left_gz right_ax right_ay right_az right_gx right_gy right_gz".split()
+WITH_INPUTS = FIELDS[:-1] + [f"p{i}_{field}" for i in (1, 2) for field in PAD] + ["end"]
+ROW = re.compile(r"-?\d+ [01](?: [0-9a-f]{8}){10} [0-9a-f]{1,16}(?:(?: [0-9a-f]{8}){40})? [01]\n")
 
 
 def compare(off, on):
@@ -19,7 +21,10 @@ def compare(off, on):
             if not ROW.fullmatch(line):
                 raise ValueError(f"row {count}: invalid {label} record")
         a, b = left.split(), right.split()
-        for name, x, y in zip(FIELDS, a, b):
+        if len(a) != len(b):
+            raise ValueError(f"row {count}: different trace formats")
+        fields = WITH_INPUTS if len(a) == len(WITH_INPUTS) else FIELDS
+        for name, x, y in zip(fields, a, b):
             if x != y:
                 raise ValueError(f"row {count}, frame {a[0]}, {name}: off={x} on={y}")
         ended = a[-1] == "1"

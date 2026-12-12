@@ -10,9 +10,13 @@
 #include "al/Library/Nerve/NerveExecutor.h"
 #include "al/Library/Scene/Scene.h"
 
+#include <atomic>
 #include <cstddef>
 
+#include "smo-tas/Rewind.h"
 #include "smo-tas/Script.h"
+
+class GameDataHolder;
 
 #define TAS_SCRIPTPATH "sd:/smo/tas/scripts"
 
@@ -38,7 +42,10 @@ public:
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);
     void finishFrame();
-    void stageInitialized();
+    static bool installCheckpointHooks(bool v130);
+    void stageInitialized(al::Scene* scene);
+    bool seeking() const { return mFinishTasks & Seek; }
+    bool advanceControllers();
     void rewindTo(u32 frame);
     bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }
     u32 target() const { return mTarget; }
@@ -51,7 +58,7 @@ public:
     bool updateDir();
     hk::Result tryStartScript();
     hk::Result tryLoadScript();
-    bool resolvePendingStart();
+    bool resolvePendingStart(al::Scene* scene);
     bool isRunning();
 
     bool hasUnavailableMotion() const { return mWarnedMotion; }
@@ -129,7 +136,24 @@ private:
     void tryKillForRewind();
     void cancelRewind();
     void playerState(bool restore);
-    bool mIsStartPending = false;
+    // The loader publishes the scene once. The movement hook consumes the event
+    // together with any pending script start, before reading commands.
+    enum { Immediate = 1, Pending = 2, NewStage = 4 };
+    std::atomic<unsigned char> mStartTasks{0};
+    al::Scene* mInitialStage = nullptr;
+    struct Snapshot;
+    // 4 MiB peak including the native writer's transient frame heap.
+    static constexpr unsigned writerSize = 2 * 1024 * 1024;
+    using Timeline = rewindTas::Checkpoints<Snapshot, 4 * 1024 * 1024 - writerSize>;
+    Timeline mCheckpoints;
+    Timeline::Entry* mResume = nullptr;
+    bool mRestored = false;
+    void clearCheckpoints();
+    bool captureCheckpoint(bool first);
+    bool selectCheckpoint();
+    bool restoreGame(GameDataHolder* holder);
+    bool restorePlayback();
+    void beginSeek();
     hk::Result applyPlayerMode();
 
     al::Scene* mScene = nullptr;
