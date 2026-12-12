@@ -69,3 +69,18 @@
 
 - 1.0.0 と 1.3.0 の両方で、ビルドと全テストが通る。
 - 実機（Yuzu）では Claude がユーザーと一緒に確かめる。作業する側は「実機では未確認」と書く。
+
+## 4. 次にやること（2026-12-12 夜、Codex の枠が戻ったら）
+
+### ObserverCamera：止まったアクターを描く処理が、時間とともに重くなる
+
+ユーザーが Yuzu で確認した（ObserverCamera を切ると軽くなる）。砂の国のような広いステージで長く動くと、TAS の速さが約59fps から約41〜48fps に落ちた（TAS フレーム 5900 前後から）。
+
+- 原因：ObserverCamera を使っている間、ゲームのカメラの外で止まったアクターを描画の一覧に残し続ける（`include/camera/ObserverClippedDraw.h`、上限 4096）。通り過ぎた場所のものもたまり、ステージを移るまで減らない。
+- やること：一覧に残すのは ObserverCamera から近いもの（または ObserverCamera の視界に入りうるもの）だけにし、遠いものは元の `removeFromExecutorDraw` で一覧から外す。近づいたら一覧に戻す（戻し方は `endClipped` の `addToExecutorDraw` を調べて、両方の版で使えるものにする）。判定は毎フレーム全部ではなく、数フレームに分けて少しずつ行う。
+- 守ること：ゲームの判定（クリッピング、動き、当たり判定）は変えない。ObserverCamera を使っていないときの処理は増やさない。TAS の再現性（`-DLUNAKIT_TAS_DETERMINISM=ON` の比較）で一致すること。
+- 計測：`-DLUNAKIT_PROFILE=ON` の版で、同じ場面の前後を比べる。
+
+### TAS の巻き戻し：ミニステージから戻ったところへの巻き戻しがずれる
+
+`Rewind: checkpoint=4058 ... SandWorldHomeStage start=shindo placement=obj17` で、流し直しの最初のフレームでマリオの高さが 150 違った（元 -1090、流し直し -1240）。乱数はステージの準備の前では一致（`init-rng=1`）。`665cac8` のあとに、ずれたときだけマリオの動作・速さと入り直しの情報を出すログ（`Rewind: first movement player ...`、`Rewind: entry saved ... live ...`）を足した。次の実機ログでこの2行を見て原因を決める。

@@ -28,6 +28,9 @@
 #include "helpers/GetHelper.h"
 #include "helpers/PlayerHelper.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
+#include "al/Library/LiveActor/ActorPoseKeeper.h"
+#include "al/Library/Nerve/NerveKeeper.h"
+#include <typeinfo>
 #include "al/Library/LiveActor/ActorMovementFunction.h"
 #include "game/System/PlayerHitPointData.h"
 #include "helpers/TasController.h"
@@ -348,6 +351,26 @@ struct Addons {
     }
 };
 
+// Mismatch diagnostics for the first replayed movement (outside the host-tested ranges).
+void samplePlayerDetail(al::LiveActor* player, sead::Vector3f& velocityOut, const char*& nerveOut) {
+    if (player->mPoseKeeper)
+        if (auto* velocity = player->mPoseKeeper->getVelocityPtr())
+            velocityOut = *velocity;
+    // RTTI names live in the game image, so the pointer outlives the scene.
+    if (auto* keeper = player->getNerveKeeper(); keeper && keeper->mCurrentNerve)
+        nerveOut = typeid(*keeper->mCurrentNerve).name();
+}
+
+void logEntryDifference(const SceneEntry& e) {
+    Logger::log("Rewind: entry saved req=%d ret=%d sub=%d change=%s start=%s place=%s prev=%s retId=%s restart=%s cp=%s/%s warpObj=%s "
+                "live req=%d ret=%d sub=%d change=%s start=%s place=%s prev=%s retId=%s restart=%s cp=%s/%s warpObj=%s\n",
+                e.request, e.returning, static_cast<int>(e.sub), e.changeId.value, e.start.value, e.placement.value,
+                e.previous.value, e.returnId.value, e.restart.value, e.checkpoint.value, e.checkpointStage.value, e.warpObj.value,
+                current.request, current.returning, static_cast<int>(current.sub), current.changeId.value, current.start.value,
+                current.placement.value, current.previous.value, current.returnId.value, current.restart.value,
+                current.checkpoint.value, current.checkpointStage.value, current.warpObj.value);
+}
+
 struct PadState {
     sead::BitFlag32 hold, trigger, release, repeat;
     decltype(al::NpadController::mPadHoldCounts) counts;
@@ -435,7 +458,8 @@ struct STAS::Snapshot {
         s64 frame;
         u64 cursor;
         u32 random[4];
-        sead::Vector3f position;
+        sead::Vector3f position, velocity;
+        const char* nerve;
         bool player;
     } after;
     bool recorded, initMatched;
@@ -827,6 +851,7 @@ void STAS::finishFirstMovement() {
     if (auto* player = tryGetPlayerActor()) {
         now.player = true;
         now.position = al::getTrans(player);
+        samplePlayerDetail(player, now.velocity, now.nerve);
     }
     if (!s.recorded) {
         s.after = now;
@@ -844,6 +869,13 @@ void STAS::finishFirstMovement() {
                 now.random[0], now.random[1], now.random[2], now.random[3],
                 ref.random[0], ref.random[1], ref.random[2], ref.random[3], now.player, ref.player,
                 now.position.x, now.position.y, now.position.z, ref.position.x, ref.position.y, ref.position.z);
+    if (same)
+        return;
+    // Only on a mismatch: what the player was doing, and how each run entered the scene.
+    Logger::log("Rewind: first movement player vel=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g nerve=%s/%s\n",
+                now.velocity.x, now.velocity.y, now.velocity.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
+                now.nerve ? now.nerve : "-", ref.nerve ? ref.nerve : "-");
+    logEntryDifference(s.entry);
 }
 
 bool STAS::installCheckpointHooks(bool v130) {

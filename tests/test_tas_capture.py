@@ -161,6 +161,8 @@ std::atomic<bool> seedPending=false;
 struct TalkState{void read(GameDataFile*){}void write(GameDataFile*)const{}};
 struct SceneEntry{struct Text{const char* value="Stage";} stage,start,placement,checkpoint,restart;
     int scenario=1,nextWorld=2,home=2;bool warp=false,hole=false,request=true;} current;
+void samplePlayerDetail(int*,sead::Vector3f&,const char*&){}
+void logEntryDifference(const SceneEntry&){}
 struct Addons {
     sead::AccelerometerAddon* accel;
     al::PadGyroAddon* gyro;
