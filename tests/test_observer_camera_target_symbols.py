@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compile observer camera helpers with target flags and inspect dependencies."""
+import os
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("compile_commands", nargs="?", type=Path,
-                    default=root / "build-hakkun" / "compile_commands.json")
+                    default=root / os.environ.get("LUNAKIT_TEST_BUILD", "build-hakkun") / "compile_commands.json")
 args = parser.parse_args()
 commands = json.loads(args.compile_commands.read_text())
 entry = next(item for item in commands if item["file"].endswith("/src/ghost/GhostManager.cpp"))

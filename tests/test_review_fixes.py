@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the reviewed control paths and the built collision wrapper."""
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -117,7 +118,7 @@ int main(){GhostManager g;g.mFrameLength=77;assert(g.tryStartRecord());assert(g.
 ''')
 
 # Follow the compiled instructions, including SP updates and a clobbering call.
-elf = ROOT / 'build-hakkun/smo-lunakit.nss'
+elf = ROOT / os.environ.get('LUNAKIT_TEST_BUILD', 'build-hakkun') / 'smo-lunakit.nss'
 symbols = subprocess.check_output(['llvm-nm', str(elf)], text=True)
 start = int(next(line.split()[0] for line in symbols.splitlines() if 'drawCollisionWrapper' in line), 16)
 disasm = subprocess.check_output(['llvm-objdump', '-d', f'--start-address={start}', f'--stop-address={start + 128}', str(elf)], text=True)

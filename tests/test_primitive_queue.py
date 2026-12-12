@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix='lunakit-queue-test-') as directory:
     else:
         main = main.replace('CHECK_VERSION', '')
     cpp.write_text(prefix + types + queue + renderers + source + main)
-    subprocess.run(['clang++', '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
+    subprocess.run(['clang++', '-include', str(root / 'include/FrameProfile.h'), '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
     if 'render130' in types:
         subprocess.run([str(exe), '130'], check=True)

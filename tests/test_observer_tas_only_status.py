@@ -45,7 +45,7 @@ assert 'case Status::TasIdle: return "Passthrough: TAS not running";' in method(
 assert 'std::atomic<bool> sTasOnly{true};' in camera and 'std::atomic<bool> sStatusOnScreen{true};' in camera
 for decl in ('bool tasOnly();', 'void setTasOnly(bool value);', 'bool statusOnScreen();', 'void setStatusOnScreen(bool value);'):
     assert decl in header
-assert 'bool prepareDraw(Draw& out) {\n    if (!enabled() || sStatus.load(std::memory_order_acquire) != Status::Following' in camera
+assert 'bool prepareDraw(Draw& out) {\n    if (!enabled() || sStatus.load(std::memory_order_acquire) != Status::Following' in camera.replace("    LK_SCOPE(prepareDraw);\n", "")
 
 check('5 observer passes through unless a TAS runs (when TAS-only)', r'''
 #include <cassert>

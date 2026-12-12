@@ -32,7 +32,7 @@ def check(name, program):
     with tempfile.TemporaryDirectory(prefix='lunakit-scan-') as directory:
         cpp, exe = Path(directory) / 'test.cpp', Path(directory) / 'test'
         cpp.write_text(program)
-        subprocess.run(['clang++', '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
+        subprocess.run(['clang++', '-include', str(ROOT / 'include/FrameProfile.h'), '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
     print('PASS:', name, flush=True)
 

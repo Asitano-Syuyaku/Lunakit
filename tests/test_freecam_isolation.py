@@ -88,6 +88,6 @@ int main(){
 with tempfile.TemporaryDirectory(prefix='lunakit-freecam-') as directory:
     cpp, exe = Path(directory) / 'test.cpp', Path(directory) / 'test'
     cpp.write_text(program)
-    subprocess.run(['clang++', '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
+    subprocess.run(['clang++', '-include', str(root / 'include/FrameProfile.h'), '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print('PASS: freecam draw-only replacement/restoration, normal draw, orbit and absent-scene fallback (ASan/UBSan)')

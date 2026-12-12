@@ -211,6 +211,6 @@ controller_hook=source.split('HkTrampoline inputHookCont',1)[1].split('HkTrampol
 assert controller_hook.index('orig(controller);') < controller_hook.index('tas->refreshReleasedMotion(controller);')
 with tempfile.TemporaryDirectory(prefix='lunakit-tas-test-') as d:
     cpp=Path(d)/'tas.cpp'; exe=Path(d)/'tas';cpp.write_text(program)
-    subprocess.run(['clang++','-std=c++20','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
+    subprocess.run(['clang++','-include',str(ROOT / 'include/FrameProfile.h'),'-std=c++20','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 print('PASS: actual TAS motion/end bodies: disconnected/connected, missing/wrong-owner addons, one sensor, 1P/2P, invalid ports, repeated cleanup, unchanged TAS duration, post-TAS neutral motion, native buttons/sticks, cancellation/scene/controller changes (ASan/UBSan).')
