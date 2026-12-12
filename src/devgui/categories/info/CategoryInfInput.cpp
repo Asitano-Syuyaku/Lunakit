@@ -27,6 +27,7 @@ static void drawButton(const char* name, sead::Controller* controller, sead::Con
 CategoryInfInput::CategoryInfInput(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfInput::updateCatDisplay() {
+    LK_SCOPE(CategoryInfInput_updateCatDisplay);
     for (int player = 0; player < 2; player++) {
         auto* controller = TasController::get(player);
         if (!controller)

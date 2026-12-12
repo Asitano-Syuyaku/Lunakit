@@ -21,6 +21,7 @@ HomeMenuPrims::HomeMenuPrims(DevGuiManager* parent, const char* menuName, bool i
 }
 
 void HomeMenuPrims::updateMenu() {
+    LK_SCOPE(HomeMenuPrims_updateMenu);
     if (!mSettings->getSettingEntryByName("Is Enabled")->isTrue())
         return;
 
@@ -175,6 +176,7 @@ void HomeMenuPrims::renderAreaCategory(al::Scene* scene, PrimitiveQueue* queue) 
 }
 
 void HomeMenuPrims::renderHitSensorCategory(al::Scene* scene, PrimitiveQueue* queue) {
+    LK_SCOPE(HomeMenuPrims_renderHitSensorCategory);
     if (!mSettings->getSettingEntryByName("Draw Sensors")->isTrue())
         return;
 

@@ -21,6 +21,7 @@
 CategoryInfSensors::CategoryInfSensors(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfSensors::updateCatDisplay() {
+    LK_SCOPE(CategoryInfSensors_updateCatDisplay);
     PlayerActorHakoniwa* p = tryGetPlayerActorHakoniwa();
     if (!p) {
         ImGui::Text("Player does not exist!");

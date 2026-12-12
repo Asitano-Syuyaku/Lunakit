@@ -45,11 +45,13 @@ CategoryActorList::CategoryActorList(const char* catName, const char* catDesc, s
 }
 
 void CategoryActorList::updateCat() {
+    LK_SCOPE(CategoryActorList_updateCat);
     if (mSelectedActor && !mIsPickingActor)
         InfoProviderActor::renderActor(InfoProviderBase::RenderInfo{.renderSelf = true, .forceRenderChildren = false}, mSelectedActor);
 }
 
 void CategoryActorList::updateCatDisplay() {
+    LK_SCOPE(CategoryActorList_updateCatDisplay);
     al::Scene* scene = tryGetScene();
     if (!scene) {
         ImGui::TextDisabled("No scene!");

@@ -52,6 +52,18 @@ namespace lkProfile {
     X(prepareDraw) \
     X(runTas) \
     X(sUpdateSubMeshHook) \
+    X(CategoryInfScene_updateCatDisplay) \
+    X(CategoryInfInput_updateCatDisplay) \
+    X(CategoryInfSequence_updateCatDisplay) \
+    X(CategoryInfPlayer_updateCatDisplay) \
+    X(CategoryInfPlayer_updateCat) \
+    X(CategoryInfStats_updateCatDisplay) \
+    X(CategoryInfCappy_updateCatDisplay) \
+    X(CategoryInfSensors_updateCatDisplay) \
+    X(HomeMenuPrims_updateMenu) \
+    X(HomeMenuPrims_renderHitSensorCategory) \
+    X(CategoryActorList_updateCat) \
+    X(CategoryActorList_updateCatDisplay) \
     X(DemoSkip)
 
 #define LK_ID(name) name,

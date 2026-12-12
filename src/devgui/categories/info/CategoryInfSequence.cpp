@@ -12,6 +12,7 @@
 CategoryInfSequence::CategoryInfSequence(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfSequence::updateCatDisplay() {
+    LK_SCOPE(CategoryInfSequence_updateCatDisplay);
     al::Sequence* sequence = tryGetSequence();
 
     if (!sequence) {

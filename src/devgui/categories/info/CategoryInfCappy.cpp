@@ -30,6 +30,7 @@
 CategoryInfCappy::CategoryInfCappy(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfCappy::updateCatDisplay() {
+    LK_SCOPE(CategoryInfCappy_updateCatDisplay);
     PlayerActorBase* player = tryGetPlayerActor();
 
     if (!player) {

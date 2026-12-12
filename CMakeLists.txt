@@ -46,7 +46,7 @@ add_compile_definitions(SWITCH=1)
 target_compile_definitions(${PROJECT_NAME} PRIVATE IMGUI_USER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/include/imconfig.h")
 
 option(LUNAKIT_PROFILE "Report hook ticks every 120 draws" OFF)
-target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-include/${PROJECT_SOURCE_DIR}/include/FrameProfile.h>")
+target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-includeFrameProfile.h>")
 if(LUNAKIT_PROFILE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE LUNAKIT_PROFILE=1)
 endif()

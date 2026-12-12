@@ -53,6 +53,7 @@ sead::Vector3f calculateVelocity(const sead::Vector3f& oldTrans, const sead::Vec
 CategoryInfPlayer::CategoryInfPlayer(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfPlayer::updateCatDisplay() {
+    LK_SCOPE(CategoryInfPlayer_updateCatDisplay);
     PlayerActorBase* player = tryGetPlayerActor();
 
     if (!player) {
@@ -333,6 +334,7 @@ void CategoryInfPlayer::updateCatDisplay() {
 }
 
 void CategoryInfPlayer::updateCat() {
+    LK_SCOPE(CategoryInfPlayer_updateCat);
     PlayerActorBase* player = tryGetPlayerActor();
 
     if (!player)

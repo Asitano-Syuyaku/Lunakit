@@ -21,6 +21,7 @@
 CategoryInfScene::CategoryInfScene(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfScene::updateCatDisplay() {
+    LK_SCOPE(CategoryInfScene_updateCatDisplay);
     WindowStagePause* statePauserWin = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
 
     HakoniwaSequence* seq = tryGetHakoniwaSequence();

@@ -10,6 +10,7 @@
 CategoryInfStats::CategoryInfStats(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
 void CategoryInfStats::updateCatDisplay() {
+    LK_SCOPE(CategoryInfStats_updateCatDisplay);
     StageScene* stageScene = tryGetStageScene();
 
     if (!stageScene) {
