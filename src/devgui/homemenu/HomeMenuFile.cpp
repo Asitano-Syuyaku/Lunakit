@@ -7,9 +7,25 @@
 
 #include "custom/game/Scene/StageScene.h"
 
+#include "al/Library/Nerve/NerveKeeper.h"
+
 #include "devgui/DevGuiManager.h"
 #include "helpers/GetHelper.h"
 #include "imgui.h"
+
+#include <cstring>
+#include <typeinfo>
+
+namespace {
+// Loading a file kills the scene. While the game's own pause menu (+ button)
+// is open, that leaves the game on an endless loading screen.
+bool isGamePauseMenuOpen(StageScene* scene) {
+    auto* keeper = scene->getNerveKeeper();
+    const al::Nerve* nerve = keeper ? keeper->getCurrentNerve() : nullptr;
+    // Same RTTI name in 1.0.0 and 1.3.0.
+    return nerve && !strcmp(typeid(*nerve).name(), "N12_GLOBAL__N_118StageSceneNrvPauseE");
+}
+}
 
 HomeMenuFile::HomeMenuFile(DevGuiManager* parent, const char* menuName, bool isDisplayInListByDefault)
     : HomeMenuBase(parent, menuName, isDisplayInListByDefault) {}
@@ -23,10 +39,12 @@ void HomeMenuFile::updateMenuDisplay() {
     bool isSaved = SaveDataAccessFunction::isDoneSave(holder);
 
     // Quick save file loader
-    if (addMenu("Load", true)) {
+    StageScene* stageScene = tryGetStageScene();
+    const bool menuOpen = stageScene && isGamePauseMenuOpen(stageScene);
+    if (addMenu("Load", !menuOpen)) {
         SaveFileIdx targetIdx = selectSaveFile(holder, true);
 
-        if (StageScene* scene = tryGetStageScene(); scene && targetIdx != SaveFileIdx::NONE) {
+        if (StageScene* scene = tryGetStageScene(); scene && targetIdx != SaveFileIdx::NONE && !isGamePauseMenuOpen(scene)) {
             edit::field<StageSceneStateOption*>(scene->mStagePauseMenu, edit::layout->StageSceneStatePauseMenu_mStateOption)->mIsLoadData = true;
             holder->requestSetPlayingFileId(targetIdx);
             scene->kill();
@@ -34,6 +52,8 @@ void HomeMenuFile::updateMenuDisplay() {
 
         ImGui::EndMenu();
     }
+    if (menuOpen && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Close the game's pause menu first");
 
     // Quick save
     if (ImGui::MenuItem("Save", NULL, false, isSaved))
