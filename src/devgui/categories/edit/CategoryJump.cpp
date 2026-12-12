@@ -1,13 +1,15 @@
 #include "devgui/categories/edit/CategoryJump.h"
 
-#include "hk/ro/RoUtil.h"
+#include "devgui/categories/edit/EditLayout.h"
 
 #include "game/Player/PlayerConst.h"
 
 #include "helpers/GetHelper.h"
 #include "imgui.h"
 
-CategoryJump::CategoryJump(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
+CategoryJump::CategoryJump(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {
+    edit::selectLayout();
+}
 
 void CategoryJump::updateCat() {
     // Get the player actor and check if they are dead
@@ -16,7 +18,7 @@ void CategoryJump::updateCat() {
         return;
 
     // Reset the player's speed consts, before overriding them with new value if in use
-    if (hk::ro::getMainModule()->isVersion("120")) {
+    if (edit::legacy120) {
         *(&playerHak->mConst->mJumpPowerMin + 1) = 17;
         *(&playerHak->mConst->mJumpPowerMax + 1) = 19.5;
     } else {
@@ -27,7 +29,7 @@ void CategoryJump::updateCat() {
     if (!mIsOverride)
         return;
 
-    if (hk::ro::getMainModule()->isVersion("120")) {
+    if (edit::legacy120) {
         *(&playerHak->mConst->mJumpPowerMin + 1) = (19.5f / 17.0f) * mTargetJump;
         *(&playerHak->mConst->mJumpPowerMax + 1) = mTargetJump;
     } else {

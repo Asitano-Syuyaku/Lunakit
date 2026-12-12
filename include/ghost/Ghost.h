@@ -18,6 +18,8 @@ public:
     void endReplay();
     bool isRunning();
     void exeWait();
+    static void selectPlay130();
+    template <bool V130>
     void exePlay();
 
 private:

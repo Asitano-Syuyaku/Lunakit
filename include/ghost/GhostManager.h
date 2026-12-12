@@ -30,6 +30,15 @@ public:
     void exeRecordEnd();
     void updateGhostNerve();
 
+    void detachScene(al::Scene* scene) {
+        if (scene != mScene)
+            return;
+        mScene = nullptr;
+        mPlayer = nullptr;
+        for (auto& ghost : ghosts)
+            ghost.removePuppet();
+    }
+
     void setScene(al::Scene* scene) { mScene = scene; };
 
     bool tryStartRecord();

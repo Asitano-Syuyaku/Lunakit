@@ -29,6 +29,7 @@ public:
     bool tryUnpauseScene();
     void tryTogglePause();
     void onStageSceneInit();
+    void resetScene130();
 
     bool getStagePaused() { return mIsStagePaused; }
 
@@ -42,3 +43,5 @@ public:
 
     al::NerveStateCtrl::State* getPreviousState() { return mPreviousState; }
 };
+
+[[nodiscard]] bool installStageScene130();

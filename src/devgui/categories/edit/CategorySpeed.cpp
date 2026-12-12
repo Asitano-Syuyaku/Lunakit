@@ -1,13 +1,15 @@
 #include "devgui/categories/edit/CategorySpeed.h"
 
-#include "hk/ro/RoUtil.h"
+#include "devgui/categories/edit/EditLayout.h"
 
 #include "game/Player/PlayerConst.h"
 
 #include "helpers/GetHelper.h"
 #include "imgui.h"
 
-CategorySpeed::CategorySpeed(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
+CategorySpeed::CategorySpeed(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {
+    edit::selectLayout();
+}
 
 void CategorySpeed::updateCat() {
     // Get the player actor and check if they are dead
@@ -17,7 +19,7 @@ void CategorySpeed::updateCat() {
 
     // Reset the player's speed consts, before overriding them with new value if in use
     if (!mIsOverride) {
-        if (hk::ro::getMainModule()->isVersion("120")) {
+        if (edit::legacy120) {
             *(&playerHak->mConst->mNormalMaxSpeed + 1) = 14;
             *(&playerHak->mConst->mJumpBaseSpeedMax + 1) = 24;
             *(&playerHak->mConst->mJumpMoveSpeedMax + 1) = 30;
@@ -31,7 +33,7 @@ void CategorySpeed::updateCat() {
         return;
     }
 
-    if (hk::ro::getMainModule()->isVersion("120")) {
+    if (edit::legacy120) {
         *(&playerHak->mConst->mNormalMaxSpeed + 1) = mTargetSpeed;
         *(&playerHak->mConst->mJumpBaseSpeedMax + 1) = mTargetSpeed * (24.0f / 14.0f);
         *(&playerHak->mConst->mJumpMoveSpeedMax + 1) = mTargetSpeed * (30.0f / 14.0f);

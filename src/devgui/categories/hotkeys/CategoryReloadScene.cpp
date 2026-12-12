@@ -1,3 +1,5 @@
+#include "compat/v130/Reimpl.h"
+#include "devgui/categories/edit/EditLayout.h"
 #include "devgui/categories/hotkeys/CategoryReloadScene.h"
 
 #include "al/Library/LiveActor/ActorMovementFunction.h"
@@ -19,6 +21,7 @@
 #include "imgui.h"
 
 CategoryReloadScene::CategoryReloadScene(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryHotkeyBase(catName, catDesc, heap) {
+    edit::selectLayout();
     // D-pad Up reloads the scene without having to enable it every boot.
     mIsOverride = true;
 }
@@ -56,16 +59,21 @@ void CategoryReloadScene::hotkeyFunc() {
 
     // reload stage at entrance if position reloading is disabled
     if (!mIsLoadPos) {
-        StageScene* scene = tryGetStageScene();
+        StageScene* scene = stageScene;
 
-        if (!scene->getNerveKeeper()->mStateCtrl)
+        if (!scene->getNerveKeeper() || !scene->getNerveKeeper()->mStateCtrl)
             return;
 
         al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
         const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
-        al::NerveStateCtrl::State* state = scene->getNerveKeeper()->mStateCtrl->findStateInfo(sceneNerve);
-        if (state) {
+        if (!sceneNerve || sceneNerve == edit::nativePause)
+            return;
+        auto* ctrl = sceneNerveKeeper->mStateCtrl;
+        auto* state = edit::nativePause ? compat::v130::findStateInfo(ctrl, sceneNerve) : ctrl->findStateInfo(sceneNerve);
+        if (state && state->state && state->state->getNerveKeeper()) {
             const al::Nerve* stateNerve = state->state->getNerveKeeper()->getCurrentNerve();
+            if (!stateNerve)
+                return;
             int status;
             char* sceneName = abi::__cxa_demangle(typeid(*scene).name(), nullptr, nullptr, &status);
             char* stateName = abi::__cxa_demangle(typeid(*state->state).name(), nullptr, nullptr, &status);
@@ -75,13 +83,14 @@ void CategoryReloadScene::hotkeyFunc() {
                 char* sceneNerveName = abi::__cxa_demangle(typeid(*sceneNerve).name(), nullptr, nullptr, &status);
 
                 if (stateNrvName && sceneNerveName) {
-                    auto prefixLen = sceneNerveName[0] == '(' ? strlen("(anonymous namespace)::") : 0;
-                    char* stateNrvNameShort = stateNrvName + strlen("(anonymous namespace)::") + strlen(stateName) + strlen("nrv");
-                    char* sceneNerveNameShort = sceneNerveName + prefixLen + strlen(sceneName) + strlen("nrv");
-                    // strcmp(stateNrvName, "(anonymous namespace)::StageSceneStateTalkNrvSkipDemo")
-
-                    bool skip = strcmp(stateNrvNameShort, "SkipDemo") == 0 || strcmp(stateNrvNameShort, "Skip") == 0 ||
-                                strcmp(sceneNerveNameShort, "Pause") == 0;
+                    auto action = [](const char* name, const char* owner) {
+                        auto prefix = name[0] == '(' ? strlen("(anonymous namespace)::") : 0;
+                        auto offset = prefix + strlen(owner) + strlen("Nrv");
+                        return strlen(name) >= offset ? name + offset : "";
+                    };
+                    const char* stateAction = action(stateNrvName, stateName);
+                    bool skip = strcmp(stateAction, "SkipDemo") == 0 || strcmp(stateAction, "Skip") == 0 ||
+                                strcmp(action(sceneNerveName, sceneName), "Pause") == 0;
 
                     free(stateNrvName);
                     free(sceneNerveName);
@@ -107,7 +116,8 @@ void CategoryReloadScene::hotkeyFunc() {
             reloadStageQuat = al::getQuat(player);
         }
         const char* entry = holder->getGameDataFile()->getPlayerStartId();
-        ChangeStageInfo info = ChangeStageInfo(holder, "start", GameDataFunction::getCurrentStageName(stageScene->mGameDataHolder), false, -1,
+        auto accessor = edit::field<GameDataHolderAccessor>(stageScene, edit::layout->StageScene_mGameDataHolder);
+        ChangeStageInfo info = ChangeStageInfo(holder, "start", GameDataFunction::getCurrentStageName(accessor), false, -1,
                                                ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
         holder->changeNextStage(&info, 0);
     }

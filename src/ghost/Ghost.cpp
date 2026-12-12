@@ -1,4 +1,6 @@
 #include "ghost/Ghost.h"
+#include "compat/v130/Reimpl.h"
+#include "compat/v130/GameFunctions.h"
 
 #include "al/Library/LiveActor/ActorActionFunction.h"
 #include "al/Library/LiveActor/ActorFlagFunction.h"
@@ -12,9 +14,19 @@
 #include "ghost/PlayerAnims.h"
 
 namespace {
-NERVE_IMPL(Ghost, Play);
+template <bool V130>
+struct GhostPlay : al::Nerve {
+    void execute(al::NerveKeeper* keeper) const override {
+        keeper->getParent<Ghost>()->exePlay<V130>();
+    }
+};
+GhostPlay<false> play100;
+GhostPlay<true> play130;
+const al::Nerve* play = &play100;
+compat::v130::SetWeight weight130;
+compat::v130::CalcAnimation calc130;
 NERVE_IMPL(Ghost, Wait);
-NERVES_MAKE_STRUCT(Ghost, Play, Wait)
+NERVES_MAKE_STRUCT(Ghost, Wait)
 
 }  // namespace
 
@@ -39,7 +51,7 @@ void Ghost::removePuppet() {
 void Ghost::startReplay(ReplayFrame* frames, s32 frameCount) {
     mFrames = frames;
     mFrameCount = frameCount;
-    al::setNerve(this, &NrvGhost.Play);
+    al::setNerve(this, play);
     if (mPuppet)
         mPuppet->appear();
 }
@@ -56,11 +68,18 @@ void Ghost::endReplay() {
 }
 
 bool Ghost::isRunning() {
-    return al::isNerve(this, &NrvGhost.Play);
+    return al::isNerve(this, play);
 }
 
 void Ghost::exeWait() {}
 
+void Ghost::selectPlay130() {
+    weight130 = compat::v130::game::bind<compat::v130::SetWeight>(0x571cd0);
+    calc130 = compat::v130::game::bind<compat::v130::CalcAnimation>(0x571770);
+    play = &play130;
+}
+
+template <bool V130>
 void Ghost::exePlay() {
     if (!mPuppet)
         return;
@@ -100,8 +119,12 @@ void Ghost::exePlay() {
         cap->startAction(capAnimStr);
 
     if (mPuppet->isNeedBlending())
-        for (int i = 0; i < 6; i++)
-            mPuppet->setBlendWeight(i, curFrame.blendWeights[i]);
+        for (int i = 0; i < 6; i++) {
+            if constexpr (V130)
+                compat::v130::setSklAnimBlendWeight(mPuppet->getCurrentModel(), curFrame.blendWeights[i], i, weight130, calc130);
+            else
+                mPuppet->setBlendWeight(i, curFrame.blendWeights[i]);
+        }
 
     al::setTrans(mPuppet, curFrame.pTrans);
     al::setQuat(mPuppet, curFrame.pRotation);

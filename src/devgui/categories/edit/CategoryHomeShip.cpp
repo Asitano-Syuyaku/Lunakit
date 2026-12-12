@@ -1,6 +1,6 @@
 #include "devgui/categories/edit/CategoryHomeShip.h"
 
-#include "hk/ro/RoUtil.h"
+#include "devgui/categories/edit/EditLayout.h"
 
 #include "game/System/GameDataFile.h"
 #include "game/System/GameProgressData.h"
@@ -10,6 +10,7 @@
 #include "imgui.h"
 
 CategoryHomeShip::CategoryHomeShip(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {
+    edit::selectLayout();
     mUpdateStatusListSize = IM_ARRAYSIZE(updateStatusList);
     mUpdateWaterfallListSize = IM_ARRAYSIZE(updateWaterfallList);
 }
@@ -19,11 +20,9 @@ void CategoryHomeShip::updateCat() {
     if (!holder)
         return;
 
-    GameProgressData* progress = nullptr;
-    if (hk::ro::getMainModule()->isVersion("120"))
-        progress = *(&holder->getGameDataFile()->mGameProgressData - 1);
-    else
-        progress = holder->getGameDataFile()->mGameProgressData;
+    auto* progress = edit::field<GameProgressData*>(holder->getGameDataFile(), edit::layout->GameDataFile_mGameProgressData);
+    if (!progress)
+        return;
 
     if (mIsUpdateWorld) {
         mIsUpdateWorld = false;
@@ -53,12 +52,9 @@ void CategoryHomeShip::updateCatDisplay() {
     if (!holder)
         return;
 
-    GameProgressData* progress = nullptr;
-    if (hk::ro::getMainModule()->isVersion("120"))
-        progress = *(&holder->getGameDataFile()->mGameProgressData - 1);
-    else
-        progress = holder->getGameDataFile()->mGameProgressData;
-    ;
+    auto* progress = edit::field<GameProgressData*>(holder->getGameDataFile(), edit::layout->GameDataFile_mGameProgressData);
+    if (!progress)
+        return;
 
     if (ImGui::BeginTabBar("Sub-categories")) {
         if (ImGui::BeginTabItem("Worlds")) {

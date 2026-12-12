@@ -1,6 +1,6 @@
 #include "devgui/categories/edit/CategoryOutfit.h"
 
-#include "hk/ro/RoUtil.h"
+#include "devgui/categories/edit/EditLayout.h"
 
 #include "game/MapObj/ChangeStageInfo.h"
 #include "game/System/GameDataFile.h"
@@ -12,6 +12,7 @@
 #include "imgui.h"
 
 CategoryOutfit::CategoryOutfit(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {
+    edit::selectLayout();
     mTotalBody = IM_ARRAYSIZE(bodyNames);
     mTotalCap = IM_ARRAYSIZE(capNames);
 
@@ -26,13 +27,9 @@ void CategoryOutfit::updateCat() {
     if (!holder)
         return;
 
-    if (hk::ro::getMainModule()->isVersion("120")) {
-        *((sead::FixedSafeString<64>*)(((u64*)&holder->getGameDataFile()->mCurrentCostumeName) + 1)) = mTargetBody;
-        *((sead::FixedSafeString<64>*)(((u64*)&holder->getGameDataFile()->mCurrentCapName) + 1)) = mTargetCap;
-    } else {
-        holder->getGameDataFile()->mCurrentCostumeName = mTargetBody;
-        holder->getGameDataFile()->mCurrentCapName = mTargetCap;
-    }
+    auto* file = holder->getGameDataFile();
+    edit::field<sead::FixedSafeString<64>>(file, edit::layout->GameDataFile_mCurrentCostumeName) = mTargetBody;
+    edit::field<sead::FixedSafeString<64>>(file, edit::layout->GameDataFile_mCurrentCapName) = mTargetCap;
 
     if (mIsReloadScene) {
         mIsReloadScene = false;
@@ -52,13 +49,9 @@ void CategoryOutfit::updateCatDisplay() {
     if (ImGui::Checkbox("Edit Player Outfit", &mIsOverride)) {
         GameDataHolder* holder = tryGetGameDataHolder();
         if (holder) {
-            if (hk::ro::getMainModule()->isVersion("120")) {
-                mTargetBody = (*((sead::FixedSafeString<64>*)(((u64*)&holder->getGameDataFile()->mCurrentCostumeName) + 1))).cstr();
-                mTargetCap = (*((sead::FixedSafeString<64>*)(((u64*)&holder->getGameDataFile()->mCurrentCapName) + 1))).cstr();
-            } else {
-                mTargetBody = holder->getGameDataFile()->mCurrentCostumeName.cstr();
-                mTargetCap = holder->getGameDataFile()->mCurrentCapName.cstr();
-            }
+            auto* file = holder->getGameDataFile();
+            mTargetBody = edit::field<sead::FixedSafeString<64>>(file, edit::layout->GameDataFile_mCurrentCostumeName).cstr();
+            mTargetCap = edit::field<sead::FixedSafeString<64>>(file, edit::layout->GameDataFile_mCurrentCapName).cstr();
         }
     }
 

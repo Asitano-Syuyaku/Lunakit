@@ -1,6 +1,14 @@
 #include "devgui/windows/WindowStagePause.h"
 
 #include "hk/hook/Trampoline.h"
+#include "compat/PatchSites.h"
+#include "compat/v130/GameFunctions.h"
+#include "compat/v130/Reimpl.h"
+#include "devgui/categories/edit/EditLayout.h"
+#include "ghost/GhostManager.h"
+#include "al/Library/Draw/GraphicsFunction.h"
+#include "al/Library/Scene/SceneUtil.h"
+#include "game/Scene/SceneAudioSystemPauseController.h"
 
 #include "sead/controller/seadControllerMgr.h"
 #include "sead/heap/seadHeapMgr.h"
@@ -86,6 +94,66 @@ void WindowStagePause::tryTogglePause() {
     mIsPausing = !mIsPausing;
 }
 
+namespace {
+StageScene* owner130;
+
+
+StageSceneStateStagePause*& tail130(StageScene* scene) {
+    return edit::field<StageSceneStateStagePause*>(scene, compat::layout130.StageScene_nativeSize);
+}
+
+WindowStagePause* window130() {
+    auto* gui = DevGuiManager::instance();
+    return gui ? gui->getWindow<WindowStagePause>(windowNameStagePause) : nullptr;
+}
+
+// tryEndCurrentState calls kill directly, without another exeWait.
+class Pause130 final : public StageSceneStateStagePause {
+public:
+    using StageSceneStateStagePause::StageSceneStateStagePause;
+
+    void kill() override {
+        if (mIsDead)
+            return;
+        StageSceneStateStagePause::kill();
+        if (!getNerveKeeper()->mNextNerve && getNerveKeeper()->mStep > 0) {
+            al::endPausePadRumble(mParent);
+            if (mIsPauseAudio)
+                mAudioSystemPauseController->resume(1);
+            alGraphicsFunction::setRainUpdateFlag(mParent, true);
+            alGraphicsFunction::setFogNoiseUpdateFlag(mParent, true);
+        }
+        // A native transition ended the state independently of the window.
+        if (mIsPaused && owner130 == mParent)
+            if (auto* win = window130())
+                win->resetScene130();
+        mIsPaused = false;
+    }
+};
+
+void detach130(StageScene* scene) {
+    if (auto* ghosts = GhostManager::instance())
+        ghosts->detachScene(scene);
+    if (scene != owner130)
+        return;
+    owner130 = nullptr;
+    if (auto* win = window130())
+        win->resetScene130();
+    if (auto* pause = tail130(scene))
+        pause->kill();
+}
+}  // namespace
+
+void WindowStagePause::resetScene130() {
+    mIsStagePaused = mIsPausing = mIsAdvanceFrame = mShouldPause = false;
+    mPreviousState = nullptr;
+    mPreviousNerveKeeper.mParent = nullptr;
+    mPreviousNerveKeeper.mCurrentNerve = mPreviousNerveKeeper.mNextNerve = nullptr;
+    mPreviousNerveKeeper.mStateCtrl = nullptr;
+    mPreviousNerveKeeper.mActionCtrl = nullptr;
+    mPreviousNerveKeeper.mStep = 0;
+}
+
 bool WindowStagePause::tryPauseScene() {
     if (mIsStagePaused)
         return false;
@@ -101,17 +169,25 @@ bool WindowStagePause::tryPauseScene() {
         return false;
     }
 
-    if (!stage->mStatePause) {
-        mIsStagePaused = false;
-        return false;
+    auto* keeper = stage->getNerveKeeper();
+    auto* state = keeper->mStateCtrl;
+    StageSceneStateStagePause* pause;
+    if (edit::nativePause) {
+        if (stage != owner130 || !stage->mIsAlive || !state || keeper->mNextNerve ||
+            !keeper->mCurrentNerve || keeper->mCurrentNerve == edit::nativePause)
+            return false;
+        pause = tail130(stage);
+    } else {
+        pause = stage->mStatePause;
     }
+    if (!pause)
+        return false;
 
-    mPreviousNerveKeeper = *stage->getNerveKeeper();
-    auto state = stage->getNerveKeeper()->mStateCtrl;
+    mPreviousNerveKeeper = *keeper;
     mPreviousState = state->mCurrentState;
-    stage->mStatePause->mIsPauseAudio = mIsPauseAudio;
-    stage->mStatePause->mIsPaused = true;
-    stage->getNerveKeeper()->mCurrentNerve = &StageSceneNrvStagePause::sInstance;
+    pause->mIsPauseAudio = mIsPauseAudio;
+    pause->mIsPaused = true;
+    keeper->mCurrentNerve = &StageSceneNrvStagePause::sInstance;
     state->startState(&StageSceneNrvStagePause::sInstance);
 
     return true;
@@ -128,10 +204,19 @@ bool WindowStagePause::tryUnpauseScene() {
     if (!stage->getNerveKeeper())
         return false;
 
-    if (!stage->mStatePause)
-        return false;
-
-    stage->mStatePause->mIsPaused = false;
+    if (edit::nativePause) {
+        auto* keeper = stage->getNerveKeeper();
+        auto* ctrl = keeper->mStateCtrl;
+        if (stage != owner130 || !ctrl || ctrl != mPreviousNerveKeeper.mStateCtrl ||
+            keeper->mCurrentNerve != &StageSceneNrvStagePause::sInstance || keeper->mNextNerve ||
+            !ctrl->mCurrentState || !tail130(stage) || ctrl->mCurrentState->state != tail130(stage))
+            return false;
+        tail130(stage)->mIsPaused = false;
+    } else {
+        if (!stage->mStatePause)
+            return false;
+        stage->mStatePause->mIsPaused = false;
+    }
     stage->getNerveKeeper()->mStateCtrl->tryEndCurrentState();
     *stage->getNerveKeeper() = mPreviousNerveKeeper;
     stage->getNerveKeeper()->mStateCtrl->mCurrentState = mPreviousState;
@@ -177,4 +262,68 @@ void DevGuiHooks::exlSetupStageSceneHooks() {
 
     hk::hook::a64::assemble<"mov x0 #0x4c8">().installAtSym<"$StagePauseHook1">();
     hk::hook::a64::assemble<"mov x0 #0x4c8">().installAtSym<"$StagePauseHook2">();
+}
+
+namespace {
+HkTrampoline construct130 = [](TrampolineStatic(), StageScene* scene) -> StageScene* {
+    orig(scene);
+    tail130(scene) = nullptr;
+    return scene;
+};
+
+HkTrampoline init130 = [](TrampolineStatic(), StageScene* scene, al::SceneInitInfo* info) -> void {
+    orig(scene, info);
+    if (tail130(scene))
+        return;
+    owner130 = nullptr;
+    if (auto* win = window130())
+        win->resetScene130();
+    auto* keeper = scene->getNerveKeeper();
+    auto* ctrl = keeper ? keeper->mStateCtrl : nullptr;
+    auto* audio = edit::field<SceneAudioSystemPauseController*>(scene, compat::layout130.StageScene_mAudioSystemPauseController);
+    if (!ctrl || !audio || !ctrl->mStates || ctrl->mStateCount < 0 || ctrl->mStateCount >= ctrl->mMaxStates ||
+        ctrl->mStateCount >= 30 || compat::v130::findStateInfo(ctrl, &StageSceneNrvStagePause::sInstance))
+        return;
+
+    owner130 = scene;
+    auto* pause = new Pause130("StagePause", scene, audio);
+    tail130(scene) = pause;
+    if (pause)
+        al::initNerveState(scene, pause, &StageSceneNrvStagePause::sInstance, "StagePause");
+};
+
+HkTrampoline kill130 = [](TrampolineStatic(), StageScene* scene) -> void {
+    detach130(scene);
+    orig(scene);
+};
+
+HkTrampoline destroy130 = [](TrampolineStatic(), StageScene* scene) -> void {
+    detach130(scene);
+    // The controller retains the registration until scene teardown.
+    tail130(scene) = nullptr;
+    orig(scene);
+};
+}  // namespace
+
+bool installStageScene130() {
+    if (!compat::isV130())
+        return false;
+    const auto* module = hk::ro::getMainModule();
+    const auto& init = compat::patchSites[34 - 2];
+    const auto& shadow = compat::patchSites[35 - 2];
+    auto matches = [](unsigned offset, unsigned word) {
+        return *compat::v130::game::bind<const unsigned*>(offset) == word;
+    };
+    if (!matches(0x46e2a0, 0xa9ba6ffc) || !matches(0x472ee0, 0xd101c3ff) || !matches(0x46e5b0, 0xf81d0ff5) ||
+        !matches(init.offset130, init.original130) || !matches(shadow.offset130, shadow.original130) ||
+        !compat::expandStageScene130())
+        return false;
+
+    edit::nativePause = compat::v130::game::bind<const al::Nerve*>(0x12c5e48);
+    Ghost::selectPlay130();
+    return construct130.installAtOffset(module, 0x46e2a0).succeeded() &&
+           kill130.installAtOffset(module, 0x472ee0).succeeded() &&
+           destroy130.installAtOffset(module, 0x46e5b0).succeeded() &&
+           ShadowUpdateHook.installAtOffset(module, shadow.offset130).succeeded() &&
+           init130.installAtOffset(module, init.offset130).succeeded();
 }

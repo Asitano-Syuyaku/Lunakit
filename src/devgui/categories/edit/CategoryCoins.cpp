@@ -1,6 +1,6 @@
 #include "devgui/categories/edit/CategoryCoins.h"
 
-#include "hk/ro/RoUtil.h"
+#include "devgui/categories/edit/EditLayout.h"
 
 #include "game/Layout/CoinCounter.h"
 #include "game/Layout/StageSceneLayout.h"
@@ -9,7 +9,9 @@
 #include "helpers/GetHelper.h"
 #include "imgui.h"
 
-CategoryCoins::CategoryCoins(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
+CategoryCoins::CategoryCoins(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {
+    edit::selectLayout();
+}
 
 void CategoryCoins::updateCat() {
     if (mIsOverrideCoins) {
@@ -23,10 +25,9 @@ void CategoryCoins::updateCat() {
         if (!scene)
             return;
 
-        if (hk::ro::getMainModule()->isVersion("120"))
-            (*(&scene->mStageSceneLayout + 2))->mCoinCounter->updateCountImmidiate();
-        else
-            scene->mStageSceneLayout->mCoinCounter->updateCountImmidiate();
+        auto* layout = edit::field<StageSceneLayout*>(scene, edit::layout->StageScene_mStageSceneLayout);
+        if (layout && layout->mCoinCounter)
+            layout->mCoinCounter->updateCountImmidiate();
     }
 }
 
