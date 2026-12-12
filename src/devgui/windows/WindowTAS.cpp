@@ -112,17 +112,36 @@ bool WindowTAS::tryUpdateWinDisplay() {
         if (isStartReplay)
             ghostManager->tryStartReplay();
     }
+    // End All sits next to Start, away from the Speed Mult slider, and asks
+    // first while something is running: a stray press ends the run.
+    ImGui::SameLine();
+    if (ImGui::Button("End All")) {
+        if (tas->isRunning() || ghostManager->isRecording()) {
+            ImGui::OpenPopup("End All?");
+        } else {
+            tas->endScript();
+            ghostManager->endRecord();
+            ghostManager->endReplay();
+        }
+    }
+    if (ImGui::BeginPopup("End All?")) {
+        ImGui::TextUnformatted("End the running TAS and recording?");
+        if (ImGui::Button("End")) {
+            tas->endScript();
+            ghostManager->endRecord();
+            ghostManager->endReplay();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel"))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     ImGui::SameLine();
     ImGui::Checkbox("Absolute Joystick", &tas->mIsUseAbsJoystick);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Can be toggled using L-Stick while a TAS is running");
-    if (ImGui::Button("End All")) {
-        tas->endScript();
-        ghostManager->endRecord();
-        ghostManager->endReplay();
-    }
-    ImGui::SameLine();
-    ImGui::PushItemWidth(100);
+    ImGui::PushItemWidth(160);
     u32 speed = tas->userSpeed();
     if (ImGuiHelper::SliderUInt("Speed Mult", &speed, 1, 10))
         tas->setUserSpeed(speed);
