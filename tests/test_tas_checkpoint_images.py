@@ -83,3 +83,9 @@ for i, version in enumerate((100, 130)):
     assert image.startswith(b"IsPlayDemoOpening\0", key)
     add_bool = (0xa302c0, 0x7b79d0)[i]
     assert word(pc + 16) == 0x94000000 | ((add_bool - pc - 16) // 4)
+    # GameDataHolder::resetScenarioStartCamera starts with `ldr x8, [x0, #played]`;
+    # the checkpoint keeps and restores those runtime bytes (Layout).
+    played = (0xd8, 0xe8)[i]
+    assert word((0x52fd58, 0x4db700)[i]) == 0xf9400008 | ((played // 8) << 10)
+    layout = (root / "include/compat/Layout.h").read_text()
+    assert f".GameDataHolder_mScenarioCameraPlayed = v130 ? {hex(0xe8)}u : {hex(0xd8)}u" in layout

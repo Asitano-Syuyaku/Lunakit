@@ -156,6 +156,8 @@ struct InitSeed {
     Text<> stage;
     int scenario;
     u32 words[4];
+    u8 cameraPlayed[16];
+    bool hasCamera;
 };
 InitSeed initSeed;
 std::atomic<bool> seedPending{false};
@@ -164,8 +166,9 @@ struct SceneEntry {
     TalkState talk;
     Text<> sourceStage;
     int requestScenario, coins, hp;
-    bool hasHp, maxUp, forced, hasSeed;
+    bool hasHp, maxUp, forced, hasSeed, hasCamera;
     u32 seed[4];
+    u8 cameraPlayed[16];
     Text<> stage, start, checkpoint, checkpointStage, restart, previous, returnId;
     Text<256> warpObj;
     Text<> changeId, placement, wipe;
@@ -245,8 +248,9 @@ void startStage(GameDataHolder* holder, const char* stage, int scenario) {
     // GameDataHolder::startStage is before placement and actor initialization.
     // Restoring only the first-movement RNG cannot undo their random choices.
     const bool resume = seedPending.exchange(false, std::memory_order_acquire);
+    const bool same = resume && initSeed.file == file && initSeed.scenario == scenario && !strcmp(initSeed.stage.value, stage);
     if (auto* random = TasRandom::state()) {
-        if (resume && initSeed.file == file && initSeed.scenario == scenario && !strcmp(initSeed.stage.value, stage))
+        if (same)
             memcpy(random, initSeed.words, sizeof(initSeed.words));
         memcpy(current.seed, random, sizeof(current.seed));
         current.hasSeed = true;
@@ -254,6 +258,15 @@ void startStage(GameDataHolder* holder, const char* stage, int scenario) {
     atStart.transfer(holder, false);
     current.read(file, stage, scenario);
     holder->startStage(stage, scenario);
+    // Whether the scenario start camera (and the arrival talk it leads to) plays
+    // depends on these runtime bytes. Reloading the save clears them, so a replay
+    // put back exactly what the original scene start saw.
+    if (auto* played = field<u8*>(holder, layout->GameDataHolder_mScenarioCameraPlayed)) {
+        if (same && initSeed.hasCamera)
+            memcpy(played, initSeed.cameraPlayed, sizeof(initSeed.cameraPlayed));
+        memcpy(current.cameraPlayed, played, sizeof(current.cameraPlayed));
+        current.hasCamera = true;
+    }
     // These are the *effective* IDs used by StageScene to place the player.
     current.start.read(file, layout->GameDataFile_mPlayerStartId);
     current.checkpoint.read(file, layout->GameDataFile_mCheckpointName);
@@ -735,6 +748,8 @@ bool STAS::restoreGame(GameDataHolder* holder) {
             initSeed.stage = s.entry.stage;
             initSeed.scenario = s.entry.scenario;
             memcpy(initSeed.words, s.entry.seed, sizeof(initSeed.words));
+            initSeed.hasCamera = s.entry.hasCamera;
+            memcpy(initSeed.cameraPlayed, s.entry.cameraPlayed, sizeof(initSeed.cameraPlayed));
             seedPending.store(true, std::memory_order_release);
         }
     }

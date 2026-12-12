@@ -35,6 +35,8 @@ struct Layout {
     uint32_t GameDataHolder_mWorldList;
     // GameDataHolder::startStage / GameDataFile::changeNextStage and enteredStage.
     uint32_t GameDataHolder_mTempSaveData;
+    // Runtime "scenario start camera already played" bytes (16, not in the save).
+    uint32_t GameDataHolder_mScenarioCameraPlayed;
     uint32_t GameDataFile_mPlayerStartId;
     uint32_t GameDataFile_mReturnId;
     uint32_t GameDataFile_mCheckpointName;
@@ -115,6 +117,8 @@ constexpr Layout Layout::make(bool v130) {
         .CameraPoser_mSnapShotCtrl = v130 ? 0x110u : 0x108u, // N1:81 実機未
         .GameDataHolder_mWorldList = v130 ? 0x1a0u : 0x190u, // N1:95 実機未
         .GameDataHolder_mTempSaveData = v130 ? 0xb8u : 0xa8u,
+        // resetScenarioStartCamera: 1.3.0 0x4db700 ldr x8,[x0,#0xe8]; 1.0.0 0x52fd58 ldr x8,[x0,#0xd8].
+        .GameDataHolder_mScenarioCameraPlayed = v130 ? 0xe8u : 0xd8u,
         .GameDataFile_mPlayerStartId = v130 ? 0x30u : 0x30u,
         .GameDataFile_mReturnId = v130 ? 0x160u : 0x160u,
         .GameDataFile_mCheckpointName = v130 ? 0x1f8u : 0x1f8u,
