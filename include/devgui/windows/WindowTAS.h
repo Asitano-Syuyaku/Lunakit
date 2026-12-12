@@ -17,6 +17,7 @@ private:
     FileMonitor mScriptMonitor;
     FileMonitor mReplayMonitor;
     bool mDetectFileChanges = true;
+    unsigned mNextMonitor = 0;
     bool mRefreshNeeded[2] = {};
     bool mNotifyAfterRefresh[2] = {};
     double mNextRefresh[2] = {};

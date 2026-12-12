@@ -45,6 +45,7 @@ public:
     void tryStartReplay();
     void endReplay();
     bool updateDir();
+    bool adoptDirectory(nn::fs::DirectoryEntry* entries, s64 entryCount);
     void setNerveRecordEnd();
     bool isRecording();
 

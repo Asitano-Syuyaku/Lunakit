@@ -37,12 +37,8 @@ void CategoryReloadScene::updateCat() {
     // stage reload code if position reloading is enabled (has to run in a constant loop)
     if (reloadStageForPos != -1) {
         reloadStageForPos++;
-        if (reloadStageForPos == 11) {
-            player->startDemoPuppetable();
-            al::setTrans(player, reloadStageTrans);
-            al::updatePoseQuat(player, reloadStageQuat);
-            al::setVelocityZero(player);
-            player->endDemoPuppetable();
+        if (reloadStageForPos == PlayerHelper::ReloadPlacementFrame) {
+            PlayerHelper::placeAfterReload(player, reloadStageTrans, reloadStageQuat, sead::Vector3f::zero);
             reloadStageForPos = -1;
         }
     }

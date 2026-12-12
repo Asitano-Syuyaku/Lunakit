@@ -26,7 +26,7 @@ Result GetDirectoryEntryCount(s64* count,DirectoryHandle){*count=mock.names.size
 Result ReadDirectory(s64* count,DirectoryEntry* entries,DirectoryHandle,s64 capacity){assert(capacity==mock.names.size());for(int i=0;i<capacity;++i)std::strcpy(entries[i].mName,mock.names[i].c_str());return {mock.readFail};}
 void CloseDirectory(DirectoryHandle){++mock.closes;}
 }
-struct GhostManager{nn::fs::DirectoryEntry* mEntries=nullptr;bool* mActiveReplays=nullptr;s64 mEntryCount=0;bool updateDir();~GhostManager(){delete[] mEntries;delete[] mActiveReplays;}};
+struct GhostManager{nn::fs::DirectoryEntry* mEntries=nullptr;bool* mActiveReplays=nullptr;s64 mEntryCount=0;bool updateDir();bool adoptDirectory(nn::fs::DirectoryEntry* entries, s64 entryCount);~GhostManager(){delete[] mEntries;delete[] mActiveReplays;}};
 ''' + body + r'''
 int main(){GhostManager manager;assert(manager.updateDir());manager.mActiveReplays[1]=true;
  for(int i=0;i<1000;++i){assert(manager.updateDir());assert(!manager.mActiveReplays[0] && manager.mActiveReplays[1]);}

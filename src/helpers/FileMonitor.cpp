@@ -8,10 +8,32 @@
 FileMonitor::~FileMonitor() { close(); }
 
 void FileMonitor::suspend() {
-    close();
-    mPhase = Phase::Wait;
+    mManual = false;
+    mPhase = mDirectoryOpen ? Phase::Abort : Phase::Wait;
     mNextScan = 0;
     mPendingValid = false;
+}
+
+void FileMonitor::requestRefresh() {
+    suspend();
+    mManual = true;
+}
+
+bool FileMonitor::copyEntries(nn::fs::DirectoryEntry*& entries, s64& count) const {
+    const auto n = mBaseline.size();
+    constexpr auto cost = sizeof(nn::fs::DirectoryEntry) + sizeof(bool);
+    if (n > SIZE_MAX / cost || (n && mAllocationCheck && !mAllocationCheck(n * cost, mAllocationContext)))
+        return false;
+    entries = n ? new nn::fs::DirectoryEntry[n]{} : nullptr;
+    if (n && !entries)
+        return false;
+    count = n;
+    for (const auto& file : mBaseline) {
+        auto& entry = entries[file.order];
+        std::memcpy(entry.mName, file.name.c_str(), file.name.size() + 1);
+        entry.mFileSize = file.size;
+    }
+    return true;
 }
 
 void FileMonitor::close() {
@@ -21,8 +43,8 @@ void FileMonitor::close() {
 }
 
 FileMonitor::Result FileMonitor::fail(double now) {
-    close();
-    mPhase = Phase::Wait;
+    mManual = false;
+    mPhase = mDirectoryOpen ? Phase::Abort : Phase::Wait;
     mNextScan = now + 1.0;
     mPendingValid = false;
     return Result::Idle;
@@ -30,11 +52,14 @@ FileMonitor::Result FileMonitor::fail(double now) {
 
 FileMonitor::Result FileMonitor::complete(double now) {
     mPhase = Phase::Wait;
-    mNextScan = now + 1.0;
+    if (!mBaseline.empty())
+        mCursor = (mCursor + 4) % mBaseline.size();
     mTimestampUnavailable = mScanTimeUnavailable;
     mScan.resize(mCount);
     std::sort(mScan.begin(), mScan.end(), [](const File& a, const File& b) { return a.name < b.name; });
-    if (!mInitialized) {
+    if (!mInitialized || mManual) {
+        mManual = false;
+        mPendingValid = false;
         mBaseline.swap(mScan);
         mInitialized = true;
         return Result::BaselineReady;
@@ -58,11 +83,16 @@ FileMonitor::Result FileMonitor::complete(double now) {
 
 FileMonitor::Result FileMonitor::step(double now) {
     switch (mPhase) {
+    case Phase::Abort:
+        close();
+        mPhase = Phase::Wait;
+        return Result::Idle;
     case Phase::Wait:
         if (now < mNextScan)
             return Result::Idle;
         if (nn::fs::OpenDirectory(&mDirectory, mPath, nn::fs::OpenDirectoryMode_File).IsFailure())
             return fail(now);
+        mNextScan = now + 1.0;
         mDirectoryOpen = true;
         mCount = 0;
         mScanTimeUnavailable = false;
@@ -101,8 +131,28 @@ FileMonitor::Result FileMonitor::step(double now) {
             mScan.emplace_back();
         mScan[mCount].name = mEntry.mName;
         mFilePath.reserve(pathSize);
+        auto& file = mScan[mCount];
+        file.order = mCount;
+        file.size = mEntry.mFileSize;
+        // Rotate over sorted names, independent of directory enumeration order.
+        // Recheck a pending timestamp before accepting a stable change.
+        auto find = [&](const auto& files) {
+            return std::lower_bound(files.begin(), files.end(), file.name,
+                                    [](const File& a, const auto& name) { return a.name < name; });
+        };
+        auto old = find(mBaseline);
+        if (old != mBaseline.end() && old->name == file.name && old->size == file.size &&
+            (old - mBaseline.begin() + mBaseline.size() - mCursor % mBaseline.size()) % mBaseline.size() >= 4) {
+            auto pending = find(mPending);
+            if (!mPendingValid || pending == mPending.end() || pending->name != file.name || *pending == *old) {
+                file.modified = old->modified;
+                file.timeKnown = old->timeKnown;
+                mScanTimeUnavailable |= !file.timeKnown;
+                ++mCount;
+                break;
+            }
+        }
         mFilePath.assign(mPath).append("/").append(mEntry.mName);
-        mScan[mCount].size = mEntry.mFileSize;
         mPhase = Phase::Timestamp;
         break;
     }

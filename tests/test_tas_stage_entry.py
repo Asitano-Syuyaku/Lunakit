@@ -20,7 +20,7 @@ program = r'''
 using u8=unsigned char;using u32=unsigned;using s64=long;using u64=unsigned long;
 const compat::Layout* layout;
 constexpr int maxWorlds=20;
-namespace sead {
+namespace sead { using Vector3f=int;using Quatf=int;
 template<int N> struct FixedSafeString {
     char data[N]{};
     const char* cstr() const{return data;}
@@ -104,7 +104,7 @@ struct STAS {
     bool restoreGame(GameDataHolder*);
 };
 ''' + between("struct STAS::Snapshot", "void STAS::clearCheckpoints") + between(
-    "bool STAS::restoreGame", "bool STAS::restorePlayback") + r'''
+    "bool STAS::restoreGame", "bool STAS::waitingForPlacement") + r'''
 int main(){
     for(auto* version:{&compat::layout100,&compat::layout130})for(bool warp:{false,true}){
         layout=version;

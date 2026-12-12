@@ -26,7 +26,7 @@ Result GetDirectoryEntryCount(s64* n,DirectoryHandle){*n=mock.count;return {mock
 Result ReadDirectory(s64*,DirectoryEntry* p,DirectoryHandle,s64 n){assert(n>0 && p);const char* names[]={"run.stas","run.tsv","Big.STAS","stas"};for(s64 i=0;i<n;++i)std::strcpy(p[i].mName,names[i%4]);return {mock.readFail};}
 void CloseDirectory(DirectoryHandle){++mock.closed;}
 }
-struct STAS {nn::fs::DirectoryEntry* mEntries=nullptr;s64 mEntryCount=0;bool updateDir();~STAS(){delete[] mEntries;}};
+struct STAS {nn::fs::DirectoryEntry* mEntries=nullptr;s64 mEntryCount=0;bool updateDir();bool adoptDirectory(nn::fs::DirectoryEntry* entryBuffer, s64 entryCount);~STAS(){delete[] mEntries;}};
 '''+body+r'''
 int main(){STAS s;
  for(int i=0;i<1000;++i)s.updateDir();assert(mock.opened==1000 && mock.closed==1000 && s.mEntryCount==1 && !std::strcmp(s.mEntries[0].mName,"run.stas"));

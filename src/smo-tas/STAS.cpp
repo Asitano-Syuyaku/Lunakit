@@ -121,6 +121,10 @@ bool STAS::updateDir() {
     }
 
     nn::fs::CloseDirectory(handle);
+    return adoptDirectory(entryBuffer, entryCount);
+}
+
+bool STAS::adoptDirectory(nn::fs::DirectoryEntry* entryBuffer, s64 entryCount) {
     // Only .stas files are scripts; notes, exports and backups stay hidden.
     s64 scriptCount = 0;
     for (s64 i = 0; i < entryCount; ++i) {
@@ -205,6 +209,8 @@ bool STAS::resolvePendingStart(al::Scene* scene) {
             endScript();
             return false;
         }
+        if (mResume && waitingForPlacement())
+            return false;
         beginSeek();
     } else if (!isRunning() || (!first && !(tasks & (Immediate | Pending)))) {
         return true;
@@ -959,6 +965,7 @@ void STAS::tryKillForRewind() {
     al::setNerve(this, &NrvSTAS.Wait);
     mFinishTasks &= ~End;
     restoreMotion();
+    mPlacementFrames = 0;
     mReloading = true;
 }
 

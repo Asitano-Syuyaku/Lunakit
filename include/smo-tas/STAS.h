@@ -55,6 +55,7 @@ public:
     void exeUpdate();
     void exeWait() {};
     bool updateDir();
+    bool adoptDirectory(nn::fs::DirectoryEntry* entryBuffer, s64 entryCount);
     hk::Result tryStartScript();
     hk::Result tryLoadScript();
     bool hasStartTasks() const { return mStartTasks.load(std::memory_order_relaxed) != 0; }
@@ -151,6 +152,8 @@ private:
     bool captureCheckpoint(bool first);
     bool selectCheckpoint();
     bool restoreGame(GameDataHolder* holder);
+    int mPlacementFrames = 0;
+    bool waitingForPlacement();
     bool restorePlayback();
     void beginSeek();
     hk::Result applyPlayerMode();

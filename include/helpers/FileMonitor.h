@@ -25,6 +25,10 @@ public:
     Result step(double now);
     bool timestampsUnavailable() const { return mTimestampUnavailable; }
     void suspend();
+    void requestRefresh();
+    bool manual() const { return mManual; }
+    bool closing() const { return mPhase == Phase::Abort; }
+    bool copyEntries(nn::fs::DirectoryEntry*& entries, s64& count) const;
 
 private:
     struct File {
@@ -32,9 +36,12 @@ private:
         s64 size = 0;
         std::uint64_t modified = 0;
         bool timeKnown = false;
-        bool operator==(const File&) const = default;
+        std::size_t order = 0;
+        bool operator==(const File& b) const {
+            return name == b.name && size == b.size && modified == b.modified && timeKnown == b.timeKnown;
+        }
     };
-    enum class Phase { Wait, Entry, Timestamp, CloseDirectory };
+    enum class Phase { Wait, Entry, Timestamp, CloseDirectory, Abort };
 
     void close();
     Result fail(double now);
@@ -51,6 +58,8 @@ private:
     bool mTimestampUnavailable = false;
     bool mScanTimeUnavailable = false;
     bool mPendingValid = false;
+    bool mManual = false;
+    std::size_t mCursor = 0;
     double mNextScan = 0;
     nn::fs::DirectoryEntry mEntry{};
     std::string mFilePath;

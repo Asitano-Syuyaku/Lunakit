@@ -23,13 +23,17 @@ program = r'''
 #include <cassert>
 #include <cstddef>
 #define LK_SCOPE(x)
+using s64=long long;namespace nn::fs{struct DirectoryEntry{};}
 using u8=unsigned char;
 namespace sead{struct ScopedCurrentHeapSetter{ScopedCurrentHeapSetter(void*){}};}
 struct FileMonitor{enum class Result{Idle,Working,BaselineReady,MetadataChanged,ListChanged};int calls=0,suspends=0;Result next=Result::Working;
- bool active=true;bool due(double){return active;}
- Result step(double){++calls;auto r=next;next=Result::Working;return r;}void suspend(){++suspends;}};
-struct STAS{bool loaded=false;bool hasScript(){return loaded;}bool running=false;bool isRunning(){return running;}int refreshes=0;bool success=true;static STAS* instance(){static STAS t;return &t;}bool updateDir(){++refreshes;return success;}};
-struct GhostManager{int refreshes=0;static GhostManager* instance(){static GhostManager g;return &g;}bool updateDir(){++refreshes;return true;}};
+ bool forced=false;bool manual(){return forced;}bool closing(){return false;}
+ void requestRefresh(){forced=true;next=Result::BaselineReady;}
+ bool copyEntries(nn::fs::DirectoryEntry*&,s64&){return true;}
+ bool active=true;bool due(double){return active || forced;}
+ Result step(double){++calls;forced=false;auto r=next;next=Result::Working;return r;}void suspend(){++suspends;}};
+struct STAS{bool loaded=false;bool hasScript(){return loaded;}bool running=false;bool isRunning(){return running;}int refreshes=0;bool success=true;static STAS* instance(){static STAS t;return &t;}bool adoptDirectory(nn::fs::DirectoryEntry*,s64){++refreshes;return success;}};
+struct GhostManager{int refreshes=0;static GhostManager* instance(){static GhostManager g;return &g;}bool adoptDirectory(nn::fs::DirectoryEntry*,s64){++refreshes;return true;}};
 struct ImVec2{float x,y;ImVec2(float x,float y):x(x),y(y){}};
 #define IM_COL32(r,g,b,a) 0
 namespace ImGui{double now=0;int notifications=0;const char* text=nullptr;bool turnOff=false,refreshClicked=false;
@@ -37,7 +41,7 @@ double GetTime(){return now;}ImVec2 CalcTextSize(const char*){return {200,20};}s
 struct Draw{void AddRectFilled(ImVec2,ImVec2,int,int){}void AddText(ImVec2,int,const char* t){++notifications;text=t;}};
 Draw* GetForegroundDrawList(){static Draw d;return &d;}bool Button(const char*){return refreshClicked;}bool Checkbox(const char*,bool* b){if(turnOff){*b=false;return true;}return false;}}
 struct WindowTAS{void* mHeap=nullptr;FileMonitor mScriptMonitor,mReplayMonitor;bool mDetectFileChanges=true;
- bool mRefreshNeeded[2]={},mNotifyAfterRefresh[2]={};double mNextRefresh[2]={},mNotifyUntil=0;unsigned mNotification=0;
+ unsigned mNextMonitor=0;bool mRefreshNeeded[2]={},mNotifyAfterRefresh[2]={};double mNextRefresh[2]={},mNotifyUntil=0;unsigned mNotification=0;
  void updateFilesAndDrawNotification();void toggle(){
 ''' + toggle + r'''
  }void refresh(){auto* tas=STAS::instance();auto* ghostManager=GhostManager::instance();
@@ -46,15 +50,13 @@ struct WindowTAS{void* mHeap=nullptr;FileMonitor mScriptMonitor,mReplayMonitor;b
 ''' + method('void WindowTAS::updateFilesAndDrawNotification()') + r'''
 int main(){WindowTAS window;auto* tas=STAS::instance();auto* ghost=GhostManager::instance();
  window.mScriptMonitor.next=FileMonitor::Result::BaselineReady;window.mReplayMonitor.next=FileMonitor::Result::BaselineReady;
- window.updateFilesAndDrawNotification();assert(tas->refreshes==1 && ghost->refreshes==1 && !window.mNotification);
- assert(window.mScriptMonitor.calls+window.mReplayMonitor.calls==8);
+ window.updateFilesAndDrawNotification();assert(tas->refreshes==1 && !ghost->refreshes);
+ window.updateFilesAndDrawNotification();assert(ghost->refreshes==1 && !window.mNotification);
  tas->loaded=true;
- window.updateFilesAndDrawNotification();
+ for(int i=0;i<8;++i)window.updateFilesAndDrawNotification();
  assert(window.mScriptMonitor.calls==5 && window.mReplayMonitor.calls==5);
- window.mScriptMonitor.active=window.mReplayMonitor.active=false;
- window.updateFilesAndDrawNotification();
+ tas->running=true;window.updateFilesAndDrawNotification();tas->running=false;
  assert(window.mScriptMonitor.calls==5 && window.mReplayMonitor.calls==5);
- window.mScriptMonitor.active=window.mReplayMonitor.active=true;
  int before=0;
  // Timestamp-only changes notify without reallocating directory lists.
  window.mScriptMonitor.next=FileMonitor::Result::MetadataChanged;window.updateFilesAndDrawNotification();assert(window.mNotification==1 && tas->refreshes==1);
@@ -66,11 +68,11 @@ int main(){WindowTAS window;auto* tas=STAS::instance();auto* ghost=GhostManager:
  ImGui::now=4;tas->success=true;window.updateFilesAndDrawNotification();assert(window.mNotification==1 && !window.mRefreshNeeded[0]);
  // The actual OFF checkbox handler suspends both watchers; subsequent frames perform no monitor or list work.
  ImGui::turnOff=true;window.toggle();assert(!window.mDetectFileChanges && window.mScriptMonitor.suspends==1 && window.mReplayMonitor.suspends==1);
- window.mRefreshNeeded[0]=true;before=window.mScriptMonitor.calls+window.mReplayMonitor.calls;attempts=tas->refreshes;
+ before=window.mScriptMonitor.calls+window.mReplayMonitor.calls;attempts=tas->refreshes;
  for(int i=0;i<1000;++i){ImGui::now+=0.02;window.updateFilesAndDrawNotification();}
  assert(window.mScriptMonitor.calls+window.mReplayMonitor.calls==before && tas->refreshes==attempts && !window.mNotification);
  // The actual manual button works with automatic detection OFF.
- ImGui::refreshClicked=true;window.refresh();assert(tas->refreshes==attempts+1);
+ ImGui::now=6;ImGui::refreshClicked=true;window.refresh();window.updateFilesAndDrawNotification();window.updateFilesAndDrawNotification();assert(tas->refreshes==attempts+1);
  window.mDetectFileChanges=true;window.updateFilesAndDrawNotification();assert(!window.mRefreshNeeded[0]);
 }
 '''

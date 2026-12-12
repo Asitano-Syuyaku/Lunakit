@@ -45,6 +45,8 @@ int main() {
 # Exercise the real rewind transitions with a controllable scene and reload guard.
 source = (root / "src/smo-tas/STAS.cpp").read_text()
 header = (root / "include/smo-tas/STAS.h").read_text()
+checkpoint = (root / "src/smo-tas/Checkpoint.cpp").read_text()
+placement = checkpoint[checkpoint.index("bool STAS::waitingForPlacement()"):checkpoint.index("bool STAS::restorePlayback()")]
 def method(name):
     start = source.index(("bool" if name=="resolvePendingStart" else "void") + " STAS::" + name + "(")
     return source[start:source.index("\n}", start) + 2]
@@ -61,8 +63,29 @@ using u32 = unsigned;
 struct Scene { Scene* getNerveKeeper(){return this;} } stage;
 Scene* liveStage=&stage;
 Scene* tryGetStageScene(){return liveStage;}
-bool tryGetPlayerActorHakoniwa(){return true;}
-bool tryGetGameDataHolder(){return true;}
+#include <cstring>
+struct File {
+    int mCurrentHealth=3;
+    File* getGameDataFile(){return this;}
+    File* getPlayerHitPointData(){return this;}
+} save;
+File* tryGetPlayerActorHakoniwa(){return &save;}
+File* tryGetGameDataHolder(){return &save;}
+struct Entry {struct {const char* value="stage";} stage; int scenario=2;} current;
+struct Snapshot {
+    bool sceneStart=true;
+    File* file=&save;
+    Entry entry;
+    int health=2,position=11,rotation=12,velocity=13;
+};
+namespace PlayerHelper {
+    constexpr int ReloadPlacementFrame=11;
+    int placements=0;
+    void placeAfterReload(File* player,int pos,int quat,int velocity){
+        assert(player==&save && pos==11 && quat==12 && velocity==13);
+        ++placements;
+    }
+}
 struct StageSceneNrvStagePause {static inline int sInstance;};
 namespace al {
     using Scene=::Scene;
@@ -85,7 +108,7 @@ struct DevGuiManager {
     static DevGuiManager* instance(){static DevGuiManager d;return &d;}
     template<class T>T* getWindow(int){return &win;}
 };
-struct Script {int resets=0;void rewindCommands(){++resets;}} script;
+struct Script {Snapshot state;int resets=0;void rewindCommands(){++resets;}} script;
 struct {int Update,Wait;} NrvSTAS;
 struct Logger {static void log(const char*,...){}};
 struct STAS {
@@ -100,6 +123,8 @@ struct STAS {
     int starts=0,captures=0;
     bool isRunning(){return mScript && !mReloading;}
     bool selectCheckpoint(){if(busy)return false;mResume=mScript;return true;}
+    int mPlacementFrames=0;
+    bool waitingForPlacement();
     bool restorePlayback(){mCurFrame=399;return match;}
     bool captureCheckpoint(bool atStart){++captures;first=atStart;return true;}
     bool resolvePendingStart(Scene*);
@@ -118,7 +143,7 @@ struct STAS {
     void rewindTo(u32);void tryKillForRewind();void finishRewindFrame();
     void cancelRewind();void stageInitialized(Scene*);
 """ + "\n".join(line for line in header.splitlines() if "bool rewinding()" in line or "bool hasStartTasks()" in line)
-    + "\n};\n" + "\n".join(map(method, ["rewindTo", "tryKillForRewind", "finishRewindFrame",
+    + "\n};\n" + placement + "\n".join(map(method, ["rewindTo", "tryKillForRewind", "finishRewindFrame",
                                         "cancelRewind", "stageInitialized", "beginSeek", "resolvePendingStart"])) + r"""
 int main(){
     using namespace CategoryReloadScene;
@@ -163,7 +188,16 @@ int main(){
     Scene flight;
     t.stageInitialized(&stage);
     assert(t.resolvePendingStart(&flight) && t.mReloading && t.mResume);
+    script.state.sceneStart=false;
+    auto frozen=t.mCurFrame;
+    for(int i=0;i<11;++i){
+        assert(!t.resolvePendingStart(&stage));
+        assert(t.mCurFrame==frozen && !t.starts && t.mReloading && t.mStartTasks);
+    }
+    assert(PlayerHelper::placements==1 && save.mCurrentHealth==2);
     assert(t.resolvePendingStart(&stage));
+    assert(PlayerHelper::placements==1);
+    script.state.sceneStart=true;
     assert(t.mCurFrame==399 && t.mFinishTasks==STAS::Seek && t.mTarget==568 && t.starts==1 && !t.captures);
     t.mCurFrame=567;t.finishRewindFrame();assert(t.rewinding() && !win.paused);
     t.mCurFrame=568;

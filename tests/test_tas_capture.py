@@ -31,7 +31,7 @@ struct Logger {
     }
 };
 constexpr unsigned MiB=1024*1024;
-namespace sead {
+namespace sead { using Vector3f=int;using Quatf=int;
 struct Heap {
     size_t room;
     size_t getMaxAllocatableSize(int){return room;}
@@ -98,7 +98,9 @@ namespace TasController {
     auto get(int i){return pads[i];}
 }
 namespace TasRandom {unsigned stateWords[]={1,2,3,4};unsigned* rng=stateWords;auto state(){return rng;}}
-struct GameDataFile{bool ok=true;bool tryWriteByByaml(al::ByamlWriter*){return ok;}} file;
+int playerReads=0;int* tryGetPlayerActorHakoniwa(){++playerReads;return &playerReads;}
+namespace al {int getTrans(int*){return 10;}int getQuat(int*){return 20;}int getVelocity(int*){return 30;}}
+struct GameDataFile{int mCurrentHealth=2;GameDataFile* getPlayerHitPointData(){return this;}bool ok=true;bool tryWriteByByaml(al::ByamlWriter*){return ok;}} file;
 struct GameDataHolder {
     GameDataFile* playing=&file;int slot=0;bool mIsRequireSave=false,mNextFile=false,mIsStageChanging=false,busy=false;
     unsigned mRequireSaveFrame=0;
@@ -170,7 +172,7 @@ int main(){
     Iter::opening=true;fail("opening-save");Iter::opening=false;
     for(int i=0;i<40;++i){
         t.mCurFrame=i*100-1;
-        assert(t.captureCheckpoint(true) && !live && history.room>=65536);
+        assert(t.captureCheckpoint(i!=0) && !live && history.room>=65536);
         assert(Logger::last.find("TAS checkpoint frame=")==0);
     }
     t.mCurFrame=-1;
@@ -178,6 +180,7 @@ int main(){
     assert(t.mCheckpoints.atOrBefore(100)->frame==0);
     holder.busy=true;assert(!t.selectCheckpoint() && Logger::last.find("save-busy")!=std::string::npos);
     holder.busy=false;assert(t.selectCheckpoint() && !t.mResume->frame && t.mResume->state.random[3]==4);
+    auto& pose=t.mResume->state;assert(playerReads==1 && pose.position==10 && pose.rotation==20 && pose.velocity==30 && pose.health==2);
     t.mTarget=3900;assert(t.selectCheckpoint() && t.mResume->frame==3900);
     t.clearCheckpoints();assert(history.room==initial);
 }

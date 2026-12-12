@@ -240,6 +240,10 @@ bool GhostManager::updateDir() {
         return false;
     }
     nn::fs::CloseDirectory(handle);
+    return adoptDirectory(entries, entryCount);
+}
+
+bool GhostManager::adoptDirectory(nn::fs::DirectoryEntry* entries, s64 entryCount) {
     auto* active = entryCount ? new bool[entryCount]{} : nullptr;
     if (entryCount && !active) {
         delete[] entries;

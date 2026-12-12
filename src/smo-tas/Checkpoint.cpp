@@ -25,6 +25,10 @@
 #include "compat/Layout.h"
 #include "devgui/DevGuiManager.h"
 #include "helpers/GetHelper.h"
+#include "helpers/PlayerHelper.h"
+#include "al/Library/LiveActor/ActorPoseUtil.h"
+#include "al/Library/LiveActor/ActorMovementFunction.h"
+#include "game/System/PlayerHitPointData.h"
 #include "helpers/TasController.h"
 #include "logger/Logger.hpp"
 
@@ -333,6 +337,11 @@ struct STAS::Snapshot {
     GameDataFile* file;
     int slot;
     bool sceneStart, saveRequested;
+    // Hack targets and thrown Cappy depend on scene-owned actors and nerves.
+    // Never carry those references through a reload.
+    sead::Vector3f position, velocity;
+    sead::Quatf rotation;
+    int health;
     u32 saveFrame, random[4];
     u64 cursor, previous[2];
     s64 frame, next;
@@ -482,6 +491,18 @@ bool STAS::captureCheckpoint(bool first) {
     s.file = file;
     s.slot = slot;
     s.sceneStart = first;
+    if (!first) {
+        auto* player = tryGetPlayerActorHakoniwa();
+        auto* hp = file->getPlayerHitPointData();
+        if (!player || !hp) {
+            mCheckpoints.discardNewest(heap);
+            return fail("no-player-state");
+        }
+        s.position = al::getTrans(player);
+        s.rotation = al::getQuat(player);
+        s.velocity = al::getVelocity(player);
+        s.health = hp->mCurrentHealth;
+    }
     s.saveRequested = holder->mIsRequireSave;
     s.saveFrame = holder->mRequireSaveFrame;
     s.frame = mCurFrame;
@@ -542,6 +563,27 @@ bool STAS::restoreGame(GameDataHolder* holder) {
     if (!mRestored)
         Logger::log("Rewind: restore failed reason=%s\n", s.entry.warp ? "flight-request" : "stage-request");
     return mRestored;
+}
+
+bool STAS::waitingForPlacement() {
+    const auto& s = mResume->state;
+    if (s.sceneStart || mPlacementFrames >= PlayerHelper::ReloadPlacementFrame)
+        return false;
+    auto* player = tryGetPlayerActorHakoniwa();
+    auto* holder = tryGetGameDataHolder();
+    if (!player || !holder || holder->getGameDataFile() != s.file || !s.file->getPlayerHitPointData() ||
+        strcmp(s.entry.stage.value, current.stage.value) || s.entry.scenario != current.scenario) {
+        Logger::log("Rewind: resume failed reason=player-placement\n");
+        endScript();
+        return true;
+    }
+    if (++mPlacementFrames == PlayerHelper::ReloadPlacementFrame) {
+        PlayerHelper::placeAfterReload(player, s.position, s.rotation, s.velocity);
+        s.file->getPlayerHitPointData()->mCurrentHealth = s.health;
+        Logger::log("Rewind: mid-scene start restored player pose (enemies and RNG may differ)\n");
+    }
+    mStartTasks.fetch_or(NewStage, std::memory_order_release);
+    return true;
 }
 
 bool STAS::restorePlayback() {

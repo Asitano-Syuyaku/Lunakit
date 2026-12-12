@@ -8,7 +8,18 @@
 #include "game/System/GameDataFunction.h"
 #include "game/System/GameDataHolderAccessor.h"
 
+#include "al/Library/LiveActor/ActorPoseUtil.h"
+#include "al/Library/LiveActor/ActorPoseKeeper.h"
+
 namespace PlayerHelper {
+void placeAfterReload(PlayerActorHakoniwa* player, const sead::Vector3f& pos, const sead::Quatf& quat, const sead::Vector3f& velocity) {
+    player->startDemoPuppetable();
+    al::setTrans(player, pos);
+    al::updatePoseQuat(player, quat);
+    *player->mPoseKeeper->getVelocityPtr() = velocity;
+    player->endDemoPuppetable();
+}
+
 void killPlayer(al::LiveActor* actor) {
     PlayerActorHakoniwa* mainPlayer = (PlayerActorHakoniwa*)al::getPlayerActor(actor, 0);
 
