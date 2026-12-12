@@ -33,7 +33,7 @@ public:
     // Name related functions
     constexpr const char* getName() const { return mName; }
 
-    PrimMenuCategories getCategory() { return mCategory; }
+    constexpr PrimMenuCategories getCategory() const { return mCategory; }
 
     bool isDependent() { return mIsDependent; }
 
@@ -96,5 +96,19 @@ public:
     int getTotalSettingsInCat(PrimMenuCategories cat);
 
 private:
+    // Each category occupies one contiguous range of save indices.
+    static constexpr auto offsets = [] {
+        std::array<int, PrimMenuCat_TOTALSIZE + 1> result{};
+        int index = 0;
+        for (int cat = 0; cat < PrimMenuCat_TOTALSIZE; ++cat) {
+            result[cat] = index;
+            while (index < defaults.size() && defaults[index].getCategory() == cat)
+                ++index;
+        }
+        result.back() = index;
+        return result;
+    }();
+    static_assert(offsets.back() == defaults.size());
+
     std::array<PrimMenuEntry, defaults.size()> mSettings = defaults;
 };

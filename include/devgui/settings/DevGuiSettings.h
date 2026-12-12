@@ -6,7 +6,7 @@
     All information here is automatically written to the save file
     This information can be accessed anywhere to use the settings
 
-    New settings are added/definied in the DevGuiSettings constructor
+    Append new settings to defaults to preserve saved indices
 
     You can access settings by name or index in various different ways depending on the situation
     Read the wiki to learn more! https://github.com/Amethyst-szs/smo-lunakit/wiki/Code-Documentation#settings
@@ -36,7 +36,6 @@ public:
     bool isTrue() { return mValue; }
 
     bool* getValuePtr() { return &mValue; }
-
 
     // Name related functions
     constexpr const char* getName() const { return mName; }
@@ -81,7 +80,6 @@ public:
     bool getStateByIdx(int idx) { return mSettings[idx].isTrue(); }
 
     bool* getStatePtrByIdx(int idx) { return mSettings[idx].getValuePtr(); }
-
 
 private:
     std::array<DevGuiSettingsEntry, defaults.size()> mSettings = defaults;

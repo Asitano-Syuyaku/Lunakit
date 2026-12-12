@@ -8,27 +8,13 @@ PrimMenuSettings::PrimMenuSettings(DevGuiManager*) {
 }
 
 int PrimMenuSettings::getTotalSettingsInCat(PrimMenuCategories cat) {
-    int total = 0;
-
-    for (int i = 0; i < mSettings.size(); i++)
-        if (mSettings[i].getCategory() == cat)
-            total++;
-
-    return total;
+    if (static_cast<unsigned>(cat) >= PrimMenuCat_TOTALSIZE)
+        return 0;
+    return offsets[cat + 1] - offsets[cat];
 }
 
 PrimMenuEntry* PrimMenuSettings::getSettingEntryInCat(int idx, PrimMenuCategories cat) {
-    int catIdx = 0;
-
-    for (int i = 0; i < mSettings.size(); i++) {
-        if (mSettings[i].getCategory() != cat)
-            continue;
-
-        if (catIdx == idx)
-            return &mSettings[i];
-
-        catIdx++;
-    }
-
-    return nullptr;
+    if (idx < 0 || idx >= getTotalSettingsInCat(cat))
+        return nullptr;
+    return &mSettings[offsets[cat] + idx];
 }
