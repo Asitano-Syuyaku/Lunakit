@@ -75,6 +75,9 @@ void bothNoSend(){int before=mock.sends;Logger::log("value %d %s",42,"日本語"
  assert(mock.debug[mock.debug.size()-1]=="value 42 日本語"&&mock.debug[mock.debug.size()-2]=="value 42 日本語");}
 int main(){auto& l=Logger::instance();
  reset();bothNoSend();assert(l.mSocketFd==-1);
+ reset();mock.file=false;assert(l.init(nullptr,true).succeeded());assert(!l.mRamStream&&!l.mWriteStream);
+ assert(l.writeLoggerSave(nullptr,true,"0",0).failed());
+ reset();mock.disabled=false;assert(l.init(nullptr,true).succeeded());assert(mock.inits==1&&!l.mRamStream&&!l.mWriteStream);
  reset();mock.file=false;assert(l.init(nullptr).succeeded());assert(!mock.inits);bothNoSend();
  reset();assert(l.init(nullptr).succeeded());assert(!mock.inits);bothNoSend();
  reset();mock.loadFail=true;assert(l.init(nullptr).failed());assert(!mock.inits);bothNoSend();

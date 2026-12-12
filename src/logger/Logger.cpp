@@ -34,18 +34,22 @@ static constexpr int socketPoolSize = 0x600000;
 static constexpr int socketAllocPoolSize = 0x20000;
 char socketPool[socketPoolSize + socketAllocPoolSize] __attribute__((aligned(0x1000)));
 
-hk::Result Logger::init(sead::Heap* heap) {
+hk::Result Logger::init(sead::Heap* heap, bool readOnly) {
     if (mState != LoggerState::UNINITIALIZED)
         return -1;
 
     sead::ScopedCurrentHeapSetter setter(heap);
 
-    sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
-    mRamStream = new sead::RamStreamSrc(&mWorkBuf, sizeof(mWorkBuf));
-    mWriteStream = new DevGuiWriteStream(mRamStream, streamMode);
+    // V130 can read an existing configuration without the removed RamStreamSrc constructor.
+    if (!readOnly) {
+        sead::Stream::Modes streamMode = sead::Stream::Modes::Binary;
+        mRamStream = new sead::RamStreamSrc(&mWorkBuf, sizeof(mWorkBuf));
+        mWriteStream = new DevGuiWriteStream(mRamStream, streamMode);
+    }
 
     if (!FsHelper::isFileExist(LOGGERSAVEPATH)) {
-        writeLoggerSave(heap, true, "0", 0);
+        if (!readOnly)
+            writeLoggerSave(heap, true, "0", 0);
         mIsDisabled = true;
         mState = LoggerState::CONNECTED;
         return 0;
@@ -175,6 +179,8 @@ void Logger::log(const char* fmt, va_list args) {
 }
 
 hk::Result Logger::writeLoggerSave(sead::Heap* heap, bool disable, const char* ip, u32 port) {
+    if (!mWriteStream)
+        return -1;
     if (disable && !mIsDisabled)
         Logger::log("Logger disabled! Goodbye!\n");
 

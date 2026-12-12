@@ -25,6 +25,15 @@ assert symbols['_ZN10GameSystem4initEv'] == 0x4e1720
 
 main = (root / 'src/main.cpp').read_text()
 boot = main[main.index('constexpr char bootPath'):main.index('    GameSystemInit.installAtSym')]
+# Exercise the real checks and callbacks without the target GPU and heap.
+boot = boot[:boot.index('HkTrampoline DrawMainHook130')] + r"""
+int common, gui;
+bool ready;
+void installAllocFailedLogger() {}
+bool initCommon130() { ++common; return ready; }
+void installGui130() { ++gui; }
+HkTrampoline ReplaceSeadPrint = [](TrampolineStatic(), GameSystem*) {};
+""" + boot[boot.index('HkTrampoline GameSystemInit130'):]
 assert main.count('compat::detectGameVersion()') == 1
 mock = r'''
 #pragma once
@@ -46,7 +55,7 @@ namespace nn::fs {
     struct FileHandle {};
     enum { OpenMode_Write=2, OpenMode_Append=4, WriteOptionFlag_Flush=1 };
     struct WriteOption { static int CreateOption(int flag) { return flag; } };
-    inline void MountSdCardForDebug(const char* name) { assert(strcmp(name,"sd")); ++mounts; }
+    inline void MountSdCardForDebug(const char* name) { if (strcmp(name,"sd")) ++mounts; }
     inline void CreateDirectory(const char*) {}
     inline void DeleteFile(const char*) {}
     inline Result CreateFile(const char*, int) { disk.clear(); return {}; }
@@ -79,6 +88,7 @@ inline uintptr_t address = uintptr_t(&word), resolved = address;
 inline Module game{}, self{nullptr,nullptr,{address+4096,4096}};
 inline Module* module = &game;
 namespace hk::ro {
+    inline Module* getSdkModule() { return &game; }
     inline Module* getMainModule() { return module; }
     inline Module* getSelfModule() { return &self; }
 }
@@ -87,11 +97,20 @@ struct Name { char str[64]{}; constexpr Name(const char* s) {
 }};
 namespace hk::util {
     template<Name name> uintptr_t lookupSymbol() {
-        assert(!strcmp(name.str,"_ZN10GameSystem4initEv"));
+        if (strcmp(name.str,"_ZN10GameSystem4initEv")) return 0;
         return resolved;
     }
 }
 '''
+mock += r"""
+namespace FsHelper { inline bool isFileExist(const char*) { return true; } }
+namespace hk::gfx {
+    struct ImGuiBackendNvn {
+        static ImGuiBackendNvn* instance() { assert(false); return nullptr; }
+        void installHooks(bool) {}
+    };
+}
+"""
 driver = r'''
 #include "compat/GameVersion.h"
 #include "hk/ro/RoUtil.h"
@@ -112,7 +131,8 @@ struct HkTrampoline {
 ''' + boot + r'''
     ++legacy;
 }
-int main() {
+int main(int argc, char**) {
+    ready = argc > 1;
     using enum compat::GameVersion;
     const uint8_t a[32] = {ID100}, b[32] = {ID130};
     assert(compat::gameVersion() == Unknown);
@@ -139,6 +159,7 @@ int main() {
             auto first = debug;
             GameSystemInit130.callback(original, nullptr);
             assert(debug == first);
+            assert(common == 1 && gui == int(ready));
         }
         assert(debug == disk);
         assert(compat::gameVersion() == expected);
@@ -170,6 +191,15 @@ int main() {
     game.code.length--;
     run(V130);
     game.code.length++;
+    assert(sdkEntry130("sdk", address));
+    word = 0xa9be4ffc;
+    assert(sdkEntry130("sdk", address));
+    game.version = "100";
+    assert(!sdkEntry130("sdk", address));
+    game.version = "130";
+    word = 0x14000000;
+    assert(!sdkEntry130("sdk", address));
+    word = 0xd10303ff;
     self.code.base += 1u << 27;
     run(V130);
 }
@@ -183,4 +213,5 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['c++', '-std=c++20', '-I', path, '-I', root / 'include',
                     root / 'src/compat/GameVersion.cpp', path / 'test.cpp', '-o', exe], check=True)
     subprocess.run([exe], check=True)
+    subprocess.run([exe, "ready"], check=True)
 print('Game version and boot hook checks passed')

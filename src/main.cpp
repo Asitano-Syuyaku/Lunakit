@@ -5,6 +5,7 @@
 */
 
 #include "compat/GameVersion.h"
+#include "primitives/PrimitiveQueue.h"
 #include "hk/gfx/ImGuiBackendNvn.h"
 #include "hk/hook/Replace.h"
 #include "hk/hook/Trampoline.h"
@@ -395,7 +396,9 @@ HkTrampoline GameSystemInit = [](TrampolineStatic(), GameSystem* thisPtr) -> voi
 
 HkTrampoline UpdateLunaKit = [](TrampolineStatic(), HakoniwaSequence* thisPtr) -> void {
     orig(thisPtr);
-    DevGuiManager::instance()->update();
+    auto* gui = DevGuiManager::instance();
+    gui->update();
+    gui->getPrimitiveQueue()->render();
 };
 
 HkTrampoline DrawMainHook = [](TrampolineStatic(), GameSystem* system) -> void {
@@ -452,7 +455,6 @@ HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void 
 };
 
 namespace {
-// Keep the V100 heap, GUI and nested hook installers out of the boot probe.
 constexpr char bootPath[] = "lk130:/lunakit130/boot.log";
 bool bootFileReady;
 size_t bootOffset;
@@ -501,56 +503,176 @@ void startBootLog(const char* version) {
             main ? main->getVersionIndex() : -1);
 }
 
-HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> void {
-    static bool seen;
-    const bool first = !__atomic_exchange_n(&seen, true, __ATOMIC_RELAXED);
-    if (first)
-        bootLog("[LunaKit] GameSystem::init entered\n");
-    orig(system);
-    if (first)
-        bootLog("[LunaKit] GameSystem::init original returned\n");
-};
-
 struct BootHook130 {
+    const char* name;
     uintptr_t offset;
     uint32_t original;
     uintptr_t (*resolve)();
     bool (*install)(uintptr_t);
 };
 
-void installBootHooks130() {
-    static constexpr BootHook130 hooks[] = {
-        {0x4e1720, 0xd10303ff,
-         [] { return hk::util::lookupSymbol<"_ZN10GameSystem4initEv">(); },
-         [](uintptr_t address) { return !GameSystemInit130.installAtPtr(address).failed(); }},
-    };
-
-    const auto text = hk::ro::getMainModule()->text();
+bool inBranchRange130(uintptr_t address) {
     const auto self = hk::ro::getSelfModule()->text();
-    for (const auto& hook : hooks) {
-        const auto address = text.start() + hook.offset;
-        const auto resolved = hook.resolve();
-        // Both the hook and its static backup must be within A64 B range.
-        constexpr uintptr_t reach = 1u << 27;
-        const bool reachable = self.start() + reach > address + 4 && address + reach > self.end();
-        bootLog("[LunaKit] GameSystem::init address=0x%lx expected=0x%08x reachable=%d symbol=0x%lx match=%d\n",
-                address, hook.original, int(reachable), resolved, int(resolved == address));
-        if (text.size() < hook.offset + sizeof(uint32_t)) {
-            bootLog("[LunaKit] actual=unread skipped: outside main text\n");
-            return;
-        }
-        const auto actual = *reinterpret_cast<const uint32_t*>(address);
-        bootLog("[LunaKit] actual=0x%08x\n", actual);
-        if (!reachable || resolved != address || actual != hook.original) {
-            bootLog("[LunaKit] skipped: %s\n", !reachable ? "branch out of range" :
-                    resolved != address ? "symbol mismatch" : "instruction mismatch");
-            return;
+    constexpr uintptr_t reach = 1u << 27;
+    return self.start() + reach > address + 4 && address + reach > self.end();
+}
+
+bool installChecked130(const BootHook130& hook) {
+    const auto text = hk::ro::getMainModule()->text();
+    const auto address = text.start() + hook.offset;
+    const auto resolved = hook.resolve();
+    bootLog("[LunaKit] %s address=0x%lx expected=0x%08x symbol=0x%lx\n",
+            hook.name, address, hook.original, resolved);
+    if (text.size() < hook.offset + sizeof(uint32_t)) {
+        bootLog("[LunaKit] skipped: outside main text\n");
+        return false;
+    }
+    const auto actual = *reinterpret_cast<const uint32_t*>(address);
+    bootLog("[LunaKit] actual=0x%08x\n", actual);
+    const char* reason = !inBranchRange130(address) ? "branch out of range" :
+                         resolved != address ? "symbol mismatch" :
+                         actual != hook.original ? "instruction mismatch" :
+                         !hook.install(address) ? "installAtPtr failed" : nullptr;
+    if (reason)
+        bootLog("[LunaKit] %s skipped: %s\n", hook.name, reason);
+    else
+        bootLog("[LunaKit] %s installed\n", hook.name);
+    return !reason;
+}
+
+// SDK exports have no fixed main offset or reference word in L2. Only
+// accept stack frame setup instructions that can be copied verbatim.
+bool sdkEntry130(const char* name, uintptr_t address) {
+    const auto* sdk = hk::ro::getSdkModule();
+    if (!sdk || !sdk->getBuildId() || !sdk->isVersion("130")) {
+        bootLog("[LunaKit] %s skipped: SDK build mismatch\n", name);
+        return false;
+    }
+    if ((address & 3) || address < sdk->text().start() ||
+        address >= sdk->text().end() || !inBranchRange130(address)) {
+        bootLog("[LunaKit] %s skipped: invalid SDK address or branch range 0x%lx\n", name, address);
+        return false;
+    }
+    const auto word = *reinterpret_cast<const uint32_t*>(address);
+    const bool valid = ((word & 0xffe003e0) == 0xa9a003e0 || // stp Xt, Xt2, [sp, #-imm]!
+                        (word & 0xfff80fe0) == 0xf8180fe0 || // str Xt, [sp, #-imm]!
+                        (word & 0xffc03fff) == 0xd10003ff);  // sub sp, sp, #imm
+    bootLog("[LunaKit] %s actual=0x%08x %s\n", name, word,
+            valid ? "SDK prologue" : "skipped: unexpected SDK instruction");
+    return valid;
+}
+
+HkTrampoline DrawMainHook130 = [](TrampolineStatic(), GameSystem* system) -> void {
+    orig(system);
+    imgui::updateImGuiInput();
+    InputHelper::updatePadState();
+    ImGui::NewFrame();
+    DevGuiManager::instance()->updateDisplay();
+    ImGui::Render();
+    auto* context = Application::instance()->mDrawSystemInfo->drawContext;
+    hk::gfx::ImGuiBackendNvn::instance()->draw(ImGui::GetDrawData(),
+        context->getCommandBuffer()->ToData()->pNvnCommandBuffer);
+};
+
+HkTrampoline UpdateLunaKit130 = [](TrampolineStatic(), HakoniwaSequence* sequence) -> void {
+    orig(sequence);
+    DevGuiManager::instance()->update();
+};
+
+bool initCommon130() {
+    auto* parent = al::getStationedHeap();
+    if (parent)
+        lkHeap = sead::ExpHeap::create(10_MB, "LunaKitHeap", parent, 8, sead::Heap::cHeapDirection_Forward, false);
+    if (!lkHeap) {
+        bootLog("[LunaKit] skipped: LunaKitHeap unavailable\n");
+        return false;
+    }
+    lkHeap->enableLock(true);
+    const auto socket = hk::util::lookupSymbol<"_ZN2nn6socket10InitializeEPvmmi">();
+    if (sdkEntry130("DisableSocketInit", socket)) {
+        nn::nifm::Initialize();
+        Logger::instance().init(lkHeap, true);
+        if (Logger::instance().isSocketInitialized()) {
+            if (sdkEntry130("DisableSocketInit", socket))
+                bootLog("[LunaKit] DisableSocketInit %s\n",
+                        DisableSocketInit.installAtPtr(socket).failed() ? "skipped: install failed" : "installed");
+        } else {
+            bootLog("[LunaKit] DisableSocketInit skipped: logger socket inactive\n");
         }
     }
-    for (const auto& hook : hooks) {
-        const auto address = text.start() + hook.offset;
-        bootLog("[LunaKit] hook 0x%lx %s\n", address,
-                hook.install(address) ? "installed" : "skipped: installAtPtr failed");
+
+    if (!hk::gfx::ImGuiBackendNvn::instance()->getDevice()) {
+        bootLog("[LunaKit] GUI skipped: missing NVN device\n");
+        return false;
+    }
+    imgui::setup(lkHeap);
+    DevGuiManager::createInstance(lkHeap);
+    auto* gui = DevGuiManager::instance();
+    gui->init(lkHeap);
+    if (!gui->getSaveData()) {
+        bootLog("[LunaKit] GUI skipped: registry allocation failed\n");
+        return false;
+    }
+    return true;
+}
+
+void installGui130() {
+    InputHelper::initKBM();
+    if (!installChecked130({"GameSystem::drawMain", 0x4e29a0, 0xf81e0ff3,
+            [] { return hk::util::lookupSymbol<"_ZN10GameSystem8drawMainEv">(); },
+            [](uintptr_t p) { return !DrawMainHook130.installAtPtr(p).failed(); }}))
+        return;
+    // L2: use the V130 entry instruction for the trampoline backup.
+    if (!installChecked130({"HakoniwaSequence::drawMain", 0x4b5030, 0xd10183ff,
+            [] { return hk::util::lookupSymbol<"_ZNK16HakoniwaSequence8drawMainEv">(); },
+            [](uintptr_t p) { return !UpdateLunaKit130.installAtPtr(p).failed(); }}))
+        return;
+
+    // Each feature checks its own original instructions and installs nothing
+    // on a mismatch, so one failure leaves the others usable.
+    bootLog("[LunaKit] StageScene hooks %s\n", installStageScene130() ? "installed" : "skipped");
+    bootLog("[LunaKit] TAS hooks %s\n", STAS::installHooks130() ? "installed" : "skipped");
+    bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
+    // Collision and drawing hooks are added once that part is ported.
+}
+
+HkTrampoline GameSystemInit130 = [](TrampolineStatic(), GameSystem* system) -> void {
+    static bool seen;
+    if (__atomic_exchange_n(&seen, true, __ATOMIC_RELAXED)) {
+        orig(system);
+        return;
+    }
+    bootLog("[LunaKit] GameSystem::init entered\n");
+    installAllocFailedLogger();
+    const bool ready = initCommon130();
+    orig(system);
+    bootLog("[LunaKit] GameSystem::init original returned\n");
+    installAllocFailedLogger();
+    if (ready)
+        installGui130();
+};
+
+void installBootHooks130() {
+    if (!installChecked130({"GameSystem::init", 0x4e1720, 0xd10303ff,
+            [] { return hk::util::lookupSymbol<"_ZN10GameSystem4initEv">(); },
+            [](uintptr_t p) { return !GameSystemInit130.installAtPtr(p).failed(); }}))
+        return;
+    installChecked130({"sead::system::Print", 0x97b530, 0xa9be4ffc,
+        [] { return hk::util::lookupSymbol<"_ZN4sead6system5PrintEPKcz">(); },
+        [](uintptr_t p) { return !ReplaceSeadPrint.installAtPtr(p).failed(); }});
+    // The backend's window crop callback requires an ImGui context. Check
+    // the font before hooking the loader so a missing SD card is safe.
+    nn::fs::MountSdCardForDebug("sd");
+    if (!FsHelper::isFileExist("sd:/LunaKit/ImGuiData/Font/SFMonoSquare-Regular.otf")) {
+        bootLog("[LunaKit] nvnBootstrapLoader skipped: missing ImGui font\n");
+        return;
+    }
+    const auto bootstrap = hk::util::lookupSymbol<"nvnBootstrapLoader">();
+    if (sdkEntry130("nvnBootstrapLoader", bootstrap)) {
+        hk::gfx::ImGuiBackendNvn::instance()->installHooks(false);
+        const auto patched = *reinterpret_cast<const volatile uint32_t*>(bootstrap);
+        bootLog("[LunaKit] nvnBootstrapLoader %s\n",
+                (patched & 0xfc000000) == 0x14000000 ? "installed" : "failed: no branch");
     }
 }
 } // namespace

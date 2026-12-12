@@ -20,7 +20,7 @@ public:
 
     static Logger& instance();
 
-    hk::Result init(sead::Heap* heap);
+    hk::Result init(sead::Heap* heap, bool readOnly = false);
 
     static void log(const char* fmt, ...);
     static void log(const char* fmt, va_list args);

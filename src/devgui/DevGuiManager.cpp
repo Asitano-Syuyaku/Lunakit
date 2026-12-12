@@ -1,3 +1,5 @@
+#include "compat/GameVersion.h"
+#include "compat/v130/Reimpl.h"
 #include "devgui/DevGuiManager.h"
 
 #include <cstddef>
@@ -104,6 +106,21 @@ void DevGuiManager::init(sead::Heap* heap) {
 
     mHooks = new DevGuiHooks();
 
+    if (compat::gameVersion() == compat::GameVersion::V130) {
+        // Empty registries until the feature installers are ready. BYML settings,
+        // themes and the primitive queue still depend on removed game functions.
+        if (!compat::v130::tryAllocBuffer(&mWindows, 0x20, heap, 8) ||
+            !compat::v130::tryAllocBuffer(&mWindowGroups, 0x10, heap, 8) ||
+            !compat::v130::tryAllocBuffer(&mHomeMenuTabs, 0x10, heap, 8))
+            return;
+        mDockSystem = new DevGuiDocking(this);
+        mTheme = new DevGuiTheme(this);
+        mPopupKeyboard = new PopupKeyboard();
+        // Layout reads only need the heap. Leave the BYML writer uninitialized.
+        mSaveData = new DevGuiSaveData(heap);
+        return;
+    }
+
     // Allocate 0x20 (32) slots for windows, 0x10 (16) slots for win groups, and 0x10 (16) for tabs at the top
     // Please don't increase these unless you REALLY need more space for some ungodly reason
     mWindows.tryAllocBuffer(0x20, mHeap);
@@ -162,9 +179,6 @@ void DevGuiManager::update() {
         auto* entry = mHomeMenuTabs.at(i);
         entry->updateMenu();
     }
-
-    // Primitive renderering queue is drawn at this time
-    mPrimQueue->render();
 }
 
 void DevGuiManager::updateDisplay() {
