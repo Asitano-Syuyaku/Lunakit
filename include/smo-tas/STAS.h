@@ -17,6 +17,7 @@
 #include "smo-tas/Script.h"
 
 class GameDataHolder;
+class PlayerActorHakoniwa;
 
 #define TAS_SCRIPTPATH "sd:/smo/tas/scripts"
 
@@ -41,6 +42,9 @@ public:
 
     static void logMailbox();
     void pollMailbox();
+    void stopTasks(u32 flags);
+    void setAbsoluteJoystick(bool enabled) { mIsUseAbsJoystick = enabled; }
+    static void teleportMario(PlayerActorHakoniwa* player, const CmdTpMarCap& c);
     void endScript(bool preserveMotion = false);
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);

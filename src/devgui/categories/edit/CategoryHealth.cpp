@@ -10,6 +10,13 @@
 
 CategoryHealth::CategoryHealth(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
+void CategoryHealth::setHealth(PlayerHitPointData* data, int health, bool kidsMode) {
+    if (mIsOverride)
+        mTargetHealth = health;
+    data->mCurrentHealth = health;
+    data->mIsKidsMode = kidsMode;
+}
+
 void CategoryHealth::updateCat() {
     // Get the player's hit point data pointer if it doesn't exist already
     PlayerActorBase* player = tryGetPlayerActor();
@@ -24,8 +31,7 @@ void CategoryHealth::updateCat() {
 
     // Override the player's health if they exist and are alive
     if (mIsOverride && !isPlayerDead) {
-        mHitData->mCurrentHealth = mTargetHealth;
-        mHitData->mIsKidsMode = mIsKidsMode;
+        setHealth(mHitData, mTargetHealth, mIsKidsMode);
     }
 
     // Try killing the player if the kill button is pressed

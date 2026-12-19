@@ -11,6 +11,8 @@ public:
     void updateCat() override;
     void updateCatDisplay() override;
 
+    void setHealth(PlayerHitPointData* data, int health, bool kidsMode);
+
 protected:
     PlayerHitPointData* mHitData;
     bool mIsOverride = false;

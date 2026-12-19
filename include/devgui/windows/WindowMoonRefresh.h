@@ -11,6 +11,7 @@ public:
 
     bool tryUpdateWinDisplay() override;
 
+    void setMoonOptions(bool gray, bool disableSaving);
     bool getIsGrayRefreshEnabled() { return mIsGrayRefreshEnabled; };
 
     bool getIsRefreshEnabled() { return mIsRefreshEnabled; };

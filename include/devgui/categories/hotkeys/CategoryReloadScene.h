@@ -13,6 +13,7 @@ public:
     void updateCatDisplay() override;
 
     void hotkeyFunc() override;
+    bool tryReload();
     static bool tryReloadAtEntrance(StageScene* scene);
 
 private:

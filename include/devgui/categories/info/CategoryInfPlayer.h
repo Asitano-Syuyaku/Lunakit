@@ -12,7 +12,7 @@ public:
     void updateCat() override;
 
 private:
-    int sliderValue = 2;
+    int sliderValue = 3;
     char format[16];
     char textBuffer[64];
     bool mUseDeg = true;

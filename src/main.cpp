@@ -211,7 +211,10 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     const bool tasPaused = al::isNerve(scene, &StageSceneNrvStagePause::sInstance);
     const auto inputs = TasDeterminism::sampleInputs();
 #endif
+    const bool advancing = WindowStagePause::awaitingMovement == scene && !al::isNerve(scene, &StageSceneNrvStagePause::sInstance);
     orig(scene);
+    if (advancing)
+        WindowStagePause::awaitingMovement = nullptr;
     logTestBCamera(scene);
     updateObserver(scene);
 #ifdef LUNAKIT_TAS_DETERMINISM

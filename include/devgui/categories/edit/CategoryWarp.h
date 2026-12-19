@@ -19,11 +19,11 @@ public:
     void updateCat() override;
     void updateCatDisplay() override;
 
-private:
-    void saveTeleportData(PlayerActorHakoniwa* player);
-    void loadTeleportData(PlayerActorHakoniwa* player);
+    void saveTeleportData(PlayerActorHakoniwa* player, int slot);
+    void loadTeleportData(PlayerActorHakoniwa* player, int slot);
 
     static const int mMaxSaves = 8;
+private:
     WarpSaveState mStates[mMaxSaves];
     int mCurStateIdx = 0;
 

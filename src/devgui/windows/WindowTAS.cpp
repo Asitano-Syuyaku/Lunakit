@@ -136,13 +136,12 @@ bool WindowTAS::tryUpdateWinDisplay() {
     }
     // End All sits next to Start, away from the Speed Mult slider.
     ImGui::SameLine();
-    if (ImGui::Button("End All")) {
-        tas->endScript();
-        ghostManager->endRecord();
-        ghostManager->endReplay();
-    }
+    if (ImGui::Button("End All"))
+        tas->stopTasks(7);
     ImGui::SameLine();
-    ImGui::Checkbox("Absolute Joystick", &tas->mIsUseAbsJoystick);
+    bool absolute = tas->mIsUseAbsJoystick;
+    if (ImGui::Checkbox("Absolute Joystick", &absolute))
+        tas->setAbsoluteJoystick(absolute);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Can be toggled using L-Stick while a TAS is running");
     ImGui::PushItemWidth(160);

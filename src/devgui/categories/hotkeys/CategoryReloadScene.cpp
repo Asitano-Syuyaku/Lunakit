@@ -46,11 +46,15 @@ void CategoryReloadScene::updateCat() {
 }
 
 void CategoryReloadScene::hotkeyFunc() {
+    tryReload();
+}
+
+bool CategoryReloadScene::tryReload() {
     // While a TAS plays, reloading restarts the TAS from the start of this scene
     // (its checkpoint) instead of reloading under the running script.
     if (auto* tas = STAS::instance(); tas && tas->canRestartScene()) {
         tas->restartScene();
-        return;
+        return tas->rewinding();
     }
     PlayerActorHakoniwa* player = tryGetPlayerActorHakoniwa();
     StageScene* stageScene = tryGetStageScene();
@@ -58,12 +62,11 @@ void CategoryReloadScene::hotkeyFunc() {
 
     // check if player exists
     if (!player || !stageScene || !holder)
-        return;
+        return false;
 
     // reload stage at entrance if position reloading is disabled
     if (!mIsLoadPos) {
-        tryReloadAtEntrance(stageScene);
-        return;
+        return tryReloadAtEntrance(stageScene);
     }
 
     // reload stage at current position if position reloading is enabled
@@ -79,6 +82,7 @@ void CategoryReloadScene::hotkeyFunc() {
                                                ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
         holder->changeNextStage(&info, 0);
     }
+    return true;
 }
 
 bool CategoryReloadScene::tryReloadAtEntrance(StageScene* scene) {

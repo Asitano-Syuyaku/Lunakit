@@ -16,15 +16,25 @@
 #include <cstring>
 #include <typeinfo>
 
-namespace {
 // Loading a file kills the scene. While the game's own pause menu (+ button)
 // is open, that leaves the game on an endless loading screen.
-bool isGamePauseMenuOpen(StageScene* scene) {
+bool HomeMenuFile::isGamePauseMenuOpen(StageScene* scene) {
     auto* keeper = scene->getNerveKeeper();
     const al::Nerve* nerve = keeper ? keeper->getCurrentNerve() : nullptr;
     // Same RTTI name in 1.0.0 and 1.3.0.
     return nerve && !strcmp(typeid(*nerve).name(), "N12_GLOBAL__N_118StageSceneNrvPauseE");
 }
+
+bool HomeMenuFile::loadFile(StageScene* scene, GameDataHolder* holder, int index, u32 optionOffset) {
+    if (!scene->mStagePauseMenu)
+        return false;
+    auto* option = edit::field<StageSceneStateOption*>(scene->mStagePauseMenu, optionOffset);
+    if (!option)
+        return false;
+    option->mIsLoadData = true;
+    holder->requestSetPlayingFileId(index);
+    scene->kill();
+    return true;
 }
 
 HomeMenuFile::HomeMenuFile(DevGuiManager* parent, const char* menuName, bool isDisplayInListByDefault)
@@ -45,9 +55,7 @@ void HomeMenuFile::updateMenuDisplay() {
         SaveFileIdx targetIdx = selectSaveFile(holder, true);
 
         if (StageScene* scene = tryGetStageScene(); scene && targetIdx != SaveFileIdx::NONE && !isGamePauseMenuOpen(scene)) {
-            edit::field<StageSceneStateOption*>(scene->mStagePauseMenu, edit::layout->StageSceneStatePauseMenu_mStateOption)->mIsLoadData = true;
-            holder->requestSetPlayingFileId(targetIdx);
-            scene->kill();
+            loadFile(scene, holder, targetIdx, edit::layout->StageSceneStatePauseMenu_mStateOption);
         }
 
         ImGui::EndMenu();

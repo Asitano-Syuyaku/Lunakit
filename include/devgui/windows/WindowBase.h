@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <typeinfo>
+
 #include "sead/container/seadPtrArray.h"
 
 #include "Library/Base/StringUtil.h"
@@ -42,6 +44,14 @@ public:
         T* cat = new (mHeap) T(catName, catDesc, mHeap);
         mCategories.pushBack(cat);
         return cat;
+    }
+
+    template <class T>
+    T* findCategory() {
+        for (auto& category : mCategories)
+            if (typeid(category) == typeid(T))
+                return static_cast<T*>(&category);
+        return nullptr;
     }
 
     // Generic getter functions, can be accessed from anywhere

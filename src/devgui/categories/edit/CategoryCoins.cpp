@@ -14,21 +14,24 @@ CategoryCoins::CategoryCoins(const char* catName, const char* catDesc, sead::Hea
 }
 
 void CategoryCoins::updateCat() {
-    if (mIsOverrideCoins) {
-        GameDataHolder* holder = tryGetGameDataHolder();
+    if (mIsOverrideCoins)
+        setCoins(mTargetCoins);
+}
 
-        if (!holder)
-            return;
-        holder->getGameDataFile()->mCoinNum = mTargetCoins;
-
-        StageScene* scene = tryGetStageScene();
-        if (!scene)
-            return;
-
+bool CategoryCoins::setCoins(int coins) {
+    auto* holder = tryGetGameDataHolder();
+    auto* file = holder ? holder->getGameDataFile() : nullptr;
+    if (!file)
+        return false;
+    if (mIsOverrideCoins)
+        mTargetCoins = coins;
+    file->mCoinNum = coins;
+    if (auto* scene = tryGetStageScene()) {
         auto* layout = edit::field<StageSceneLayout*>(scene, edit::layout->StageScene_mStageSceneLayout);
         if (layout && layout->mCoinCounter)
             layout->mCoinCounter->updateCountImmidiate();
     }
+    return true;
 }
 
 void CategoryCoins::updateCatDisplay() {

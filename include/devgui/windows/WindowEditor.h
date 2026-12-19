@@ -16,5 +16,6 @@ __attribute__((used)) static const char* windowNameParamEditor = "Param Editor";
 
 class WindowEditor : public WindowBase {
 public:
+    bool growSeeds();
     WindowEditor(DevGuiManager* parent, const char* winName, bool isActiveByDefault);
 };

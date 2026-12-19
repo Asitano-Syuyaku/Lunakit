@@ -15,18 +15,28 @@
 WindowMoonRefresh::WindowMoonRefresh(DevGuiManager* parent, const char* winName, bool isActiveByDefault)
     : WindowBase(parent, winName, isActiveByDefault) {}
 
+void WindowMoonRefresh::setMoonOptions(bool gray, bool disableSaving) {
+    if (gray == mIsGrayRefreshEnabled && disableSaving == mIsRefreshEnabled)
+        return;
+    mIsGrayRefreshEnabled = gray;
+    mIsRefreshEnabled = disableSaving;
+    mParent->getSaveData()->queueSaveWrite();
+}
+
 bool WindowMoonRefresh::tryUpdateWinDisplay() {
     if (!WindowBase::tryUpdateWinDisplay())
         return false;
 
-    if (ImGui::Checkbox("Reactivate Moons", &mIsGrayRefreshEnabled))
-        mParent->getSaveData()->queueSaveWrite();
+    bool gray = mIsGrayRefreshEnabled;
+    if (ImGui::Checkbox("Reactivate Moons", &gray))
+        setMoonOptions(gray, mIsRefreshEnabled);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "If enabled, moons will be reactivated after being collected.\nIf disabled, moons will remain grayed out after being collected.");
     ImGui::SameLine();
-    if (ImGui::Checkbox("Disable Saving Moons", &mIsRefreshEnabled))
-        mParent->getSaveData()->queueSaveWrite();
+    bool disableSaving = mIsRefreshEnabled;
+    if (ImGui::Checkbox("Disable Saving Moons", &disableSaving))
+        setMoonOptions(mIsGrayRefreshEnabled, disableSaving);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("If enabled, moons will not be saved to the save file.\nIf disabled, moons will be saved to the save file.");
 

@@ -5,6 +5,8 @@
 
 #include "devgui/windows/WindowBase.h"
 
+namespace al { class Scene; }
+
 __attribute__((used)) static const char* windowNameStagePause = "Stage Pauser";
 
 class WindowStagePause : public WindowBase {
@@ -24,7 +26,11 @@ public:
     WindowStagePause(DevGuiManager* parent, const char* winName, bool isActiveByDefault);
     bool tryUpdateWinDisplay() override;
     void updateWin() override;
+    void requestAdvance() { mIsAdvanceFrame = true; }
+    bool advancePending() const { return mIsAdvanceFrame; }
     bool tryAdvanceFrame();
+    bool beginAdvance(al::Scene* scene);
+    static inline al::Scene* awaitingMovement = nullptr;
     bool tryPauseScene();
     bool tryUnpauseScene();
     void tryTogglePause();

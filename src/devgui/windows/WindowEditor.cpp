@@ -73,13 +73,19 @@ public:
         CategoryBase::updateCatDisplay();
 
         bool enabled = mInstantGrowth;
-        if (ImGui::Checkbox("Seeds Grow Instantly", &enabled)) {
+        if (ImGui::Checkbox("Seeds Grow Instantly", &enabled))
+            setGrowth(enabled);
+        if (mPatchFailed)
+            ImGui::TextUnformatted("Could not change instant seed growth.");
+    }
+
+    bool setGrowth(bool enabled) {
+        if (enabled != mInstantGrowth) {
             mPatchFailed = !setInstantSeedGrowth(enabled);
             if (!mPatchFailed)
                 mInstantGrowth = enabled;
         }
-        if (mPatchFailed)
-            ImGui::TextUnformatted("Could not change instant seed growth.");
+        return enabled == mInstantGrowth;
     }
 
 private:
@@ -88,6 +94,11 @@ private:
 };
 
 }  // namespace
+
+bool WindowEditor::growSeeds() {
+    auto* seeds = findCategory<CategorySeeds>();
+    return seeds && seeds->setGrowth(true);
+}
 
 WindowEditor::WindowEditor(DevGuiManager* parent, const char* winName, bool isActiveByDefault) : WindowBase(parent, winName, isActiveByDefault) {
     createCategory<CategoryHealth>("HP", "Edit the player's health");

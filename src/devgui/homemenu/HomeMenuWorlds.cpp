@@ -12,6 +12,7 @@
 
 #include "devgui/DevGuiManager.h"
 #include "helpers/GetHelper.h"
+#include "smo-tas/Script.h"
 #include "imgui.h"
 
 HomeMenuWorlds::HomeMenuWorlds(DevGuiManager* parent, const char* menuName, bool isDisplayInListByDefault)
@@ -95,14 +96,18 @@ inline const char* HomeMenuWorlds::getScenarioType(KingdomEnglishNameMain& entry
     return "Unknown";
 }
 
-void HomeMenuWorlds::warpToStage(GameDataHolderAccessor data, const char* stageName, int scenario) {
-    PlayerActorBase* player = tryGetPlayerActor();
-    if (!player)
-        return;
+bool HomeMenuWorlds::warpToStage(GameDataHolderAccessor data, const char* stageName, int scenario, const CmdGo* script) {
+    if (!script) {
+        auto* player = tryGetPlayerActor();
+        if (!player || PlayerFunction::isPlayerDeadStatus(player))
+            return false;
+    }
 
-    if (PlayerFunction::isPlayerDeadStatus(player))
-        return;
-
-    ChangeStageInfo stageInfo(data.mData, "start", stageName, false, scenario, ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO);
-    GameDataFunction::tryChangeNextStage(data.mData, &stageInfo);
+    const auto sub = script ? static_cast<ChangeStageInfo::SubScenarioType>(script->subScenario)
+                            : ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO;
+    ChangeStageInfo info(data.mData, script ? script->entrId : "start", stageName, script && script->returnPrev, scenario, sub);
+    if (!script)
+        return GameDataFunction::tryChangeNextStage(data.mData, &info);
+    data.mData->changeNextStage(&info);
+    return true;
 }

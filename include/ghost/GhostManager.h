@@ -48,6 +48,12 @@ public:
     bool adoptDirectory(nn::fs::DirectoryEntry* entries, s64 entryCount);
     void setNerveRecordEnd();
     bool isRecording();
+    bool isReplaying() {
+        for (auto& ghost : ghosts)
+            if (ghost.isRunning())
+                return true;
+        return false;
+    }
 
     bool* getActiveReplays() { return mActiveReplays; };
 

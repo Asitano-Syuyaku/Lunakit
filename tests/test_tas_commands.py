@@ -7,7 +7,9 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / 'src/smo-tas/STAS.cpp').read_text()
 reader = source[source.index('template <typename T>'):source.index('inline bool invalidCmd')]
-validation = source[source.index('inline bool invalidCmd'):source.index('void STAS::applyCommand')]
+validation = source[source.index('inline bool invalidCmd'):source.index('void STAS::teleportMario')]
+worlds = (root / 'src/devgui/homemenu/HomeMenuWorlds.cpp').read_text()
+warp = worlds[worlds.index('bool HomeMenuWorlds::warpToStage'):]
 def command(name, following):
     return source.split(f'    case CommandType::{name}: {{', 1)[1].split(f'    case CommandType::{following}:', 1)[0].rsplit('    }', 1)[0]
 
@@ -28,10 +30,15 @@ struct CmdGo {s8 scenario,subScenario;bool returnPrev;u16 stageLen,entrLen;char*
 struct ChangeStageInfo;
 struct GameDataHolder {int changed=0;void changeNextStage(ChangeStageInfo*){++changed;}} holder;
 GameDataHolder* tryGetGameDataHolder(){return &holder;}
-struct ChangeStageInfo {enum SubScenarioType {Default};ChangeStageInfo(GameDataHolder*,const char* entrance,const char* stage,bool,int,SubScenarioType){assert(std::string(stage)=="S");assert(std::string(entrance)=="E");}};
+struct ChangeStageInfo {enum SubScenarioType {NO_SUB_SCENARIO};ChangeStageInfo(GameDataHolder*,const char* entrance,const char* stage,bool,int,SubScenarioType){assert(std::string(stage)=="S");assert(std::string(entrance)=="E");}};
+struct GameDataHolderAccessor {GameDataHolder* mData;GameDataHolderAccessor(GameDataHolder* h):mData(h){}};
+struct HomeMenuWorlds {static bool warpToStage(GameDataHolderAccessor,const char*,int,const CmdGo*);};
+int* tryGetPlayerActor(){assert(false);return nullptr;}
+namespace PlayerFunction {bool isPlayerDeadStatus(int*){return false;}}
+namespace GameDataFunction {bool tryChangeNextStage(GameDataHolder*,ChangeStageInfo*){assert(false);return false;}}
 struct Command {CommandType type;u64 size;u8* data;};
 '''
-program = prefix + reader + validation + r'''
+program = prefix + warp + reader + validation + r'''
 struct STAS {
  const char* mCurMarTASer="";const char* mCurCapTASer="";
  void apply(Command* cmd){if(!isValidCmd(cmd->type,cmd->size))return;switch(cmd->type){

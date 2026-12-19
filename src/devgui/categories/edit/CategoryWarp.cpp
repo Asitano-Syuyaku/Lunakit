@@ -21,9 +21,9 @@ void CategoryWarp::updateCat() {
         return;
 
     if (InputHelper::isPressPadLeft())
-        saveTeleportData(player);
+        saveTeleportData(player, mCurStateIdx);
     if (InputHelper::isPressPadRight())
-        loadTeleportData(player);
+        loadTeleportData(player, mCurStateIdx);
 }
 
 void CategoryWarp::updateCatDisplay() {
@@ -41,13 +41,13 @@ void CategoryWarp::updateCatDisplay() {
         ImGui::SetTooltip("The index of the teleport position\nto save/load to/from");
 
     if (ImGui::Button("Save"))
-        saveTeleportData(player);
+        saveTeleportData(player, mCurStateIdx);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Saves the current position and rotation\nof the player to the selected index");
 
     ImGui::SameLine();
     if (ImGui::Button("Load"))
-        loadTeleportData(player);
+        loadTeleportData(player, mCurStateIdx);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Loads the position and rotation of the\nplayer from the selected index");
 
@@ -65,16 +65,16 @@ void CategoryWarp::updateCatDisplay() {
     ImGui::TextDisabled("Pos %.0fx %.0fy %.0fz", curState.mTrans.x, curState.mTrans.y, curState.mTrans.z);
 }
 
-void CategoryWarp::saveTeleportData(PlayerActorHakoniwa* player) {
-    WarpSaveState& curState = mStates[mCurStateIdx];
+void CategoryWarp::saveTeleportData(PlayerActorHakoniwa* player, int slot) {
+    WarpSaveState& curState = mStates[slot];
 
     curState.mSaved = true;
     curState.mTrans = al::getTrans(player);
     curState.mQuat = al::getQuat(player);
 }
 
-void CategoryWarp::loadTeleportData(PlayerActorHakoniwa* player) {
-    WarpSaveState& curState = mStates[mCurStateIdx];
+void CategoryWarp::loadTeleportData(PlayerActorHakoniwa* player, int slot) {
+    WarpSaveState& curState = mStates[slot];
     al::LiveActor* hack = player->mHackKeeper->mHackActor;
 
     if (hack) {

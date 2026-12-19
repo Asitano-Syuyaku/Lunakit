@@ -6,11 +6,15 @@
 
 #include "devgui/homemenu/HomeMenuBase.h"
 
+struct CmdGo;
+
 class HomeMenuWorlds : public HomeMenuBase {
 public:
     HomeMenuWorlds(DevGuiManager* parent, const char* menuName, bool isDisplayInListByDefault);
 
     void updateMenuDisplay() override;
+
+    static bool warpToStage(GameDataHolderAccessor data, const char* stageName, int scenario, const CmdGo* script = nullptr);
 
 private:
     struct KingdomEnglishNameMain {
@@ -47,7 +51,6 @@ private:
 
     inline const char* getScenarioType(KingdomEnglishNameMain& entry, int scenario);
 
-    void warpToStage(GameDataHolderAccessor data, const char* stageName, int scenario);
 
     int mScenarioPicker = -1;
 };

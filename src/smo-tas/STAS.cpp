@@ -26,11 +26,8 @@
 #include "al/Library/Scene/Scene.h"
 #include "al/Library/Sequence/Sequence.h"
 
-#include "game/MapObj/ChangeStageInfo.h"
 #include "game/Player/HackCap.h"
 #include "game/Player/PlayerActorHakoniwa.h"
-#include "game/Scene/StageSceneStateOption.h"
-#include "game/Scene/StageSceneStatePauseMenu.h"
 #include "game/Sequence/HakoniwaSequence.h"
 #include "game/System/GameDataHolder.h"
 #include "game/System/GameDataHolderAccessor.h"
@@ -40,6 +37,8 @@
 #include <limits>
 
 #include "devgui/DevGuiManager.h"
+#include "devgui/homemenu/HomeMenuFile.h"
+#include "devgui/homemenu/HomeMenuWorlds.h"
 #include "devgui/windows/WindowStagePause.h"
 #include "ghost/GhostManager.h"
 #include "devgui/categories/hotkeys/CategoryReloadScene.h"
@@ -488,6 +487,14 @@ static bool isValidCmd(CommandType type, u64 size) {
     return true;
 }
 
+void STAS::teleportMario(PlayerActorHakoniwa* p, const CmdTpMarCap& c) {
+    p->startDemoPuppetable();
+    al::setTrans(p, c.pos);
+    if (c.rot != sead::Quatf{0, 0, 0, 0})
+        al::updatePoseQuat(p, c.rot);
+    p->endDemoPuppetable();
+}
+
 void STAS::applyCommand(const Command* cmd) {
     // exeUpdate holds the LunaKit heap for the entire command batch.
     if (!isValidCmd(cmd->type, cmd->size))
@@ -595,11 +602,8 @@ void STAS::applyCommand(const Command* cmd) {
         CmdSaveFile* c = (CmdSaveFile*)cmd->data;
         if (StageScene* scene = tryGetStageScene(); scene) {
             if (GameDataHolder* holder = tryGetGameDataHolder(); holder) {
-                auto* menu = reinterpret_cast<unsigned char*>(scene->mStagePauseMenu);
-                auto* option = *reinterpret_cast<StageSceneStateOption**>(menu + sTasLayout->StageSceneStatePauseMenu_mStateOption);
-                option->mIsLoadData = true;
-                holder->requestSetPlayingFileId(c->reload ? holder->getPlayingFileId() : c->fileId);
-                scene->kill();
+                HomeMenuFile::loadFile(scene, holder, c->reload ? holder->getPlayingFileId() : c->fileId,
+                                       sTasLayout->StageSceneStatePauseMenu_mStateOption);
             }
         }
         break;
@@ -636,9 +640,7 @@ void STAS::applyCommand(const Command* cmd) {
         if (!holder)
             break;
 
-        ChangeStageInfo info(holder, c.entrId, c.stageName, c.returnPrev, c.scenario, (ChangeStageInfo::SubScenarioType)c.subScenario);
-        holder->changeNextStage(&info);
-
+        HomeMenuWorlds::warpToStage(holder, c.stageName, c.scenario, &c);
         break;
     }
 
@@ -647,11 +649,7 @@ void STAS::applyCommand(const Command* cmd) {
         PlayerActorHakoniwa* p = tryGetPlayerActorHakoniwa();
         if (!p)
             break;
-        p->startDemoPuppetable();
-        al::setTrans(p, c.pos);
-        if (c.rot != sead::Quatf{0, 0, 0, 0})
-            al::updatePoseQuat(p, c.rot);
-        p->endDemoPuppetable();
+        teleportMario(p, c);
         break;
     }
 
@@ -673,7 +671,7 @@ void STAS::applyCommand(const Command* cmd) {
 
     case CommandType::ABSSTICK: {
         CmdAbsStick* c = (CmdAbsStick*)cmd->data;
-        mIsUseAbsJoystick = c->enable;
+        setAbsoluteJoystick(c->enable);
         break;
     }
 

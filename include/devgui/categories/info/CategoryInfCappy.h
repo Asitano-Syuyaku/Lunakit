@@ -15,7 +15,7 @@ public:
 private:
     void drawActorInspectorTreePose(PlayerActorHakoniwa* player);
     sead::Vector3f QuatToEuler(sead::Quatf* quat);
-    int sliderValue = 2;
+    int sliderValue = 3;
     char format[16] = {"\0"};
     bool mUseDeg = true;
 };

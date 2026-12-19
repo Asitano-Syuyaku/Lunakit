@@ -9,6 +9,8 @@ public:
     void updateCat() override;
     void updateCatDisplay() override;
 
+    bool setCoins(int coins);
+
 private:
     bool mIsOverrideCoins = false;
     bool mIsExtendSlider = false;

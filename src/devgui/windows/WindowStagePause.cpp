@@ -41,7 +41,7 @@ bool WindowStagePause::tryUpdateWinDisplay() {
     if (ImGui::Button("Toggle Scene Pause"))
         tryTogglePause();
     if (ImGui::Button("Advance Frame") && mIsStagePaused)
-        mIsAdvanceFrame = true;
+        requestAdvance();
     ImGui::Checkbox("Pause Music?", &mIsPauseAudio);
 
     ImGui::Checkbox("Enable Buffering Inputs", &mIsUseBuffer);
@@ -73,9 +73,22 @@ void WindowStagePause::runFrame() {
     }
 }
 
+bool WindowStagePause::beginAdvance(al::Scene* scene) {
+    if (!mIsStagePaused || mIsAdvanceFrame)
+        return false;
+    requestAdvance();
+    if (!tryAdvanceFrame()) {
+        mIsAdvanceFrame = false;
+        return false;
+    }
+    awaitingMovement = scene;
+    return true;
+}
+
 void WindowStagePause::updateWin() {
     WindowBase::updateWin();
-    tryAdvanceFrame();
+    if (!awaitingMovement)
+        tryAdvanceFrame();
     runFrame();
     if (mShouldPause && !mIsPausing) {
         mShouldPause = false;
