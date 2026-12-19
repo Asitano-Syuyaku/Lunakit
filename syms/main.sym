@@ -607,7 +607,13 @@ _ZnamPN4sead4HeapEi
 _ZnamPN4sead4HeapEiRKSt9nothrow_t
 _ZnwmPN4sead4HeapEi
 
+_ZNK9WorldList32tryFindWorldIndexByMainStageNameEPKc
+
+_ZNK9WorldList28tryFindWorldIndexByStageNameEPKc
+
 @smo:130
+_ZNK9WorldList28tryFindWorldIndexByStageNameEPKc = 0x004ec490
+_ZNK9WorldList32tryFindWorldIndexByMainStageNameEPKc = 0x004ec410
 _ZN10GameSystem4initEv = 0x004e1720
 _ZN10GameSystem8drawMainEv = 0x004e29a0
 _ZN10StageScene4initERKN2al13SceneInitInfoE = 0x0046e7a0

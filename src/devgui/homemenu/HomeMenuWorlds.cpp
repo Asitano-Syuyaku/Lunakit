@@ -108,6 +108,24 @@ bool HomeMenuWorlds::warpToStage(GameDataHolderAccessor data, const char* stageN
     ChangeStageInfo info(data.mData, script ? script->entrId : "start", stageName, script && script->returnPrev, scenario, sub);
     if (!script)
         return GameDataFunction::tryChangeNextStage(data.mData, &info);
-    data.mData->changeNextStage(&info);
+    auto* holder = data.mData;
+    if (compat::isV130() && !script->returnPrev && !holder->mIsStageChanging) {
+        // The game updates the current world only for main stages.
+        auto* worlds = edit::field<WorldList*>(holder, compat::layout130.GameDataHolder_mWorldList);
+        auto* file = holder->getGameDataFile();
+        if (file && worlds && worlds->tryFindWorldIndexByMainStageName(stageName) < 0) {
+            const int world = worlds->tryFindWorldIndexByStageName(stageName);
+            auto& current = edit::field<int>(file, compat::layout130.GameDataFile_mCurrentWorldId);
+            if (world >= 0 && world < worlds->mWorldList.size() && world != current) {
+                const int previous = current;
+                current = world;
+                holder->changeNextStage(&info);
+                if (!holder->mIsStageChanging)
+                    current = previous;
+                return holder->mIsStageChanging;
+            }
+        }
+    }
+    holder->changeNextStage(&info);
     return true;
 }
