@@ -234,7 +234,7 @@ int main(){
     assert(!box.file_id && !box.scenario && !box.hp && !box.coins && !box.player_angle);
     scene=&stage; command(7); check(0); assert(!scene && data.index==4);
     scene=&stage; command(8); check(0);
-    box.arg_value=~0u; command(9); check(1);
+    box.arg_value=~1u; command(9); check(1); box.arg_value=~0u;
     publish(box.arg_name,"TestStage"); command(9); check(0);
     box.arg_flags=1; box.arg_f32[0]=42; box.arg_f32[3]=180; command(10); check(0);
     assert(lastTp.pos.x==42 && lastTp.rot.y==1);

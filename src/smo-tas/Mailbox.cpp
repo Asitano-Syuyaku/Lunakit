@@ -149,27 +149,6 @@ void publishGame(STAS& tas) {
                 ((ghosts && ghosts->isReplaying()) << 4) | ((pose != nullptr) << 5) | ((*stage != 0) << 6);
 }
 
-bool knownStage(WorldList* worlds, const char* name) {
-    for (auto& world : worlds->mWorldList) {
-        if (world.mainStageName && !std::strcmp(world.mainStageName, name))
-            return true;
-        for (auto& entry : world.stageList)
-            if (!std::strcmp(entry.name.cstr(), name) && std::strcmp(entry.category.cstr(), "Demo"))
-                return true;
-    }
-    auto* custom = DevGuiManager::instance()->getCustomStageManager();
-    for (int i = 0; custom && i < custom->getResourceCount(); ++i) {
-        auto* resource = custom->getResource(i);
-        for (int j = 0; j < resource->getResourceSize(); ++j) {
-            auto* category = resource->getCategory(j);
-            for (int k = 0; k < category->getCategorySize(); ++k)
-                if (category->getEntryValid(k) && !std::strcmp(category->getEntryName(k), name))
-                    return true;
-        }
-    }
-    return false;
-}
-
 Reply advance(WindowStagePause* pause, StageScene* scene, u32 seq, u32 frames) {
     static StageScene* target;
     static u32 active, remaining;
@@ -262,11 +241,7 @@ Reply executeGame(STAS& tas, u32 seq, u32 cmd) {
             ++n;
         if (!n || n >= 0x80 || static_cast<s32>(value) < -1)
             return {1, "Invalid stage or scenario"};
-        auto* worlds = edit::field<WorldList*>(holder, edit::layout->GameDataHolder_mWorldList);
-        if (!worlds)
-            return {4, "No world list"};
-        if (!knownStage(worlds, name))
-            return {1, "Unknown stage"};
+        // GameDataHolder_mWorldList is unverified on 1.3.0 and walking it crashes; skip the name check.
         if (!HomeMenuWorlds::warpToStage(holder, name, static_cast<s32>(value)))
             return {4, "Stage change refused"};
         return {};
