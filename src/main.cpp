@@ -585,6 +585,8 @@ struct ObserverBatch {
 HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void {
     LK_SCOPE(RunTasHook);
     auto* tas = STAS::instance();
+    if (tas)
+        tas->pollMailbox();
     if (tas && !tas->mIsSpeedupDone && (tas->mSpeed > 1 || tas->seeking()) && tas->isRunning()) {
         auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
         if (const char* reason = pauseRefusal(win)) {
@@ -965,6 +967,7 @@ void installBootHooks130() {
 } // namespace
 
 extern "C" void hkMain() {
+    STAS::logMailbox();
     switch (compat::detectGameVersion()) {
     case compat::GameVersion::Unknown:
         startBootLog("Unknown");

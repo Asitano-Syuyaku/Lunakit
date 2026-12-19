@@ -39,6 +39,8 @@ public:
     // Includes TAS Tools. Call once before any input processing.
     [[nodiscard]] static bool installHooks130();
 
+    static void logMailbox();
+    void pollMailbox();
     void endScript(bool preserveMotion = false);
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);

@@ -42,7 +42,7 @@ public:
     bool tryStartRecord();
     void endRecord();
     void recordEnd();
-    void tryStartReplay();
+    bool tryStartReplay();
     void endReplay();
     bool updateDir();
     bool adoptDirectory(nn::fs::DirectoryEntry* entries, s64 entryCount);

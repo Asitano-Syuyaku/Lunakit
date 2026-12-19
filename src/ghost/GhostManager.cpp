@@ -115,7 +115,7 @@ void GhostManager::recordEnd() {
     mFrameCapacity = 0;
 }
 
-void GhostManager::tryStartReplay() {
+bool GhostManager::tryStartReplay() {
     sead::ScopedCurrentHeapSetter heapSetter(DevGuiManager::instance()->getHeap());
     endReplay();
     int ghostIdx = 0;
@@ -157,6 +157,7 @@ void GhostManager::tryStartReplay() {
             Logger::log("Current Ghost is null!\n");
         ghosts.at(ghostIdx++)->startReplay(frames, frameCount);
     }
+    return ghostIdx > 0;
 }
 
 void GhostManager::dropStalePuppets() {

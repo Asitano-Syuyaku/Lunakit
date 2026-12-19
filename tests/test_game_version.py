@@ -41,6 +41,7 @@ boot = main[main.index('constexpr char bootPath'):main.index('    GameSystemInit
 # Exercise the real checks and callbacks without the target GPU and heap.
 boot = boot[:boot.index('HkTrampoline UpdateLunaKit130')] + r"""
 int common, gui;
+struct STAS { static void logMailbox() {} };
 bool ready;
 void installAllocFailedLogger() {}
 bool initCommon130(InitTimes& times) { ++common; times.heap = 123; return ready; }

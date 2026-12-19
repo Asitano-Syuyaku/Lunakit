@@ -42,12 +42,13 @@ struct Draw{void AddRectFilled(ImVec2,ImVec2,int,int){}void AddText(ImVec2,int,c
 Draw* GetForegroundDrawList(){static Draw d;return &d;}bool Button(const char*){return refreshClicked;}bool Checkbox(const char*,bool* b){if(turnOff){*b=false;return true;}return false;}}
 struct WindowTAS{void* mHeap=nullptr;FileMonitor mScriptMonitor,mReplayMonitor;bool mDetectFileChanges=true;
  unsigned mNextMonitor=0;bool mRefreshNeeded[2]={},mNotifyAfterRefresh[2]={};double mNextRefresh[2]={},mNotifyUntil=0;unsigned mNotification=0;
+ unsigned mMailboxPending=0;bool mRefreshFailed=false;void requestRefresh(bool mailbox=false);
  void updateFilesAndDrawNotification();void toggle(){
 ''' + toggle + r'''
  }void refresh(){auto* tas=STAS::instance();auto* ghostManager=GhostManager::instance();
 ''' + manual + r'''
  }};
-''' + method('void WindowTAS::updateFilesAndDrawNotification()') + r'''
+''' + method('void WindowTAS::requestRefresh(') + method('void WindowTAS::updateFilesAndDrawNotification()') + r'''
 int main(){WindowTAS window;auto* tas=STAS::instance();auto* ghost=GhostManager::instance();
  window.mScriptMonitor.next=FileMonitor::Result::BaselineReady;window.mReplayMonitor.next=FileMonitor::Result::BaselineReady;
  window.updateFilesAndDrawNotification();assert(tas->refreshes==1 && !ghost->refreshes);
@@ -74,6 +75,16 @@ int main(){WindowTAS window;auto* tas=STAS::instance();auto* ghost=GhostManager:
  // The actual manual button works with automatic detection OFF.
  ImGui::now=6;ImGui::refreshClicked=true;window.refresh();window.updateFilesAndDrawNotification();window.updateFilesAndDrawNotification();assert(tas->refreshes==attempts+1);
  window.mDetectFileChanges=true;window.updateFilesAndDrawNotification();assert(!window.mRefreshNeeded[0]);
+ window.mDetectFileChanges=false;tas->running=true;window.requestRefresh(true);
+ before=window.mScriptMonitor.calls+window.mReplayMonitor.calls;
+ window.updateFilesAndDrawNotification();
+ assert(window.mMailboxPending==3 && before==window.mScriptMonitor.calls+window.mReplayMonitor.calls);
+ tas->running=false;window.updateFilesAndDrawNotification();window.updateFilesAndDrawNotification();
+ assert(window.mMailboxPending==3);
+ ImGui::now=7;window.updateFilesAndDrawNotification();assert(!window.mMailboxPending && !window.mRefreshFailed);
+ window.requestRefresh(true);window.mScriptMonitor.next=FileMonitor::Result::Idle;
+ ImGui::now=8;window.updateFilesAndDrawNotification();window.updateFilesAndDrawNotification();
+ assert(!window.mMailboxPending && window.mRefreshFailed);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='lunakit-monitor-ui-') as directory:

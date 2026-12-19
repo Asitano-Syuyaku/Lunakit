@@ -91,6 +91,6 @@ int main(){GhostManager g;al::Scene s;al::ActorInitInfo info;g.mScene=&s;g.init(
  current=&s;g.mIsPuppetSceneStarted=true;g.endReplay();assert(g.ghosts[0].puppet); // running
  current=nullptr;valid=false;g.endReplay();assert(!g.ghosts[0].puppet);} // ran and was destroyed: stale
 ''')
-assert 'ghostIdx >= mMaxGhostNum || ghostIdx >= ghosts.size()' in method(ghost, 'void GhostManager::tryStartReplay()')
+assert 'ghostIdx >= mMaxGhostNum || ghostIdx >= ghosts.size()' in method(ghost, 'bool GhostManager::tryStartReplay()')
 hook = method(main, 'HkTrampoline SceneEndInitHook')
 assert hook.index('GhostManager::instance()->setScene(scene)') < hook.index('GhostManager::instance()->init(info)')

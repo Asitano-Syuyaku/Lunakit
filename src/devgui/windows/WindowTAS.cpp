@@ -24,6 +24,15 @@ WindowTAS::WindowTAS(DevGuiManager* parent, const char* winName, bool isActiveBy
     createCategory<CategoryTASReplay>("Replay", "Replay TASes");
 }
 
+void WindowTAS::requestRefresh(bool mailbox) {
+    if (mailbox || mMailboxPending) {
+        mMailboxPending = 3;
+        mRefreshFailed = false;
+    }
+    mScriptMonitor.requestRefresh();
+    mReplayMonitor.requestRefresh();
+}
+
 void WindowTAS::updateFilesAndDrawNotification() {
     const double now = ImGui::GetTime();
     if (now >= mNotifyUntil)
@@ -31,7 +40,8 @@ void WindowTAS::updateFilesAndDrawNotification() {
     // No filesystem IPC while a script plays: each timestamp read is a service call
     // (and a log line on Yuzu), and a change could not apply to the running script anyway.
     auto* running = STAS::instance();
-    const bool automatic = mDetectFileChanges && !(running && running->isRunning());
+    const bool playing = running && running->isRunning();
+    const bool automatic = mDetectFileChanges && !playing;
     if ((automatic && (mScriptMonitor.due(now) || mReplayMonitor.due(now))) ||
         mScriptMonitor.manual() || mReplayMonitor.manual() || mScriptMonitor.closing() || mReplayMonitor.closing() ||
         (mRefreshNeeded[0] && now >= mNextRefresh[0]) || (mRefreshNeeded[1] && now >= mNextRefresh[1])) {
@@ -42,13 +52,18 @@ void WindowTAS::updateFilesAndDrawNotification() {
         if (!tas || !ghosts)
             return;
 
-        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        for (unsigned attempt = 0; attempt < 2 && !(playing && mMailboxPending); ++attempt) {
             const unsigned index = (mNextMonitor + attempt) % 2;
             auto& monitor = index == 0 ? mScriptMonitor : mReplayMonitor;
             if (!monitor.due(now) || !(automatic || monitor.manual() || monitor.closing()))
                 continue;
             mNextMonitor = 1 - index;
+            const bool manual = monitor.manual();
             const auto result = monitor.step(now);
+            if (manual && !monitor.manual() && result != FileMonitor::Result::BaselineReady) {
+                mRefreshFailed = true;
+                mMailboxPending &= ~(1u << index);
+            }
             if (result == FileMonitor::Result::BaselineReady || result == FileMonitor::Result::ListChanged) {
                 mRefreshNeeded[index] = true;
                 mNotifyAfterRefresh[index] |= result == FileMonitor::Result::ListChanged;
@@ -66,8 +81,15 @@ void WindowTAS::updateFilesAndDrawNotification() {
             nn::fs::DirectoryEntry* entries = nullptr;
             s64 count = 0;
             if (!monitor.copyEntries(entries, count) ||
-                !(index == 0 ? tas->adoptDirectory(entries, count) : ghosts->adoptDirectory(entries, count)))
+                !(index == 0 ? tas->adoptDirectory(entries, count) : ghosts->adoptDirectory(entries, count))) {
+                if (!monitor.manual()) {
+                    mRefreshFailed = true;
+                    mMailboxPending &= ~(1u << index);
+                }
                 continue;
+            }
+            if (!monitor.manual())
+                mMailboxPending &= ~(1u << index);
             mRefreshNeeded[index] = false;
             if (mNotifyAfterRefresh[index]) {
                 mNotification |= 1u << index;
@@ -131,13 +153,16 @@ bool WindowTAS::tryUpdateWinDisplay() {
         ImGui::SetTooltip("Breaks some cutscenes if multiple of 5");
     ImGui::PopItemWidth();
     if (ImGui::Button("Refresh Directories")) {
-        mScriptMonitor.requestRefresh();
-        mReplayMonitor.requestRefresh();
+        requestRefresh();
     }
     ImGui::SameLine();
     if (ImGui::Checkbox("Detect File Changes", &mDetectFileChanges) && !mDetectFileChanges) {
         mRefreshNeeded[0] = mRefreshNeeded[1] = false;
         mNotifyAfterRefresh[0] = mNotifyAfterRefresh[1] = false;
+        if (mMailboxPending) {
+            mRefreshFailed = true;
+            mMailboxPending = 0;
+        }
         mScriptMonitor.suspend();
         mReplayMonitor.suspend();
     }
