@@ -280,8 +280,32 @@ HkTrampoline sCallback =
     }
     orig(ms, prism, header);
     if (in) {
-        if (Rec* r = rec(CbOut, ms))
+        if (Rec* r = rec(CbOut, ms)) {
             putCounts(r, 0, ms);
+            // shape pointer of the current index (matches ArrowOut obj for the legs)
+            const void* keeper = rd<const void*>(ms, 0x18);
+            const s32 idx = rd<s32>(ms, 0x38);
+            if (keeper && idx >= 0 && idx < rd<s32>(keeper, 0x10)) {
+                const u64 sp = reinterpret_cast<u64>(rd<const void* const*>(keeper, 0x18)[idx]);
+                r->w[3] = static_cast<u32>(sp);
+                r->w[4] = static_cast<u32>(sp >> 32);
+            }
+            // newly registered result: regular (count +0x20, array +0x30) or support (+0x38, +0x48)
+            const s32 reg0 = static_cast<s32>(in->w[17]), sup0 = static_cast<s32>(in->w[18]);
+            const s32 reg1 = static_cast<s32>(r->w[0]), sup1 = static_cast<s32>(r->w[1]);
+            const void* res = nullptr;
+            if (keeper && reg1 > reg0) {
+                res = rd<const void* const*>(keeper, 0x30)[reg1 - 1];
+                r->w[5] = 1;
+            } else if (keeper && sup1 > sup0) {
+                res = rd<const void* const*>(keeper, 0x48)[sup1 - 1];
+                r->w[5] = 2;
+            }
+            if (res) {
+                cp(r, 6, res, 0x0, 9);    // +0x00..0x24 (triangle: parts, prism, header, face normal)
+                cp(r, 15, res, 0x70, 4);  // depth, hit pos
+            }
+        }
     }
 };
 
