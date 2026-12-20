@@ -47,7 +47,7 @@ struct Trace {
     u32 count, cap;
     s32 lo, hi;
     u32 enable, dropped, seq, installed;
-    u32 dumpReq, dumpCount, dumpResult, pad;
+    u32 dumpReq, dumpCount, dumpResult, kindMask;  // kindMask: bit k = record kind k (0 = all)
     Rec recs[cCap];
 };
 static_assert(offsetof(Trace, recs) == 0x40);
@@ -70,6 +70,7 @@ enum Kind : u16 {
     Cibc,
     OnGround,
     Frame,
+    MoveInput,
 };
 
 }  // namespace
@@ -93,6 +94,8 @@ Rec* rec(Kind kind, const void* obj) {
         return nullptr;
     const s32 f = curFrame();
     if (f < t.lo || f > t.hi)
+        return nullptr;
+    if (t.kindMask && !(t.kindMask & (1u << kind)))
         return nullptr;
     if (t.count >= t.cap) {
         t.dropped++;
@@ -336,6 +339,39 @@ HkTrampoline sIsOnGround = [](TrampolineStatic(), const void* actor, const void*
     return on;
 };
 
+
+// PlayerInput::calcMoveInputImpl(sead::Vector3f*, const sead::Vector3f& up, bool, bool, bool) const
+// Records the returned world direction and, from the same actor, the matrix
+// PlayerFunction::getPlayerViewMtx returns (a virtual getter at 1.3.0 0x3ea500).
+using ViewMtxFn = const void* (*)(const void*);
+const void* sViewMtx = nullptr;  // matrix pointer returned by the last getPlayerViewMtx call (copied per frame)
+
+const void* viewMtx(const void* actor) {
+    if (!actor)
+        return nullptr;
+    const auto fn = reinterpret_cast<ViewMtxFn>(hk::ro::getMainModule()->text().start() + 0x3ea500);
+    return fn(actor);
+}
+
+HkTrampoline sMoveInput = [](TrampolineStatic(), const void* input, V3* out, const V3* up, bool a, bool b, bool c) -> void {
+    orig(input, out, up, a, b, c);
+    if (gKfrTrace.enable && !sViewMtx)
+        sViewMtx = viewMtx(rd<const void*>(input, 0x0));
+    if (Rec* r = rec(MoveInput, input)) {
+        putV(r, 0, *out);
+        putV(r, 3, *up);
+        r->w[6] = a | (b << 8) | (c << 16);
+        const void* actor = rd<const void*>(input, 0x0);
+        const u64 ap = reinterpret_cast<u64>(actor);
+        r->w[7] = static_cast<u32>(ap);
+        r->w[8] = static_cast<u32>(ap >> 32);
+        const void* m = viewMtx(actor);
+        sViewMtx = m;
+        cp(r, 9, m, 0, 12);
+        r->pad = static_cast<u32>(reinterpret_cast<u64>(m));
+    }
+};
+
 struct Site {
     uintptr_t offset;
     u32 original;
@@ -390,6 +426,9 @@ void pollKfrTrace(const volatile f32* pos, const volatile f32* vel, f32 angle) {
             std::memcpy(&r->w[3 + i], &v, 4);
         }
         std::memcpy(&r->w[6], &angle, 4);
+        const void* m = sViewMtx;
+        cp(r, 7, m, 0, 12);  // contents of the last getPlayerViewMtx pointer at mailbox time (no game call here)
+        r->pad = static_cast<u32>(reinterpret_cast<u64>(m));
     }
     if (t.enable && curFrame() > t.hi) {
         t.enable = 0;
@@ -424,6 +463,7 @@ u32 installKfrTrace130() {
     m |= put(module, sUpdateNormalAndSnap, {0x3bade0, 0xd10203ff}, 1u << 6);
     m |= put(module, sCibc, {0x3b95d0, 0xd10143ff}, 1u << 7);
     m |= put(module, sIsOnGround, {0x50cff0, 0xd100c3ff}, 1u << 8);
+    m |= put(module, sMoveInput, {0x3ee0f0, 0xd10343ff}, 1u << 9);
     t.installed = m;
     return m;
 }
