@@ -96,6 +96,8 @@ struct Reply {
     const char* message = "";
 };
 
+const void* kfrPlayer = nullptr;  // for the 1.3.0 KFR trace
+
 PlayerActorHakoniwa* mario(PlayerActorBase* player) {
     return player && !std::strcmp(typeid(*player).name(), typeid(PlayerActorHakoniwa).name())
                ? static_cast<PlayerActorHakoniwa*>(player) : nullptr;
@@ -123,6 +125,7 @@ void publishGame(STAS& tas) {
     auto* seq = tryGetHakoniwaSequence();
     auto* scene = seq ? tryGetStageScene(seq) : nullptr;
     auto* player = scene ? mario(tryGetPlayerActor(scene)) : nullptr;
+    kfrPlayer = player;
     auto* pose = player ? player->mPoseKeeper : nullptr;
     auto* holder = scene ? tryGetGameDataHolder(seq) : nullptr;
     auto* file = holder ? holder->getGameDataFile() : nullptr;
@@ -421,7 +424,7 @@ void STAS::pollMailbox() {
     publish(box.loaded, mEntryLoaded ? mLoadedEntry.mName : "");
     publishGame(*this);
     if (compat::isV130())
-        lunakit::pollKfrTrace(box.player_pos, box.player_vel, box.player_angle);
+        lunakit::pollKfrTrace(box.player_pos, box.player_vel, box.player_angle, kfrPlayer);
     box.heartbeat = box.heartbeat + 1;
     if (command && reply.result >= 0) {
         box.result = reply.result;

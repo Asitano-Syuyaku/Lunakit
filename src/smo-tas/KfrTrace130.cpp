@@ -71,6 +71,8 @@ enum Kind : u16 {
     OnGround,
     Frame,
     MoveInput,
+    SlopeIn,
+    MoveDir,
 };
 
 }  // namespace
@@ -164,7 +166,13 @@ void putLegs(const void* c) {
 }
 
 // PlayerColliderHakoniwa::updateCollider(const sead::Vector3f&)
+const void* viewMtx(const void* actor);
+extern const void* sViewMtx;
+extern const void* sPlayer;
+
 HkTrampoline sUpdateCollider = [](TrampolineStatic(), void* self, const V3* move) -> V3 {
+    if (gKfrTrace.enable && !sViewMtx && sPlayer)
+        sViewMtx = viewMtx(sPlayer);
     const void* c = rd<const void*>(self, 0x30);
     if (Rec* r = rec(UcIn, self)) {
         putV(r, 0, *move);
@@ -344,7 +352,7 @@ HkTrampoline sIsOnGround = [](TrampolineStatic(), const void* actor, const void*
 // Records the returned world direction and, from the same actor, the matrix
 // PlayerFunction::getPlayerViewMtx returns (a virtual getter at 1.3.0 0x3ea500).
 using ViewMtxFn = const void* (*)(const void*);
-const void* sViewMtx = nullptr;  // matrix pointer returned by the last getPlayerViewMtx call (copied per frame)
+const void* sViewMtx = nullptr;  // defined here, declared above  // matrix pointer returned by the last getPlayerViewMtx call (copied per frame)
 
 const void* viewMtx(const void* actor) {
     if (!actor)
@@ -370,6 +378,35 @@ HkTrampoline sMoveInput = [](TrampolineStatic(), const void* input, V3* out, con
         cp(r, 9, m, 0, 12);
         r->pad = static_cast<u32>(reinterpret_cast<u64>(m));
     }
+};
+
+const void* sPlayer = nullptr;  // PlayerActorHakoniwa published by the mailbox
+
+// PlayerActionSlopeSlideControl::update(f32 x10, bool) — bool gates the calcMoveInput call.
+HkTrampoline sSlope = [](TrampolineStatic(), void* self, f32 a0, f32 a1, f32 a2, f32 a3, f32 a4, f32 a5, f32 a6,
+                         f32 a7, f32 a8, f32 a9, bool useInput) -> void {
+    if (Rec* r = rec(SlopeIn, self)) {
+        const f32 v[10] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9};
+        std::memcpy(&r->w[0], v, sizeof(v));
+        r->w[10] = useInput;
+        const void* input = rd<const void*>(self, 0x10);
+        if (input)
+            r->w[11] = rd<u8>(input, 0x98);
+        cp(r, 12, self, 0x2c, 3);  // held ground normal
+    }
+    orig(self, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, useInput);
+};
+
+// PlayerInput::calcMoveDirection(sead::Vector3f*, const sead::Vector3f&) const
+HkTrampoline sMoveDir = [](TrampolineStatic(), const void* input, V3* out, const V3* up) -> bool {
+    const bool ok = orig(input, out, up);
+    if (Rec* r = rec(MoveDir, input)) {
+        putV(r, 0, *out);
+        putV(r, 3, *up);
+        r->w[6] = ok;
+        r->w[7] = rd<u8>(input, 0x98);
+    }
+    return ok;
 };
 
 struct Site {
@@ -417,8 +454,11 @@ namespace lunakit {
 // Called once per frame from STAS::pollMailbox. Records the published player
 // state inside the window and writes the buffer to the SD card once the
 // window has passed (or when dumpReq is set).
-void pollKfrTrace(const volatile f32* pos, const volatile f32* vel, f32 angle) {
+void pollKfrTrace(const volatile f32* pos, const volatile f32* vel, f32 angle, const void* player) {
     auto& t = gKfrTrace;
+    sPlayer = player;
+    if (!t.enable)
+        sViewMtx = nullptr;
     if (Rec* r = rec(Frame, nullptr)) {
         for (int i = 0; i < 3; i++) {
             const f32 p = pos[i], v = vel[i];
@@ -464,6 +504,8 @@ u32 installKfrTrace130() {
     m |= put(module, sCibc, {0x3b95d0, 0xd10143ff}, 1u << 7);
     m |= put(module, sIsOnGround, {0x50cff0, 0xd100c3ff}, 1u << 8);
     m |= put(module, sMoveInput, {0x3ee0f0, 0xd10343ff}, 1u << 9);
+    m |= put(module, sSlope, {0x3bbce0, 0xd10483ff}, 1u << 10);
+    m |= put(module, sMoveDir, {0x3f05d0, 0xf81e0ff3}, 1u << 11);
     t.installed = m;
     return m;
 }
