@@ -27,7 +27,11 @@ void HomeMenuWorlds::updateMenuDisplay() {
     }
 
     GameDataHolderAccessor holder(scene);
+    if (!holder.mData)
+        return;
     s32 worldID = GameDataFunction::getCurrentWorldId(holder);
+    if (worldID < 0 || worldID >= static_cast<s32>(std::size(mainNames)))
+        return;
     const char* worldName = GameDataFunction::getWorldDevelopName(holder, worldID);
 
     // Draw the top components to select kindom and scenario
@@ -43,11 +47,21 @@ void HomeMenuWorlds::updateMenuDisplay() {
         }
         ImGui::BeginChild("Sub-Area Child", ImVec2(525, 325), false, ImGuiWindowFlags_NoBackground);
 
-        for (auto& dbEntry : edit::field<WorldList*>(holder.mData, edit::layout->GameDataHolder_mWorldList)->mWorldList[worldID]->stageList) {
-            bool isDemo = al::isEqualString(dbEntry.category, "Demo");
-
-            if (ImGui::MenuItem(dbEntry.name.cstr(), dbEntry.name.cstr(), false, !isDemo))
-                warpToStage(holder, dbEntry.name.cstr(), dbEntry.useScenarioNo);
+        auto* worlds = edit::field<WorldList*>(holder.mData, edit::layout->GameDataHolder_mWorldList);
+        auto* world = worlds && worldID < worlds->mWorldList.size() ? worlds->mWorldList[worldID] : nullptr;
+        if (world) {
+            // WorldList::tryFindWorldIndexByStageName on 1.3.0 reads count at +0x30 and pointers at +0x38.
+            // The 1.0.0 header puts stageList at +0x28, so its pointer would read the 1.3.0 count/capacity.
+            auto& stages = compat::isV130() ? edit::field<decltype(world->stageList)>(world, 0x30) : world->stageList;
+            for (s32 i = 0; i < stages.size() && stages.size() <= stages.capacity(); ++i) {
+                auto* entry = stages[i];
+                if (!entry)
+                    continue;
+                bool isDemo = al::isEqualString(entry->category, "Demo");
+                const char* name = entry->name.cstr();
+                if (ImGui::MenuItem(name, name, false, !isDemo))
+                    warpToStage(holder, name, entry->useScenarioNo);
+            }
         }
 
         ImGui::EndChild();
