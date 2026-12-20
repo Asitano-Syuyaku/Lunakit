@@ -29,6 +29,8 @@
 #include "devgui/windows/WindowTAS.h"
 #include "ghost/GhostManager.h"
 #include "hk/svc/api.h"
+#include "smo-tas/KfrTrace130.h"
+#include "compat/GameVersion.h"
 
 namespace {
 struct alignas(16) Mailbox {
@@ -418,6 +420,8 @@ void STAS::pollMailbox() {
     box.script_count = static_cast<u32>(mEntryCount);
     publish(box.loaded, mEntryLoaded ? mLoadedEntry.mName : "");
     publishGame(*this);
+    if (compat::isV130())
+        lunakit::pollKfrTrace(box.player_pos, box.player_vel, box.player_angle);
     box.heartbeat = box.heartbeat + 1;
     if (command && reply.result >= 0) {
         box.result = reply.result;

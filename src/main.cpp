@@ -55,6 +55,7 @@
 #include "custom/al/Library/Collision/CustomKCollisionServer.h"
 #include "custom/al/Library/Execute/CustomActorExecuteInfo.h"
 #include "custom/Install130.h"
+#include "smo-tas/KfrTrace130.h"
 #include "custom/game/Scene/StageScene.h"
 
 #include <cstring>
@@ -884,6 +885,7 @@ void installGui130() {
     bootLog("[LunaKit] TAS hooks %s\n", inputInstalled ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
     bootLog("[LunaKit] settings hooks %s\n", installSettingsHooks130() ? "installed" : "skipped");
+    bootLog("[LunaKit] KFR trace hooks mask=0x%x\n", lunakit::installKfrTrace130());
     // As on 1.0.0, freecam stacks a second trampoline on drawMain after
     // DrawMainHook, which installGui130 has already placed and verified.
     WindowFreecam::installHooks();
