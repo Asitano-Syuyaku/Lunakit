@@ -20,8 +20,12 @@ for line in new.splitlines():
         name, address = line.split(' = ')
         assert name in old.split() and name not in symbols, name
         symbols[name] = int(address, 16)
-assert len(symbols) == 439 and sum(bool(addr) for addr in symbols.values()) == 393
+assert len(symbols) == 442 and sum(bool(addr) for addr in symbols.values()) == 396
 assert symbols['_ZN10GameSystem4initEv'] == 0x4e1720
+# Added after the first 439: STAS substage warps and the teleport through walls.
+assert symbols['_ZNK9WorldList32tryFindWorldIndexByMainStageNameEPKc'] == 0x4ec410
+assert symbols['_ZNK9WorldList28tryFindWorldIndexByStageNameEPKc'] == 0x4ec490
+assert symbols['_ZN2rs14resetCollisionEP19IUsePlayerCollision'] == 0x50a1e0
 
 main = (root / 'src/main.cpp').read_text()
 # Cross-check the shared callbacks against the audited V130 sites and sail.

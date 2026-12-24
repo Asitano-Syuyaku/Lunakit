@@ -24,6 +24,13 @@ void OutputDebugString(const char* line, size_t n) {
     assert(strstr(line, "MCP mailbox address=0x") && line[n-1]=='\n');
 }
 }
+namespace compat { bool v130=false; bool isV130(){return v130;} }
+namespace lunakit {
+struct { int calls=0; float x=0,vz=0,angle=0; const void* player=nullptr; } kfr;
+void pollKfrTrace(const volatile f32* pos, const volatile f32* vel, f32 angle, const void* player) {
+    ++kfr.calls; kfr.x=pos[0]; kfr.vz=vel[2]; kfr.angle=angle; kfr.player=player;
+}
+}
 struct Entry { char mName[256]; };
 struct Result { bool error; bool failed() { return error; } };
 namespace sead {
@@ -261,6 +268,17 @@ int main(){
     box.arg_value=9999; command(19); check(0); assert(box.coins==9999);
     command(17); check(0); assert(dead);
     box.arg_value=2; command(18); check(4);
+    box.arg_value=2; command(23); check(1); assert(!t.mIsTeleportThroughWalls);
+    box.arg_value=1; command(23); check(0); assert(t.mIsTeleportThroughWalls);
+    box.arg_value=0; command(23); check(0); assert(!t.mIsTeleportThroughWalls);
+    // The KFR trace runs once per poll on 1.3.0 only, with the values just published.
+    assert(!lunakit::kfr.calls);
+    compat::v130=true;
+    t.pollMailbox();
+    assert(lunakit::kfr.calls==1 && lunakit::kfr.player==&player);
+    assert(lunakit::kfr.x==1 && lunakit::kfr.vz==6 && fabs(lunakit::kfr.angle-90)<0.001);
+    scene=nullptr; t.pollMailbox();
+    assert(lunakit::kfr.calls==2 && !lunakit::kfr.player && !lunakit::kfr.x);
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

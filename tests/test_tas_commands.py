@@ -7,7 +7,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / 'src/smo-tas/STAS.cpp').read_text()
 reader = source[source.index('template <typename T>'):source.index('inline bool invalidCmd')]
-validation = source[source.index('inline bool invalidCmd'):source.index('void STAS::teleportMario')]
+validation = source[source.index('inline bool invalidCmd'):source.index('namespace rs {', source.index('inline bool invalidCmd'))]
 worlds = (root / 'src/devgui/homemenu/HomeMenuWorlds.cpp').read_text()
 warp = worlds[worlds.index('bool HomeMenuWorlds::warpToStage'):]
 def command(name, following):
@@ -15,6 +15,7 @@ def command(name, following):
 
 prefix = r'''
 #include <cassert>
+#include "compat/Layout.h"
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -28,7 +29,22 @@ struct CmdTpMarCap{};struct CmdAbsStick{};struct CmdSpeedup{};struct CmdDemo{};
 struct CmdSection {bool player;u16 taserLen;char* taser;};
 struct CmdGo {s8 scenario,subScenario;bool returnPrev;u16 stageLen,entrLen;char* stageName;char* entrId;};
 struct ChangeStageInfo;
-struct GameDataHolder {int changed=0;void changeNextStage(ChangeStageInfo*){++changed;}} holder;
+namespace compat {GameVersion version=GameVersion::V100;GameVersion gameVersion(){return version;}}
+namespace edit {template<class T> T& field(void* object,uint32_t offset){return *reinterpret_cast<T*>(static_cast<unsigned char*>(object)+offset);}}
+struct WorldList {
+ struct {int size(){return 17;}} mWorldList;
+ int main=-1,sub=-1;
+ int tryFindWorldIndexByMainStageName(const char* s){assert(std::string(s)=="S");return main;}
+ int tryFindWorldIndexByStageName(const char* s){assert(std::string(s)=="S");return sub;}
+} worldList;
+struct GameDataFile {alignas(8) unsigned char memory[0xc00]{};} file;
+int& currentWorld(){return edit::field<int>(&file,compat::layout130.GameDataFile_mCurrentWorldId);}
+struct GameDataHolder {
+ alignas(8) unsigned char memory[0x400]{};
+ int changed=0,worldAtChange=-1;bool mIsStageChanging=false,accept=true;
+ GameDataFile* getGameDataFile(){return &file;}
+ void changeNextStage(ChangeStageInfo*){++changed;worldAtChange=currentWorld();mIsStageChanging=accept;}
+} holder;
 GameDataHolder* tryGetGameDataHolder(){return &holder;}
 struct ChangeStageInfo {enum SubScenarioType {NO_SUB_SCENARIO};ChangeStageInfo(GameDataHolder*,const char* entrance,const char* stage,bool,int,SubScenarioType){assert(std::string(stage)=="S");assert(std::string(entrance)=="E");}};
 struct GameDataHolderAccessor {GameDataHolder* mData;GameDataHolderAccessor(GameDataHolder* h):mData(h){}};
@@ -63,12 +79,27 @@ int main(){
  std::vector<u8> go{1,0,0,0,2,0,'S',0,2,0,'E',0};
  for(size_t n=0;n<go.size();++n){STAS tas;std::vector<u8> bytes(go.begin(),go.begin()+n);Command c{CommandType::GO,n,bytes.data()};tas.apply(&c);assert(holder.changed==0);}
  STAS tas;Command c{CommandType::GO,go.size(),go.data()};tas.apply(&c);assert(holder.changed==1);
+ // On 1.3.0 a substage warp sets its world first, and puts it back if the game refuses.
+ edit::field<WorldList*>(&holder,compat::layout130.GameDataHolder_mWorldList)=&worldList;
+ auto warp=[&](compat::GameVersion v,int main,int sub,bool accept,bool back=false,bool changing=false){
+  compat::version=v;worldList.main=main;worldList.sub=sub;currentWorld()=3;
+  holder.changed=0;holder.accept=accept;holder.mIsStageChanging=changing;go[2]=back;
+  tas.apply(&c);assert(holder.changed==1);
+ };
+ using enum compat::GameVersion;
+ warp(V130,-1,5,true);assert(holder.worldAtChange==5 && currentWorld()==5);
+ warp(V130,-1,5,false);assert(holder.worldAtChange==5 && currentWorld()==3);
+ for(int world:{-1,3,17}){warp(V130,-1,world,true);assert(holder.worldAtChange==3 && currentWorld()==3);}
+ warp(V130,5,5,true);assert(holder.worldAtChange==3 && currentWorld()==3);
+ warp(V130,-1,5,true,true);assert(holder.worldAtChange==3 && currentWorld()==3);
+ warp(V130,-1,5,true,false,true);assert(holder.worldAtChange==3 && currentWorld()==3);
+ warp(V100,-1,5,true);assert(holder.worldAtChange==3 && currentWorld()==3);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='lunakit-commands-test-') as d:
     cpp = Path(d) / 'commands.cpp'
     exe = Path(d) / 'commands'
     cpp.write_text(program)
-    subprocess.run(['clang++', '-std=c++20', '-g', '-fsanitize=address,undefined', str(cpp), '-o', str(exe)], check=True)
+    subprocess.run(['clang++', '-std=c++20', '-g', '-fsanitize=address,undefined', '-I', str(root / 'include'), str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-print('PASS: production GO/SECTION parsing: both players, every truncated prefix, invalid player, empty/unterminated/oversized names (ASan/UBSan).')
+print('PASS: production GO/SECTION parsing: both players, every truncated prefix, invalid player, empty/unterminated/oversized names; 1.3.0 substage world (ASan/UBSan).')
