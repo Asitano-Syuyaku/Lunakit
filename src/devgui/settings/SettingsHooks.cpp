@@ -30,6 +30,7 @@
 #include "devgui/DevGuiManager.h"
 #include "devgui/settings/DevGuiSettings.h"
 #include "devgui/windows/WindowMoonRefresh.h"
+#include "helpers/CaptureHelper.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 
@@ -70,52 +71,62 @@ HkTrampoline ControlHook = [](TrampolineStatic(), StageScene* scene) -> void {
     orig(scene);
 };
 
-HkTrampoline NoclipMovementHook = [](TrampolineStatic(), PlayerActorHakoniwa* player) -> void {
-    LK_SCOPE(NoclipMovementHook);
-    static bool wasNoclipOn = false;
-    bool isNoclip = DevGuiManager::instance()->getSettings()->getStateByName("Noclip");
+static void moveNoclip(PlayerActorHakoniwa* player, sead::Vector3f* pos) {
+    static float speed = 20.0f;
+    static float speedMax = 250.0f;
+    static float vspeed = 10.0f;
+    static float speedGain = 0.0f;
 
-    if (!isNoclip && wasNoclipOn)
-        player->endDemoPuppetable();
-    wasNoclipOn = isNoclip;
+    const sead::Vector3f* cameraPos = &al::getCameraPos(player, 0);
+    const sead::Vector2 leftStick = InputHelper::getLeftStick();
 
-    if (!isNoclip) {
-        orig(player);
-        return;
+    float d = sqrt(power(pos->x - cameraPos->x, 2) + (power(pos->z - cameraPos->z, 2)));
+    float vx = ((speed + speedGain) / d) * (pos->x - cameraPos->x);
+    float vz = ((speed + speedGain) / d) * (pos->z - cameraPos->z);
+
+    // Right below the camera there is no direction to move in.
+    if (d > 0) {
+        pos->x -= leftStick.x * vz;
+        pos->z += leftStick.x * vx;
+
+        pos->x += leftStick.y * vx;
+        pos->z += leftStick.y * vz;
     }
 
-    if (isNoclip) {
-        static float speed = 20.0f;
-        static float speedMax = 250.0f;
-        static float vspeed = 10.0f;
-        static float speedGain = 0.0f;
+    if (InputHelper::isHoldX() || InputHelper::isHoldY())
+        speedGain = al::clamp(speedGain + 0.5f, 0.f, speedMax);
 
-        sead::Vector3f* playerPos = al::getTransPtr(player);
-        const sead::Vector3f* cameraPos = &al::getCameraPos(player, 0);
-        const sead::Vector2 leftStick = InputHelper::getLeftStick();
+    if (InputHelper::isHoldA() || InputHelper::isHoldB())
+        speedGain = al::clamp(speedGain - 0.5f, 0.f, speedMax);
 
+    if (InputHelper::isHoldZL())
+        pos->y -= (vspeed + speedGain / 3);
+    if (InputHelper::isHoldZR())
+        pos->y += (vspeed + speedGain / 3);
+}
+
+HkTrampoline NoclipMovementHook = [](TrampolineStatic(), PlayerActorHakoniwa* player) -> void {
+    LK_SCOPE(NoclipMovementHook);
+    static bool isPuppet = false;
+    bool isNoclip = DevGuiManager::instance()->getSettings()->getStateByName("Noclip");
+
+    if (!isNoclip) {
+        CaptureHelper::releaseHold();
+        if (isPuppet)
+            player->endDemoPuppetable();
+        isPuppet = false;
+    } else if (isCaptureNoclipReady() && CaptureHelper::getActor(player)) {
+        // Mario follows his capture. Puppeting him, or ending a puppet, would end the capture.
+        isPuppet = false;
+        if (sead::Vector3f* pos = CaptureHelper::hold(player)) {
+            moveNoclip(player, pos);
+            CaptureHelper::applyHold();
+        }
+    } else {
+        CaptureHelper::releaseHold();
         player->startDemoPuppetable();
-
-        float d = sqrt(power(playerPos->x - cameraPos->x, 2) + (power(playerPos->z - cameraPos->z, 2)));
-        float vx = ((speed + speedGain) / d) * (playerPos->x - cameraPos->x);
-        float vz = ((speed + speedGain) / d) * (playerPos->z - cameraPos->z);
-
-        playerPos->x -= leftStick.x * vz;
-        playerPos->z += leftStick.x * vx;
-
-        playerPos->x += leftStick.y * vx;
-        playerPos->z += leftStick.y * vz;
-
-        if (InputHelper::isHoldX() || InputHelper::isHoldY())
-            speedGain = al::clamp(speedGain + 0.5f, 0.f, speedMax);
-
-        if (InputHelper::isHoldA() || InputHelper::isHoldB())
-            speedGain = al::clamp(speedGain - 0.5f, 0.f, speedMax);
-
-        if (InputHelper::isHoldZL())
-            playerPos->y -= (vspeed + speedGain / 3);
-        if (InputHelper::isHoldZR())
-            playerPos->y += (vspeed + speedGain / 3);
+        isPuppet = true;
+        moveNoclip(player, al::getTransPtr(player));
     }
 
     orig(player);

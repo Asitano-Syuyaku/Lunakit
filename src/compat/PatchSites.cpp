@@ -5,7 +5,7 @@
 namespace compat {
 
 // L2 order preserves shared entries (C1/C2 and both drawMain hooks).
-const PatchSite patchSites[95] = {
+const PatchSite patchSites[97] = {
     {Kind::Reference, 0x444028, 0xa9ba6ffc, 0x3e67d0, 0xa9ba6ffc, 0}, // L2:2 $initMarioModelCommon
     {Kind::Fixed, 0x84763c, 0x52800a00, 0x5be380, 0x52800a00, 0xd2807300}, // L2:3 $kCollisionServerSize
     {Kind::Branch, 0x84769c, 0x940029d2, 0x5be390, 0x940024f8, 0x94000000}, // L2:4 CustomKCollisionServer_ctor
@@ -102,6 +102,8 @@ const PatchSite patchSites[95] = {
     {Kind::Branch, 0x428a98, 0x9405ab74, 0x3cb760, 0x9405bcb4, 0x94000000}, // L2:94 blowDownMsg: PlayerActorHakoniwa::receiveMsg
     {Kind::Branch, 0x428dec, 0x9405aa9f, 0x3cb8b0, 0x9405bc60, 0x94000000}, // L2:95 blowDownMsg: PlayerActorHakoniwa::receiveMsg
     {Kind::Branch, 0, 0, 0x3cbb28, 0x9405bbc2, 0x94000000}, // L2:96 blowDownMsg: PlayerActorHakoniwa::receiveMsg (1.3.0 only)
+    {Kind::Reference, 0x56e638, 0xa9bf7bfd, 0x512840, 0xa9bf7bfd, 0}, // L2:97 HackFunction::isTriggerHackEnd
+    {Kind::Branch, 0x426878, 0x94051f70, 0x3c94d0, 0x940524dc, 0x94000000}, // L2:98 triggerHackEnd: PlayerActorHakoniwa::exeHack
 };
 
 static bool matches130(const PatchSite& site) {

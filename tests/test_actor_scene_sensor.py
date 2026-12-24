@@ -98,7 +98,8 @@ struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager m;re
 struct STAS {static STAS* instance(){static STAS t;return &t;}void stageInitialized(al::Scene*){}};
 struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}
  void setScene(al::Scene*) {} void init(const al::ActorInitInfo&) {}};
-void orig(al::Scene*,const al::ActorInitInfo&) {}
+int forgets=0;namespace CaptureHelper {void forgetHold(){++forgets;}}
+void orig(al::Scene*,const al::ActorInitInfo&) {assert(forgets==1);}
 #define HkTrampoline auto
 #define TrampolineStatic() int
 '''
@@ -125,7 +126,7 @@ int main(int argc,char**){
  list.mSearchFilter.Clear();list.mSearchText=nullptr;
  // Scene init explicitly invalidates cached state, even if addresses are reused.
  currentScene=&scene1;window.updateWin();list.mSelectedActor=&oldActor;cached.actors.push_back(&oldActor);list.mSearchFilter.active=true;
- al::ActorInitInfo info;SceneEndInitHook(0,&scene1,info);
+ al::ActorInitInfo info;SceneEndInitHook(0,&scene1,info);assert(forgets==1);
  assert(!list.mSelectedActor && cached.actors.empty() && !list.mSearchFilter.active);
  window.updateWin();
  }

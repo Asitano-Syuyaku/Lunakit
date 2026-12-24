@@ -80,6 +80,7 @@
 #include "devgui/windows/WindowTASTools.h"
 #include "ghost/GhostManager.h"
 #include "helpers/ExecuteHelper.h"
+#include "helpers/CaptureHelper.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 #include "helpers/ShaderHelper.h"
@@ -230,6 +231,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
     LK_SCOPE(SceneEndInitHook);
+    CaptureHelper::forgetHold();
     if (scene && al::isEqualString(scene->mName.cstr(), "StageScene")) {
         ObserverCamera::resetScene();
         ObserverCameraResearch::resetForScene(scene);
@@ -865,6 +867,7 @@ void installClipDraw() {
 void installCallHooks() {
     bootLog("[LunaKit] first visit exit %s\n", installFirstVisitExit() ? "installed" : "skipped");
     bootLog("[LunaKit] No Damage contacts %s\n", installNoDamageContacts() ? "installed" : "skipped");
+    bootLog("[LunaKit] capture Noclip %s\n", installCaptureNoclip() ? "installed" : "skipped");
 }
 
 void installGui130() {

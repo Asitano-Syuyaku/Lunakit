@@ -1,4 +1,4 @@
-"""Run the first visit exit and No Damage call hooks against simulated 1.0.0 and 1.3.0 images."""
+"""Run the first visit exit, No Damage and capture Noclip call hooks against simulated 1.0.0 and 1.3.0 images."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -30,7 +30,8 @@ struct Module {
 Module* getMainModule() { return &module; }
 }
 namespace compat { GameVersion version; GameVersion gameVersion() { return version; } }
-bool noDamageOn;
+bool noDamageOn, held;
+namespace CaptureHelper { bool isHeld() { return held; } }
 struct DevGuiSettings { bool getStateByName(std::string_view n) { assert(n == "No Damage"); return noDamageOn; } } settings;
 struct DevGuiManager {
     static DevGuiManager* instance() { static DevGuiManager m; return &m; }
@@ -49,7 +50,7 @@ uint32_t original(unsigned line) {
     return version == GameVersion::V130 ? s.original130 : s.original100;
 }
 uint32_t& word(unsigned line) { return *reinterpret_cast<uint32_t*>(image + offset(line)); }
-void fill() { for (unsigned i = 70; i <= 96; ++i) if (offset(i)) word(i) = original(i); }
+void fill() { for (unsigned i = 70; i <= 98; ++i) if (offset(i)) word(i) = original(i); }
 
 void install(bool (*installer)(), unsigned first, unsigned last, int calls) {
     fill();
@@ -64,11 +65,11 @@ void install(bool (*installer)(), unsigned first, unsigned last, int calls) {
         writes = 0;
         failAt = fail;
         assert(!installer());
-        for (unsigned i = 70; i <= 96; ++i) assert(!offset(i) || word(i) == original(i));
+        for (unsigned i = 70; i <= 98; ++i) assert(!offset(i) || word(i) == original(i));
     }
     writes = failAt = 0;
     assert(installer() && writes == calls);
-    for (unsigned i = 70; i <= 96; ++i) {
+    for (unsigned i = 70; i <= 98; ++i) {
         if (!offset(i)) continue;
         const bool patched = i >= first && i <= last && patchSites[i - 2].kind == Kind::Branch;
         assert(patched ? word(i) >> 26 == 0x25 && word(i) != original(i) : word(i) == original(i));
@@ -91,7 +92,7 @@ void behaviour() {
     jump(70, (void*)+[](void* l, int w, int s) { assert(l == loader && s == 3); requested = w; return answer; });
     jump(71, (void*)+[](void* l) { assert(l == loader); ++destroyed; });
     jump(72, (void*)+[](void*) { return done; });
-    for (unsigned i : {84u, 85u, 86u, 88u, 89u}) jump(i, (void*)+[](const void*) { return answer; });
+    for (unsigned i : {84u, 85u, 86u, 88u, 89u, 97u}) jump(i, (void*)+[](const void*) { return answer; });
     jump(87, (void*)+[](const void*) { return liquid; });
 
     for (int bits = 0; bits < 32; ++bits)
@@ -112,16 +113,23 @@ void behaviour() {
         assert(deadFloor(0, 0, 0, 0, 7) == expected && damageFloor(0, 0) == expected);
         assert(damageMsg<MsgDamage>(0) == expected && damageMsg<MsgBlowDown>(0) == expected);
         assert(fireFloor(0, 0, 0) == (answer && (!noDamageOn || liquid)));
+        held = bits & 2;
+        assert(triggerHackEnd(0) == (answer && !held));
     }
 }
 int main() {
     version = GameVersion::Unknown;
-    assert(!installFirstVisitExit() && !installNoDamageContacts() && !writes);
+    assert(!installFirstVisitExit() && !installNoDamageContacts() && !installCaptureNoclip() && !writes);
     for (auto v : {GameVersion::V100, GameVersion::V130}) {
         version = v;
         const bool old = v == GameVersion::V100;
         install(installFirstVisitExit, 70, 83, old ? 11 : 9);
         install(installNoDamageContacts, 84, 96, old ? 6 : 7);
+        captureNoclipReady = true;
+        word(98) ^= 1;
+        assert(!installCaptureNoclip() && !isCaptureNoclipReady());
+        install(installCaptureNoclip, 97, 98, 1);
+        assert(isCaptureNoclipReady());
         assert(!mprotect(image, sizeof(image), PROT_READ | PROT_WRITE | PROT_EXEC));
         behaviour();
     }

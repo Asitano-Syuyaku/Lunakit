@@ -2,6 +2,7 @@
 #include "devgui/DevGuiManager.h"
 #include "devgui/settings/DevGuiSettings.h"
 #include "devgui/settings/SettingsHooks.h"
+#include "helpers/CaptureHelper.h"
 
 // Ported from smo-practice-3 (PracticeFeaturesF.cpp). Each callback replaces single BLs and calls
 // the game's own function; the rows are in compat::patchSites, starting at these L2 lines.
@@ -20,7 +21,12 @@ enum : unsigned {
     InFire,
     MsgDamage,
     MsgBlowDown,
+
+    HackEndFirst = 97,
+    TriggerHackEnd = HackEndFirst,
 };
+
+bool captureNoclipReady;
 
 template <class Function>
 Function* game(unsigned line) {
@@ -74,6 +80,10 @@ template <unsigned Line>
 bool damageMsg(const void* msg) {
     return game<bool(const void*)>(Line)(msg) && !noDamage();
 }
+
+bool triggerHackEnd(const void* input) {
+    return game<bool(const void*)>(TriggerHackEnd)(input) && !CaptureHelper::isHeld();
+}
 }  // namespace
 
 bool installFirstVisitExit() {
@@ -87,4 +97,13 @@ bool installNoDamageContacts() {
     const uintptr_t callbacks[] = {0, 0, 0, 0, 0, 0, address(deadFloor), address(fireFloor), address(damageFloor),
         address(damageMsg<MsgDamage>), blowDown, blowDown, blowDown};
     return compat::replaceCalls(DamageFirst, callbacks);
+}
+
+bool installCaptureNoclip() {
+    const uintptr_t callbacks[] = {0, address(triggerHackEnd)};
+    return captureNoclipReady = compat::replaceCalls(HackEndFirst, callbacks);
+}
+
+bool isCaptureNoclipReady() {
+    return captureNoclipReady;
 }

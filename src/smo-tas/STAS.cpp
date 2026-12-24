@@ -43,6 +43,7 @@
 #include "devgui/windows/WindowStagePause.h"
 #include "ghost/GhostManager.h"
 #include "devgui/categories/hotkeys/CategoryReloadScene.h"
+#include "helpers/CaptureHelper.h"
 #include "helpers/GetHelper.h"
 #include "helpers/TasController.h"
 #include "compat/Layout.h"
@@ -493,6 +494,10 @@ void resetCollision(IUsePlayerCollision*);
 }
 
 void STAS::teleportMario(PlayerActorHakoniwa* p, const CmdTpMarCap& c) {
+    if (CaptureHelper::teleport(p, c.pos, c.rot)) {
+        followTeleport();
+        return;
+    }
     p->startDemoPuppetable();
     al::setTrans(p, c.pos);
     if (c.rot != sead::Quatf{0, 0, 0, 0})

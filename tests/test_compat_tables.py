@@ -17,7 +17,7 @@ for kind, fields, line in re.findall(r'\{Kind::(\w+), ([^}]+)\}, // L2:(\d+)', S
 
 class CompatTables(unittest.TestCase):
     def test_structure(self):
-        self.assertEqual(list(ROWS), list(range(2, 97)))
+        self.assertEqual(list(ROWS), list(range(2, 99)))
         self.assertEqual(len(TEXT), 24)
         stages = set()
         for line, (kind, fields) in ROWS.items():
@@ -48,7 +48,7 @@ class CompatTables(unittest.TestCase):
                     self.assertEqual(image.read(len(expected)), expected)
 
     def check_calls(self, filename, column):
-        """Rows 70-96: each BL reaches its reference, and no other BL in main does."""
+        """Rows 70-98: each BL reaches its reference, and no other BL in main does."""
         path = IMAGES / filename
         if not path.is_file():
             self.skipTest(str(path))
@@ -61,7 +61,7 @@ class CompatTables(unittest.TestCase):
                 calls.setdefault(target, set()).add(i * 4)
         for reference, lines, others in (
                 (70, range(73, 84), 0), (84, [90], 0), (85, [91], 0), (86, [92], 0),
-                (88, [93], 1), (89, [94, 95, 96], 0)):  # 88: KuriboHack also asks
+                (88, [93], 1), (89, [94, 95, 96], 0), (97, [98], 0)):  # 88: KuriboHack also asks
             sites = {offset(line) for line in lines} - {0}
             with self.subTest(reference=reference):
                 self.assertLessEqual(sites, calls[offset(reference)])

@@ -1,11 +1,9 @@
 #include "devgui/categories/edit/CategoryWarp.h"
 
-#include "al/Library/LiveActor/ActorFlagFunction.h"
 #include "al/Library/LiveActor/ActorMovementFunction.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
 
-#include "game/Player/PlayerHackKeeper.h"
-
+#include "helpers/CaptureHelper.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 #include "imgui.h"
@@ -70,20 +68,15 @@ void CategoryWarp::saveTeleportData(PlayerActorHakoniwa* player, int slot) {
     WarpSaveState& curState = mStates[slot];
 
     curState.mSaved = true;
-    curState.mTrans = al::getTrans(player);
-    curState.mQuat = al::getQuat(player);
+    al::LiveActor* hack = CaptureHelper::getActor(player);
+    curState.mTrans = al::getTrans(hack ? hack : player);
+    curState.mQuat = hack ? CaptureHelper::getQuat(hack) : al::getQuat(player);
 }
 
 void CategoryWarp::loadTeleportData(PlayerActorHakoniwa* player, int slot) {
     WarpSaveState& curState = mStates[slot];
-    al::LiveActor* hack = player->mHackKeeper->mHackActor;
 
-    if (hack) {
-        al::offCollide(hack);
-        al::setTrans(hack, curState.mTrans);
-        al::setVelocityZero(hack);
-        al::onCollide(hack);
-    } else {
+    if (!CaptureHelper::teleport(player, curState.mTrans, curState.mQuat)) {
         if (!disablePuppet)
             player->startDemoPuppetable();
         al::setTrans(player, curState.mTrans);
