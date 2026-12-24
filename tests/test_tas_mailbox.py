@@ -40,6 +40,8 @@ struct PlayerActorHakoniwa;
 struct STAS {
     bool mIsUseAbsJoystick=false;
     void setAbsoluteJoystick(bool v){mIsUseAbsJoystick=v;}
+    bool mIsTeleportThroughWalls=false;
+    void setTeleportThroughWalls(bool v){mIsTeleportThroughWalls=v;}
     void stopTasks(u32);
     static void teleportMario(PlayerActorHakoniwa*, const CmdTpMarCap& tp){lastTp=tp;}
     enum { Pending = 2 };

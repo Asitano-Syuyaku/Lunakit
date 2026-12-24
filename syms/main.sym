@@ -610,8 +610,10 @@ _ZnwmPN4sead4HeapEi
 _ZNK9WorldList32tryFindWorldIndexByMainStageNameEPKc
 
 _ZNK9WorldList28tryFindWorldIndexByStageNameEPKc
+_ZN2rs14resetCollisionEP19IUsePlayerCollision
 
 @smo:130
+_ZN2rs14resetCollisionEP19IUsePlayerCollision = 0x0050a1e0
 _ZNK9WorldList28tryFindWorldIndexByStageNameEPKc = 0x004ec490
 _ZNK9WorldList32tryFindWorldIndexByMainStageNameEPKc = 0x004ec410
 _ZN10GameSystem4initEv = 0x004e1720

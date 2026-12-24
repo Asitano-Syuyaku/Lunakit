@@ -44,6 +44,7 @@ public:
     void pollMailbox();
     void stopTasks(u32 flags);
     void setAbsoluteJoystick(bool enabled) { mIsUseAbsJoystick = enabled; }
+    void setTeleportThroughWalls(bool enabled) { mIsTeleportThroughWalls = enabled; }
     static void teleportMario(PlayerActorHakoniwa* player, const CmdTpMarCap& c);
     void endScript(bool preserveMotion = false);
     void prepareFrame(al::Scene* scene);
@@ -130,6 +131,8 @@ public:
     bool mIsSpeedupDone = false;
 
     bool mIsUseAbsJoystick = false;
+    // Off by default: scripts recorded with the old /tp keep their exact motion.
+    bool mIsTeleportThroughWalls = false;
 
 private:
     bool isSeparatePlayScene();

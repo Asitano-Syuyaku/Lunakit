@@ -189,7 +189,7 @@ Reply executeGame(STAS& tas, u32 seq, u32 cmd) {
     auto* gui = DevGuiManager::instance();
     auto* scene = tryGetStageScene();
     auto* pause = gui->getWindow<WindowStagePause>(windowNameStagePause);
-    if ((cmd == 13 || cmd == 15 || cmd == 21) && value > 1)
+    if ((cmd == 13 || cmd == 15 || cmd == 21 || cmd == 23) && value > 1)
         return {1, "Expected 0 or 1"};
     if (cmd == 14)
         return advance(pause, scene, seq, value);
@@ -202,6 +202,10 @@ Reply executeGame(STAS& tas, u32 seq, u32 cmd) {
     }
     if (cmd == 21) {
         tas.setAbsoluteJoystick(value);
+        return {};
+    }
+    if (cmd == 23) {
+        tas.setTeleportThroughWalls(value);
         return {};
     }
     auto* editor = gui->getWindow<WindowEditor>(windowNameParamEditor);

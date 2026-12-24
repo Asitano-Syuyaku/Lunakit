@@ -487,11 +487,21 @@ static bool isValidCmd(CommandType type, u64 size) {
     return true;
 }
 
+namespace rs {
+void resetCollision(IUsePlayerCollision*);
+}
+
 void STAS::teleportMario(PlayerActorHakoniwa* p, const CmdTpMarCap& c) {
     p->startDemoPuppetable();
     al::setTrans(p, c.pos);
     if (c.rot != sead::Quatf{0, 0, 0, 0})
         al::updatePoseQuat(p, c.rot);
+    // Mario's collider sweeps from where it last was, so walls in between stop him.
+    // rs::resetCollision forgets that point (same fix as smo-practice-3 3c1a169).
+    auto* tas = instance();
+    if (tas && tas->mIsTeleportThroughWalls)
+        if (auto* collision = *reinterpret_cast<IUsePlayerCollision**>(reinterpret_cast<uintptr_t>(p) + 0x170))
+            rs::resetCollision(collision);
     p->endDemoPuppetable();
 }
 
