@@ -213,6 +213,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     const auto inputs = TasDeterminism::sampleInputs();
 #endif
     const bool advancing = WindowStagePause::awaitingMovement == scene && !al::isNerve(scene, &StageSceneNrvStagePause::sInstance);
+    STAS::updateTeleportCamera(scene);
     orig(scene);
     if (advancing)
         WindowStagePause::awaitingMovement = nullptr;

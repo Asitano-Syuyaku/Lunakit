@@ -9,6 +9,7 @@
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 #include "imgui.h"
+#include "smo-tas/STAS.h"
 
 CategoryWarp::CategoryWarp(const char* catName, const char* catDesc, sead::Heap* heap) : CategoryBase(catName, catDesc, heap) {}
 
@@ -91,4 +92,5 @@ void CategoryWarp::loadTeleportData(PlayerActorHakoniwa* player, int slot) {
         if (!disablePuppet)
             player->endDemoPuppetable();
     }
+    STAS::followTeleport();
 }

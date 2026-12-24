@@ -14,6 +14,7 @@
 #include "sead/heap/seadHeapMgr.h"
 #include "sead/math/seadQuat.h"
 
+#include "al/Library/Camera/CameraUtil.h"
 #include "al/Library/Base/StringUtil.h"
 #include "al/Library/Controller/InputFunction.h"
 #include "al/Library/Controller/JoyPadAccelerometerAddon.h"
@@ -503,6 +504,28 @@ void STAS::teleportMario(PlayerActorHakoniwa* p, const CmdTpMarCap& c) {
         if (auto* collision = *reinterpret_cast<IUsePlayerCollision**>(reinterpret_cast<uintptr_t>(p) + 0x170))
             rs::resetCollision(collision);
     p->endDemoPuppetable();
+    followTeleport();
+}
+
+namespace {
+// Same window as smo-practice-3: the movement of the teleport and the four after it.
+constexpr int teleportCameraWindow = 5;
+int teleportCameraFrames = 0;
+}  // namespace
+
+void STAS::followTeleport() {
+    teleportCameraFrames = teleportCameraWindow;
+}
+
+void STAS::updateTeleportCamera(al::Scene* scene) {
+    if (!teleportCameraFrames)
+        return;
+    --teleportCameraFrames;
+    auto* player = isInStageScene(scene) ? tryGetPlayerActorHakoniwa() : nullptr;
+    if (player)
+        al::requestCancelCameraInterpole(player, 0);
+    else
+        teleportCameraFrames = 0;
 }
 
 void STAS::applyCommand(const Command* cmd) {

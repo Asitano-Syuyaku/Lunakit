@@ -46,6 +46,10 @@ public:
     void setAbsoluteJoystick(bool enabled) { mIsUseAbsJoystick = enabled; }
     void setTeleportThroughWalls(bool enabled) { mIsTeleportThroughWalls = enabled; }
     static void teleportMario(PlayerActorHakoniwa* player, const CmdTpMarCap& c);
+    // Makes the camera jump with Mario instead of gliding after him: call at a teleport,
+    // then once before each scene movement.
+    static void followTeleport();
+    static void updateTeleportCamera(al::Scene* scene);
     void endScript(bool preserveMotion = false);
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);
