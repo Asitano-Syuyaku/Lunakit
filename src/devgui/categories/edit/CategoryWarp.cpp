@@ -3,6 +3,9 @@
 #include "al/Library/LiveActor/ActorMovementFunction.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
 
+#include <cstring>
+#include "game/System/GameDataFunction.h"
+#include "game/System/GameDataHolderAccessor.h"
 #include "helpers/CaptureHelper.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
@@ -67,6 +70,9 @@ void CategoryWarp::updateCatDisplay() {
 void CategoryWarp::saveTeleportData(PlayerActorHakoniwa* player, int slot) {
     WarpSaveState& curState = mStates[slot];
 
+    auto* holder = tryGetGameDataHolder();
+    const char* stage = holder && holder->getGameDataFile() ? GameDataFunction::getCurrentStageName(holder) : nullptr;
+    std::strcpy(curState.stage, stage && std::strlen(stage) < sizeof(curState.stage) ? stage : "");
     curState.mSaved = true;
     al::LiveActor* hack = CaptureHelper::getActor(player);
     curState.mTrans = al::getTrans(hack ? hack : player);

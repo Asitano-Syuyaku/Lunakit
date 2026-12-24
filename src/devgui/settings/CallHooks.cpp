@@ -3,6 +3,7 @@
 #include "devgui/settings/DevGuiSettings.h"
 #include "devgui/settings/SettingsHooks.h"
 #include "helpers/CaptureHelper.h"
+#include "helpers/FallRescue.h"
 
 // Ported from smo-practice-3 (PracticeFeaturesF.cpp). Each callback replaces single BLs and calls
 // the game's own function; the rows are in compat::patchSites, starting at these L2 lines.
@@ -62,8 +63,12 @@ bool requestHome(void* loader, int world, int scenario) {
 
 // Dead and poison floors.
 bool deadFloor(const void* actor, const void* collision, const void* model, const void* dimension, float height) {
-    return game<bool(const void*, const void*, const void*, const void*, float)>(TouchDead)(actor, collision, model, dimension, height) &&
-           !noDamage();
+    if (!game<bool(const void*, const void*, const void*, const void*, float)>(TouchDead)(actor, collision, model, dimension, height))
+        return false;
+    // Even an ignored lethal floor must not become the last safe ground.
+    const bool immune = noDamage();
+    const bool rescued = FallRescue::deadFloor(actor, immune);
+    return !immune && !rescued;
 }
 
 // Lava floors. Liquid lava has no floor to stand on, so it keeps the game's bounce.

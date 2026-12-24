@@ -93,6 +93,11 @@ void DevGuiSaveData::read() {
     if (root.isExistKey("Settings")) {
         al::ByamlIter windows = root.getIterByKey("Settings");
         DevGuiSettings* set = mParent->getSettings();
+        int place = 0;
+        windows.tryGetIntByKey(&place, "FallRescuePlace");
+        using Place = DevGuiSettings::RescuePlace;
+        set->rescuePlace = place >= 0 && place <= int(Place::Ground) ? Place(place) : Place::Off;
+        windows.tryGetBoolByKey(&set->rescueReload, "FallRescueReload");
 
         for (int i = 0; i < set->getTotalSettings(); i++) {
             if (!set->getSettingEntry(i)->isAllowSave())
@@ -262,6 +267,8 @@ hk::Result DevGuiSaveData::write() {
     // Current settings in the setting menu
     DevGuiSettings* set = mParent->getSettings();
     file->pushHash("Settings");
+    file->addInt("FallRescuePlace", int(set->rescuePlace));
+    file->addBool("FallRescueReload", set->rescueReload);
 
     for (int i = 0; i < set->getTotalSettings(); i++) {
         sead::FormatFixedSafeString<0x5> idxName("%X", i);

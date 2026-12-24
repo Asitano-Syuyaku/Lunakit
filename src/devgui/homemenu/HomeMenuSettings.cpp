@@ -18,6 +18,23 @@ void HomeMenuSettings::updateMenuDisplay() {
         parameterEdit(entry->getName(), entry->getValuePtr(), entry->isAllowSave());
     }
 
+    if (ImGui::BeginMenu("Fall Rescue")) {
+        using Place = DevGuiSettings::RescuePlace;
+        auto place = [&](const char* label, Place value) {
+            if (ImGui::MenuItem(label, nullptr, set->rescuePlace == value)) {
+                set->rescuePlace = value;
+                mParent->getSaveData()->queueSaveWrite();
+            }
+        };
+        ImGui::TextDisabled("Destination");
+        place("Off", Place::Off);
+        place("TP Slot", Place::Slot);
+        place("Scene Start", Place::Entry);
+        place("Last Ground", Place::Ground);
+        ImGui::Separator();
+        parameterEdit("Reload Scene", &set->rescueReload, true);
+        ImGui::EndMenu();
+    }
     ImGui::PopItemFlag();
 }
 

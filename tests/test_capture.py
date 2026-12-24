@@ -120,7 +120,10 @@ struct STAS {
     static void followTeleport() { ++follows; }
     static void teleportMario(PlayerActorHakoniwa*, const CmdTpMarCap&);
 };
-struct WarpSaveState { bool mSaved = false; Vector3f mTrans{}; Quatf mQuat{1, 0, 0, 0}; };
+struct Holder { bool getGameDataFile() { return true; } } holder;
+Holder* tryGetGameDataHolder() { return &holder; }
+namespace GameDataFunction { const char* getCurrentStageName(Holder*) { return "stage"; } }
+struct WarpSaveState { char stage[128]{}; bool mSaved = false; Vector3f mTrans{}; Quatf mQuat{1, 0, 0, 0}; };
 struct CategoryWarp {
     WarpSaveState mStates[2]; bool disablePuppet = false;
     void saveTeleportData(PlayerActorHakoniwa*, int);
@@ -199,7 +202,7 @@ int main() {
     for (auto* actor : all) {
         keeper.mHackActor = actor;
         STAS::teleportMario(&mario, {{7, 8, 9}, yaw(120)});
-        warp.saveTeleportData(&mario, 0);
+        warp.saveTeleportData(&mario, 0); assert(!std::strcmp(warp.mStates[0].stage, "stage"));
         assert(warp.mStates[0].mSaved && near(frontOf(warp.mStates[0].mQuat), frontOf(yaw(120))));
         STAS::teleportMario(&mario, {{}, yaw(-30)});
         warp.loadTeleportData(&mario, 0);

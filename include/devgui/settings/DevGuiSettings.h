@@ -65,6 +65,10 @@ class DevGuiSettings {
     });
 
 public:
+    enum class RescuePlace { Off, Slot, Entry, Ground };
+    RescuePlace rescuePlace = RescuePlace::Off;
+    bool rescueReload = false;
+
     using Key = SettingKey<defaults>;
 
     DevGuiSettings(DevGuiManager* parent);

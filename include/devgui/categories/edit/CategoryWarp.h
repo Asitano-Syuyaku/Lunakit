@@ -7,6 +7,7 @@
 #include "devgui/categories/CategoryBase.h"
 
 struct WarpSaveState {
+    char stage[128]{};
     bool mSaved = false;
     sead::Vector3f mTrans = sead::Vector3f::zero;
     sead::Quatf mQuat = sead::Quatf::unit;
@@ -21,6 +22,8 @@ public:
 
     void saveTeleportData(PlayerActorHakoniwa* player, int slot);
     void loadTeleportData(PlayerActorHakoniwa* player, int slot);
+
+    const WarpSaveState& selectedSlot() const { return mStates[mCurStateIdx]; }
 
     static const int mMaxSaves = 8;
 private:

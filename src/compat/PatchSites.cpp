@@ -5,7 +5,7 @@
 namespace compat {
 
 // L2 order preserves shared entries (C1/C2 and both drawMain hooks).
-const PatchSite patchSites[97] = {
+const PatchSite patchSites[115] = {
     {Kind::Reference, 0x444028, 0xa9ba6ffc, 0x3e67d0, 0xa9ba6ffc, 0}, // L2:2 $initMarioModelCommon
     {Kind::Fixed, 0x84763c, 0x52800a00, 0x5be380, 0x52800a00, 0xd2807300}, // L2:3 $kCollisionServerSize
     {Kind::Branch, 0x84769c, 0x940029d2, 0x5be390, 0x940024f8, 0x94000000}, // L2:4 CustomKCollisionServer_ctor
@@ -104,6 +104,24 @@ const PatchSite patchSites[97] = {
     {Kind::Branch, 0, 0, 0x3cbb28, 0x9405bbc2, 0x94000000}, // L2:96 blowDownMsg: PlayerActorHakoniwa::receiveMsg (1.3.0 only)
     {Kind::Reference, 0x56e638, 0xa9bf7bfd, 0x512840, 0xa9bf7bfd, 0}, // L2:97 HackFunction::isTriggerHackEnd
     {Kind::Branch, 0x426878, 0x94051f70, 0x3c94d0, 0x940524dc, 0x94000000}, // L2:98 triggerHackEnd: PlayerActorHakoniwa::exeHack
+    {Kind::Reference, 0x8d6bb8, 0xa9be4ff4, 0x65a310, 0xa9be4ff4, 0}, // L2:99 actor in DeathArea
+    {Kind::Reference, 0x8050ec, 0xf81e0ff3, 0x575a70, 0xf81e0ff3, 0}, // L2:100 position in DeathArea
+    {Kind::Reference, 0x57b424, 0xd10083ff, 0x522ba0, 0xd10083ff, 0}, // L2:101 capture self-check
+    {Kind::Reference, 0x460c90, 0xf81e0ff3, 0x403a60, 0xf81e0ff3, 0}, // L2:102 safety recovery
+    {Kind::Reference, 0x447bdc, 0xd10083ff, 0x3ea320, 0xd10083ff, 0}, // L2:103 one health
+    {Kind::Reference, 0x565e8c, 0xa9bf7bfd, 0x50a3b0, 0xa9bf7bfd, 0}, // L2:104 Mario grounded
+    {Kind::Reference, 0x5661ac, 0xa9bf7bfd, 0x50a6e0, 0xa9bf7bfd, 0}, // L2:105 Mario ground parts
+    {Kind::Reference, 0x8d955c, 0xf9403c08, 0x65d160, 0xf9403c08, 0}, // L2:106 actor ground parts (null in air)
+    {Kind::Branch, 0x4272f0, 0x9412be32, 0x3c9f24, 0x940a40fb, 0x94000000}, // L2:107 Mario DeathArea
+    {Kind::Branch, 0x449b2c, 0x9404c63e, 0x3ec668, 0x9404d94e, 0x94000000}, // L2:108 capture self-check
+    {Kind::Branch, 0x103de4, 0x941f4b75, 0x0f01f0, 0x9415a848, 0x94000000}, // L2:109 Gamane
+    {Kind::Branch, 0, 0, 0x0f0244, 0x9415a833, 0x94000000}, // L2:110 Gamane
+    {Kind::Branch, 0x14cf88, 0x941e270c, 0x13535c, 0x941493ed, 0x94000000}, // L2:111 KuriboHack
+    {Kind::Branch, 0x14cfe8, 0x941e26f4, 0x135394, 0x941493df, 0x94000000}, // L2:112 KuriboHack
+    {Kind::Branch, 0x15cb80, 0x941de80e, 0x14432c, 0x941457f9, 0x94000000}, // L2:113 KuriboWing
+    {Kind::Branch, 0x164e50, 0x941dc75a, 0x14c9b8, 0x94143656, 0x94000000}, // L2:114 Megane
+    {Kind::Branch, 0x1a2b94, 0x941cd009, 0x186b20, 0x94134dfc, 0x94000000}, // L2:115 Tsukkun
+    {Kind::Branch, 0x38be8c, 0x94152b4b, 0x338c60, 0x940c85ac, 0x94000000}, // L2:116 Frog
 };
 
 static bool matches130(const PatchSite& site) {

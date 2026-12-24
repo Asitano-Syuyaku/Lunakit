@@ -30,7 +30,8 @@ struct Module {
 Module* getMainModule() { return &module; }
 }
 namespace compat { GameVersion version; GameVersion gameVersion() { return version; } }
-bool noDamageOn, held;
+bool noDamageOn, held, rescue;
+namespace FallRescue { bool deadFloor(const void*, bool immune) { assert(immune == noDamageOn); return !immune && rescue; } }
 namespace CaptureHelper { bool isHeld() { return held; } }
 struct DevGuiSettings { bool getStateByName(std::string_view n) { assert(n == "No Damage"); return noDamageOn; } } settings;
 struct DevGuiManager {
@@ -111,6 +112,7 @@ void behaviour() {
         answer = bits & 1; noDamageOn = bits & 2; liquid = bits & 4;
         const bool expected = answer && !noDamageOn;
         assert(deadFloor(0, 0, 0, 0, 7) == expected && damageFloor(0, 0) == expected);
+        rescue = true; assert(!deadFloor(0, 0, 0, 0, 7)); rescue = false;
         assert(damageMsg<MsgDamage>(0) == expected && damageMsg<MsgBlowDown>(0) == expected);
         assert(fireFloor(0, 0, 0) == (answer && (!noDamageOn || liquid)));
         held = bits & 2;

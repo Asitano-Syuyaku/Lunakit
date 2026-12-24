@@ -81,6 +81,7 @@
 #include "ghost/GhostManager.h"
 #include "helpers/ExecuteHelper.h"
 #include "helpers/CaptureHelper.h"
+#include "helpers/FallRescue.h"
 #include "helpers/GetHelper.h"
 #include "helpers/InputHelper.h"
 #include "helpers/ShaderHelper.h"
@@ -215,7 +216,10 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 #endif
     const bool advancing = WindowStagePause::awaitingMovement == scene && !al::isNerve(scene, &StageSceneNrvStagePause::sInstance);
     STAS::updateTeleportCamera(scene);
+    const bool rescue = FallRescue::begin(scene);
     orig(scene);
+    if (rescue)
+        FallRescue::end(scene);
     if (advancing)
         WindowStagePause::awaitingMovement = nullptr;
     logTestBCamera(scene);
@@ -232,6 +236,7 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 HkTrampoline SceneEndInitHook = [](TrampolineStatic(), al::Scene* scene, const al::ActorInitInfo& info) -> void {
     LK_SCOPE(SceneEndInitHook);
     CaptureHelper::forgetHold();
+    FallRescue::sceneInit(scene);
     if (scene && al::isEqualString(scene->mName.cstr(), "StageScene")) {
         ObserverCamera::resetScene();
         ObserverCameraResearch::resetForScene(scene);
@@ -907,6 +912,7 @@ void installGui130() {
         [] { return hk::util::lookupSymbol<"_ZN2al5Scene8movementEv">(); },
         [](uintptr_t p) { return !RunTasHookScene.installAtPtr(p).failed(); }});
     if (resetInstalled && movementInstalled) {
+        bootLog("[LunaKit] Fall Rescue %s\n", FallRescue::install() ? "installed" : "skipped");
         installClipDraw();
         bootLog("[LunaKit] TAS checkpoint hooks %s\n", STAS::installCheckpointHooks(true) ? "installed" : "skipped");
     }
@@ -1024,6 +1030,7 @@ extern "C" void hkMain() {
     RunTasHook.installAtSym<"_ZN16HakoniwaSequence6updateEv">();
     RunTasHookScene.installAtSym<"_ZN2al5Scene8movementEv">();
     SceneEndInitHook.installAtSym<"_ZN2al5Scene7endInitERKNS_13ActorInitInfoE">();
+    bootLog("[LunaKit] Fall Rescue %s\n", FallRescue::install() ? "installed" : "skipped");
     STAS::installHooks();
     STAS::installCheckpointHooks(false);
 

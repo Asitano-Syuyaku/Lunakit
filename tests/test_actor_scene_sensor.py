@@ -98,6 +98,7 @@ struct DevGuiManager {static DevGuiManager* instance(){static DevGuiManager m;re
 struct STAS {static STAS* instance(){static STAS t;return &t;}void stageInitialized(al::Scene*){}};
 struct GhostManager {static GhostManager* instance(){static GhostManager g;return &g;}
  void setScene(al::Scene*) {} void init(const al::ActorInitInfo&) {}};
+namespace FallRescue { void sceneInit(al::Scene*) {} }
 int forgets=0;namespace CaptureHelper {void forgetHold(){++forgets;}}
 void orig(al::Scene*,const al::ActorInitInfo&) {assert(forgets==1);}
 #define HkTrampoline auto
