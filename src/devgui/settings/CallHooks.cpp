@@ -1,0 +1,90 @@
+#include "compat/PatchSites.h"
+#include "devgui/DevGuiManager.h"
+#include "devgui/settings/DevGuiSettings.h"
+#include "devgui/settings/SettingsHooks.h"
+
+// Ported from smo-practice-3 (PracticeFeaturesF.cpp). Each callback replaces single BLs and calls
+// the game's own function; the rows are in compat::patchSites, starting at these L2 lines.
+
+namespace {
+enum : unsigned {
+    HomeFirst = 70,
+    Home = HomeFirst,
+    DestroyWorld,
+    ThreadIsDone,
+
+    DamageFirst = 84,
+    TouchDead = DamageFirst,
+    TouchFire,
+    TouchDamage,
+    InFire,
+    MsgDamage,
+    MsgBlowDown,
+};
+
+template <class Function>
+Function* game(unsigned line) {
+    return reinterpret_cast<Function*>(compat::mainFunction(line));
+}
+
+template <class Function>
+uintptr_t address(Function* function) {
+    return reinterpret_cast<uintptr_t>(function);
+}
+
+bool noDamage() {
+    return DevGuiManager::instance()->getSettings()->getStateByName("No Damage");
+}
+
+// WorldResourceLoader: +0x8 loader thread, +0x18 Cap heap, +0x20 Waterfall heap.
+// While the first visit's Waterfall heap exists the game ignores every world load, and it only
+// drops that heap on Cap -> Waterfall. Any other destination loads into the wrong heap until an
+// allocation fails: endless load. Free the heaps first, as a normal world change does.
+bool requestHome(void* loader, int world, int scenario) {
+    const auto field = [&](size_t offset) {
+        return *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(loader) + offset);
+    };
+    // Waterfall (1) is the game's own way out. Cap (0) leaves only once its heap is gone.
+    if (loader && field(0x20) && world >= 0 && world != 1 && (world != 0 || !field(0x18))) {
+        void* thread = field(0x8);
+        // Never destroy heaps the loader thread is still filling.
+        if (thread && game<bool(void*)>(ThreadIsDone)(thread))
+            game<void(void*)>(DestroyWorld)(loader);
+    }
+    return game<bool(void*, int, int)>(Home)(loader, world, scenario);
+}
+
+// Dead and poison floors.
+bool deadFloor(const void* actor, const void* collision, const void* model, const void* dimension, float height) {
+    return game<bool(const void*, const void*, const void*, const void*, float)>(TouchDead)(actor, collision, model, dimension, height) &&
+           !noDamage();
+}
+
+// Lava floors. Liquid lava has no floor to stand on, so it keeps the game's bounce.
+bool fireFloor(const void* actor, const void* collision, const void* model) {
+    return game<bool(const void*, const void*, const void*)>(TouchFire)(actor, collision, model) &&
+           (!noDamage() || game<bool(const void*)>(InFire)(actor));
+}
+
+bool damageFloor(const void* actor, const void* collision) {
+    return game<bool(const void*, const void*)>(TouchDamage)(actor, collision) && !noDamage();
+}
+
+template <unsigned Line>
+bool damageMsg(const void* msg) {
+    return game<bool(const void*)>(Line)(msg) && !noDamage();
+}
+}  // namespace
+
+bool installFirstVisitExit() {
+    const auto home = address(requestHome);
+    const uintptr_t callbacks[] = {0, 0, 0, home, home, home, home, home, home, home, home, home, home, home};
+    return compat::replaceCalls(HomeFirst, callbacks);
+}
+
+bool installNoDamageContacts() {
+    const auto blowDown = address(damageMsg<MsgBlowDown>);
+    const uintptr_t callbacks[] = {0, 0, 0, 0, 0, 0, address(deadFloor), address(fireFloor), address(damageFloor),
+        address(damageMsg<MsgDamage>), blowDown, blowDown, blowDown};
+    return compat::replaceCalls(DamageFirst, callbacks);
+}

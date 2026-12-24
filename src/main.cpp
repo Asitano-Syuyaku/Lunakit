@@ -861,6 +861,11 @@ void installClipDraw() {
         bootLog("[LunaKit] clip draw patch failed\n");
 }
 
+void installCallHooks() {
+    bootLog("[LunaKit] first visit exit %s\n", installFirstVisitExit() ? "installed" : "skipped");
+    bootLog("[LunaKit] No Damage contacts %s\n", installNoDamageContacts() ? "installed" : "skipped");
+}
+
 void installGui130() {
     InputHelper::initKBM();
     if (!installChecked130({"GameSystem::drawMain", 0x4e29a0, 0xf81e0ff3,
@@ -885,6 +890,7 @@ void installGui130() {
     bootLog("[LunaKit] TAS hooks %s\n", inputInstalled ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
     bootLog("[LunaKit] settings hooks %s\n", installSettingsHooks130() ? "installed" : "skipped");
+    installCallHooks();
     bootLog("[LunaKit] KFR trace hooks mask=0x%x\n", lunakit::installKfrTrace130());
     // As on 1.0.0, freecam stacks a second trampoline on drawMain after
     // DrawMainHook, which installGui130 has already placed and verified.
@@ -1001,6 +1007,7 @@ extern "C" void hkMain() {
 
     // DevGui cheats
     DevGuiHooks::exlInstallDevGuiHooks();  // Located in devgui/DevGuiHooks.cpp
+    installCallHooks();
 
     // SD File Redirection
     RedirectFileDevice.installAtSym<"_ZNK4sead13FileDeviceMgr18findDeviceFromPathERKNS_14SafeStringBaseIcEEPNS_22BufferedSafeStringBaseIcEE">();

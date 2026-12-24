@@ -5,7 +5,7 @@
 namespace compat {
 
 // L2 order preserves shared entries (C1/C2 and both drawMain hooks).
-const PatchSite patchSites[68] = {
+const PatchSite patchSites[95] = {
     {Kind::Reference, 0x444028, 0xa9ba6ffc, 0x3e67d0, 0xa9ba6ffc, 0}, // L2:2 $initMarioModelCommon
     {Kind::Fixed, 0x84763c, 0x52800a00, 0x5be380, 0x52800a00, 0xd2807300}, // L2:3 $kCollisionServerSize
     {Kind::Branch, 0x84769c, 0x940029d2, 0x5be390, 0x940024f8, 0x94000000}, // L2:4 CustomKCollisionServer_ctor
@@ -74,6 +74,34 @@ const PatchSite patchSites[68] = {
     {Kind::StageSize, 0, 0, 0x4685dc, 0x52809e00, 0x52809f00}, // L2:67 StageScene追加確保 0x4685dc
     {Kind::StageSize, 0, 0, 0x4b2660, 0x52809e00, 0x52809f00}, // L2:68 StageScene追加確保 0x4b2660
     {Kind::StageSize, 0, 0, 0x4b3030, 0x52809e00, 0x52809f00}, // L2:69 StageScene追加確保 0x4b3030
+    // Call sites replaced on both versions (see replaceCalls). References are the functions they call.
+    {Kind::Reference, 0x514540, 0xd10143ff, 0x4bddb0, 0xd10143ff, 0}, // L2:70 WorldResourceLoader::requestLoadWorldHomeStageResource
+    {Kind::Reference, 0x5143fc, 0xd100c3ff, 0x4bdc60, 0xd100c3ff, 0}, // L2:71 WorldResourceLoader::tryDestroyWorldResource
+    {Kind::Reference, 0xa2bc84, 0x39406000, 0x7acaa0, 0x39406000, 0}, // L2:72 al::AsyncFunctorThread::isDone
+    {Kind::Branch, 0x50f414, 0x9400144b, 0x4b52a0, 0x940022c4, 0x94000000}, // L2:73 requestHome: HakoniwaSequence::exeLoadWorldResource
+    {Kind::Branch, 0x50f5cc, 0x940013dd, 0x4b5380, 0x9400228c, 0x94000000}, // L2:74 requestHome: HakoniwaSequence::exeLoadStage
+    {Kind::Branch, 0x511524, 0x94000c07, 0x4b76ec, 0x940019b1, 0x94000000}, // L2:75 requestHome: HakoniwaStateBootLoadData::exeMenu
+    {Kind::Branch, 0x5115e8, 0x94000bd6, 0x4b77e4, 0x94001973, 0x94000000}, // L2:76 requestHome: HakoniwaStateBootLoadData::exeMenu
+    {Kind::Branch, 0x512280, 0x940008b0, 0x4b8888, 0x9400154a, 0x94000000}, // L2:77 requestHome: HakoniwaStateDemoEnding::exeLoadStaffRoll
+    {Kind::Branch, 0x511e28, 0x940009c6, 0x4b8990, 0x94001508, 0x94000000}, // L2:78 requestHome: HakoniwaStateDemoEnding::exeLoadWorldResource
+    {Kind::Branch, 0x512dc8, 0x940005de, 0x4b9250, 0x940012d8, 0x94000000}, // L2:79 requestHome: HakoniwaStateDemoOpening::exeDemoOpening
+    {Kind::Branch, 0x513538, 0x94000402, 0x4b9a50, 0x940010d8, 0x94000000}, // L2:80 requestHome: HakoniwaStateDemoWorldWarp::exeDemoWorldWarp
+    {Kind::Branch, 0x513670, 0x940003b4, 0x4b9b9c, 0x94001085, 0x94000000}, // L2:81 requestHome: HakoniwaStateDemoWorldWarp::exeDemoWorldWarpHoleLoop
+    {Kind::Branch, 0x50f4ac, 0x94001425, 0, 0, 0x94000000}, // L2:82 requestHome: HakoniwaSequence::exeLoadWorldResourceWithBoot (1.0.0 only)
+    {Kind::Branch, 0x512454, 0x9400083b, 0, 0, 0x94000000}, // L2:83 requestHome: HakoniwaStateDemoEnding::exeEnd (1.0.0 only)
+    {Kind::Reference, 0x55e3b8, 0xf81d0ff5, 0x5028b0, 0xf81d0ff5, 0}, // L2:84 rs::isTouchDeadCode
+    {Kind::Reference, 0x55e538, 0xa9be4ff4, 0x502a60, 0xa9be4ff4, 0}, // L2:85 rs::isTouchDamageFireCode
+    {Kind::Reference, 0x55e4c8, 0xa9be4ff4, 0x5029e0, 0xa9be4ff4, 0}, // L2:86 rs::isTouchDamageCode
+    {Kind::Reference, 0x95794c, 0xa9be4ff4, 0x6c5ba0, 0xa9be4ff4, 0}, // L2:87 al::isInFire
+    {Kind::Reference, 0x593244, 0xf81e0ff3, 0x53a110, 0xf81e0ff3, 0}, // L2:88 rs::isMsgPlayerDamage
+    {Kind::Reference, 0x593868, 0xf81e0ff3, 0x53aa30, 0xf81e0ff3, 0}, // L2:89 rs::isMsgPlayerDamageBlowDown
+    {Kind::Branch, 0x41faa8, 0x9404fa44, 0x3c25d4, 0x940500b7, 0x94000000}, // L2:90 deadFloor: PlayerActorHakoniwa::checkDamageFromCollision
+    {Kind::Branch, 0x41fae4, 0x9404fa95, 0x3c2618, 0x94050112, 0x94000000}, // L2:91 fireFloor: PlayerActorHakoniwa::checkDamageFromCollision
+    {Kind::Branch, 0x41fb08, 0x9404fa70, 0x3c263c, 0x940500e9, 0x94000000}, // L2:92 damageFloor: PlayerActorHakoniwa::checkDamageFromCollision
+    {Kind::Branch, 0x428f84, 0x9405a8b0, 0x3cbc48, 0x9405b932, 0x94000000}, // L2:93 damageMsg: PlayerActorHakoniwa::receiveMsg
+    {Kind::Branch, 0x428a98, 0x9405ab74, 0x3cb760, 0x9405bcb4, 0x94000000}, // L2:94 blowDownMsg: PlayerActorHakoniwa::receiveMsg
+    {Kind::Branch, 0x428dec, 0x9405aa9f, 0x3cb8b0, 0x9405bc60, 0x94000000}, // L2:95 blowDownMsg: PlayerActorHakoniwa::receiveMsg
+    {Kind::Branch, 0, 0, 0x3cbb28, 0x9405bbc2, 0x94000000}, // L2:96 blowDownMsg: PlayerActorHakoniwa::receiveMsg (1.3.0 only)
 };
 
 static bool matches130(const PatchSite& site) {
@@ -106,6 +134,58 @@ bool applyPatch130(unsigned l2Line, uintptr_t target, GameVersion version) {
         words[0] |= (delta >> 2) & 0x03ffffff;
     }
     return module->writeRo(site.offset130, words, site.kind == Kind::Pair ? 8 : 4).succeeded();
+}
+
+// The rows' column for one version. Offset 0: the call does not exist there.
+static uint32_t offsetIn(const PatchSite& site, GameVersion version) {
+    return version == GameVersion::V130 ? site.offset130 : version == GameVersion::V100 ? site.offset100 : 0;
+}
+
+uintptr_t mainFunction(unsigned l2Line, GameVersion version) {
+    return hk::ro::getMainModule()->text().start() + offsetIn(patchSites[l2Line - 2], version);
+}
+
+bool replaceCalls(unsigned l2Line, std::span<const uintptr_t> callbacks, GameVersion version) {
+    const auto* module = hk::ro::getMainModule();
+    if (!module || (version != GameVersion::V100 && version != GameVersion::V130) || l2Line < 2 ||
+        l2Line - 2 + callbacks.size() > sizeof(patchSites) / sizeof(PatchSite))
+        return false;
+    const auto* sites = patchSites + l2Line - 2;
+    const auto text = module->text();
+    const auto original = [&](size_t i) {
+        return version == GameVersion::V130 ? sites[i].original130 : sites[i].original100;
+    };
+
+    // Check every word and every branch distance before the first write.
+    for (size_t i = 0; i < callbacks.size(); ++i) {
+        const bool call = sites[i].kind == Kind::Branch;
+        if ((!call && sites[i].kind != Kind::Reference) || call != (callbacks[i] != 0))
+            return false;
+        const auto offset = offsetIn(sites[i], version);
+        if (!offset && call)
+            continue;
+        const uintptr_t pc = text.start() + offset;
+        const uintptr_t delta = callbacks[i] - pc;
+        if (!offset || offset % 4 || offset + 4 > text.size() ||
+            *reinterpret_cast<const uint32_t*>(pc) != original(i) ||
+            (call && (delta % 4 || delta + (1u << 27) >= (1u << 28))))
+            return false;
+    }
+
+    for (size_t i = 0; i < callbacks.size(); ++i) {
+        const auto offset = offsetIn(sites[i], version);
+        if (!callbacks[i] || !offset)
+            continue;
+        const uintptr_t delta = callbacks[i] - (text.start() + offset);
+        const uint32_t word = 0x94000000 | ((delta >> 2) & 0x03ffffff);
+        if (module->writeRo(offset, word).succeeded())
+            continue;
+        while (i--)
+            if (const auto done = offsetIn(sites[i], version); callbacks[i] && done)
+                (void)module->writeRo(done, original(i));
+        return false;
+    }
+    return true;
 }
 
 // C3/C4: preflight every allocator before extending the native tail by one pointer.

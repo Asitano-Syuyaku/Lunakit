@@ -2,6 +2,8 @@
 
 #include "compat/GameVersion.h"
 
+#include <span>
+
 namespace compat {
 
 enum class Kind : uint8_t { Reference, Fixed, Branch, Pair, Text, Sdk, StageSize };
@@ -17,13 +19,19 @@ struct PatchSite {
 
 // Indexed by L2 line minus 2. Zero offset means no fixed site in main.
 // Text has the same 24 original bytes on both versions, including NUL.
-extern const PatchSite patchSites[68];
+extern const PatchSite patchSites[95];
 inline constexpr char moonRefreshOriginal[] = "///////////////////////";
 
 // Boot only. Use Hakkun's trampoline installer separately for hooks needing orig.
 // Branch targets are absolute addresses. Data and reference rows are never patched.
 [[nodiscard]] bool applyPatch130(unsigned l2Line, uintptr_t target = 0,
                                  GameVersion version = gameVersion());
+// Points each BL row from l2Line on at its callback, on 1.0.0 or 1.3.0. Reference rows take
+// callback 0 and are only checked. Writes nothing unless every row matches; undone on failure.
+[[nodiscard]] bool replaceCalls(unsigned l2Line, std::span<const uintptr_t> callbacks,
+                                GameVersion version = gameVersion());
+// Address of a Reference row's function in the running main.
+[[nodiscard]] uintptr_t mainFunction(unsigned l2Line, GameVersion version = gameVersion());
 [[nodiscard]] bool expandStageScene130(GameVersion version = gameVersion());
 
 } // namespace compat

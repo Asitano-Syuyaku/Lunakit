@@ -17,13 +17,13 @@ for kind, fields, line in re.findall(r'\{Kind::(\w+), ([^}]+)\}, // L2:(\d+)', S
 
 class CompatTables(unittest.TestCase):
     def test_structure(self):
-        self.assertEqual(list(ROWS), list(range(2, 70)))
+        self.assertEqual(list(ROWS), list(range(2, 97)))
         self.assertEqual(len(TEXT), 24)
         stages = set()
         for line, (kind, fields) in ROWS.items():
             self.assertEqual(len(fields), 7 if line == 14 else 5)
-            self.assertEqual(fields[0] == 0, line in (50, 67, 68, 69))
-            self.assertEqual(fields[2] == 0, line == 50)
+            self.assertEqual(fields[0] == 0, line in (50, 67, 68, 69, 96))
+            self.assertEqual(fields[2] == 0, line in (50, 82, 83))
             if kind == 'StageSize':
                 stages.add(fields[2])
                 self.assertEqual(fields[3:], [0x52809e00, 0x52809f00])
@@ -46,6 +46,32 @@ class CompatTables(unittest.TestCase):
                         expected += struct.pack('<I', fields[5])
                     image.seek(offset)
                     self.assertEqual(image.read(len(expected)), expected)
+
+    def check_calls(self, filename, column):
+        """Rows 70-96: each BL reaches its reference, and no other BL in main does."""
+        path = IMAGES / filename
+        if not path.is_file():
+            self.skipTest(str(path))
+        words = memoryview(path.read_bytes()[:0x1000000]).cast('I')
+        offset = lambda line: ROWS[line][1][column]
+        calls = {}
+        for i, word in enumerate(words):
+            if word >> 26 == 0x25:
+                target = i * 4 + ((word & 0x3ffffff ^ 0x2000000) - 0x2000000) * 4
+                calls.setdefault(target, set()).add(i * 4)
+        for reference, lines, others in (
+                (70, range(73, 84), 0), (84, [90], 0), (85, [91], 0), (86, [92], 0),
+                (88, [93], 1), (89, [94, 95, 96], 0)):  # 88: KuriboHack also asks
+            sites = {offset(line) for line in lines} - {0}
+            with self.subTest(reference=reference):
+                self.assertLessEqual(sites, calls[offset(reference)])
+                self.assertEqual(len(calls[offset(reference)] - sites), others)
+
+    def test_calls_100(self):
+        self.check_calls('main100-flat.bin', 0)
+
+    def test_calls_130(self):
+        self.check_calls('main130-reloc.bin', 2)
 
     def test_100(self):
         self.check_image('main100-flat.bin', 0)
