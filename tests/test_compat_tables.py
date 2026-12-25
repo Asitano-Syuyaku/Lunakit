@@ -17,7 +17,7 @@ for kind, fields, line in re.findall(r'\{Kind::(\w+), ([^}]+)\}, // L2:(\d+)', S
 
 class CompatTables(unittest.TestCase):
     def test_structure(self):
-        self.assertEqual(list(ROWS), list(range(2, 117)))
+        self.assertEqual(list(ROWS), list(range(2, 124)))
         self.assertEqual(len(TEXT), 24)
         stages = set()
         for line, (kind, fields) in ROWS.items():

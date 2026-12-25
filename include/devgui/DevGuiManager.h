@@ -103,9 +103,17 @@ public:
 
     template <class T>
     T* getWindow(const char* sName) {
+        auto& cache = windowCache<T>();
+        if (cache.owner == this && cache.window &&
+            (cache.name == sName || al::isEqualString(cache.name, sName)))
+            return cache.window;
+
         for (WindowBase& win : mWindows)
-            if (al::isEqualString(win.getWindowName(), sName))
-                return static_cast<T*>(&win);
+            if (al::isEqualString(win.getWindowName(), sName)) {
+                auto* found = static_cast<T*>(&win);
+                cache = {this, found, win.getWindowName()};
+                return found;
+            }
 
         return nullptr;
     }
@@ -149,6 +157,19 @@ public:
     bool* getImGuiDemoWindowState() { return &mIsDisplayImGuiDemo; }  // Is the ImGui Demo Window open (accessible in the extras tab)
 
 private:
+    template <class T>
+    struct WindowCacheEntry {
+        DevGuiManager* owner = nullptr;
+        T* window = nullptr;
+        const char* name = nullptr;
+    };
+
+    template <class T>
+    static WindowCacheEntry<T>& windowCache() {
+        static WindowCacheEntry<T> entry{};
+        return entry;
+    }
+
     bool mIsActive = false;             // Is the LunaKit display active
     bool mIsFirstStep = true;           // Is this the first frame of the LunaKit display (retriggers each time it is opened)
     bool mIsRequestCursorShow = false;  // Setting this bool to true will display the mouse cursor

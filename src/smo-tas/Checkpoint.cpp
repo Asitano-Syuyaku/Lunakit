@@ -5,10 +5,12 @@
 
 #include "hk/hook/InstrUtil.h"
 #include "hk/hook/Trampoline.h"
+#include "al/Library/Bgm/BgmLineFunction.h"
+#include "al/Library/Camera/CameraUtil.h"
+#include "al/Library/Sequence/Sequence.h"
 #ifdef LUNAKIT_TAS_DETERMINISM
 #include "hk/svc/cpu.h"
 #include "hk/util/Context.h"
-#include "al/Library/Camera/CameraUtil.h"
 #endif
 #include "sead/heap/seadFrameHeap.h"
 #include "sead/heap/seadHeapMgr.h"
@@ -29,6 +31,7 @@
 #include "game/System/WorldList.h"
 #include "game/System/WorldWarpTalkData.h"
 #include "compat/Layout.h"
+#include "compat/PatchSites.h"
 #include "devgui/DevGuiManager.h"
 #include "helpers/GetHelper.h"
 #include "helpers/PlayerHelper.h"
@@ -59,6 +62,20 @@ static_assert(offsetof(GameProgressData, mHomeStatus) == 0x34);
 static_assert(offsetof(GameProgressData, mIsFirstTimeWorld) == 0x48);
 static_assert(offsetof(GameProgressData, mWaterfallWorldProgress) == 0x50);
 static_assert(offsetof(PlayerActorHakoniwa, mRippleGenerator) == 0x278);
+
+bool sampleEntryBgm(bool& shopOut, bool& anyOut) {
+    auto* seq = tryGetSequence();
+    if (!seq)
+        return false;
+    auto* keeper = static_cast<const al::IUseAudioKeeper*>(seq);
+    auto* isPlayingNamed = reinterpret_cast<bool (*)(const al::IUseAudioKeeper*, const char*)>(
+        compat::verifiedMainFunction(122));
+    if (!isPlayingNamed)
+        return false;
+    shopOut = isPlayingNamed(keeper, "Shop");
+    anyOut = al::isPlayingBgm(keeper);
+    return true;
+}
 
 template<class T>
 T& field(void* obj, unsigned offset) {
@@ -108,6 +125,40 @@ struct TalkState {
         memcpy(talk->mNext, next, size);
         talk->mIsTalkFindKoopa = koopa;
         talk->mIsTalkBossRaid = raid;
+    }
+};
+
+// ShopTalkData::read has a native key typo ("IsShowNewItemMoonNunList") on
+// both 1.0.0 and 1.3.0, leaving the moon-threshold shown list zeroed after
+// tryReadByamlData(). Preserve it so reopening a shop cannot replay dialogue.
+struct ShopTalkState {
+    static constexpr int maxMoonNum = 64;
+    int count;
+    u8 shown[maxMoonNum];
+
+    void read(GameDataFile* file) {
+        auto* data = field<unsigned char*>(file, layout->GameDataFile_mShopTalkData);
+        if (!data)
+            return;
+        const int n = field<int>(data, layout->ShopTalkData_mShowNewItemMoonNumCount);
+        auto* list = field<u8*>(data, 0x20);
+        if (!list || n <= 0 || n > maxMoonNum)
+            return;
+        count = n;
+        memcpy(shown, list, n);
+    }
+
+    void write(GameDataFile* file) const {
+        if (!count)
+            return;
+        auto* data = field<unsigned char*>(file, layout->GameDataFile_mShopTalkData);
+        if (!data)
+            return;
+        const int n = field<int>(data, layout->ShopTalkData_mShowNewItemMoonNumCount);
+        auto* list = field<u8*>(data, 0x20);
+        if (!list || n != count)
+            return;
+        memcpy(list, shown, n);
     }
 };
 // setPlayingFileId resets both TempSaveData banks, including the objects
@@ -170,11 +221,22 @@ std::atomic<bool> seedPending{false};
 
 struct SceneEntry {
     TalkState talk;
+    ShopTalkState shopTalk;
     Text<> sourceStage;
     int requestScenario, coins, hp;
     bool hasHp, maxUp, forced, hasSeed, hasCamera, seedApplied;
     u32 seed[4];
     u8 cameraPlayed[16];
+    struct ShopShine {
+        int index;
+        bool isGet;
+        int status;
+        u64 getTime;
+    };
+    static constexpr int maxShopShines = 4;
+    int shopStatus, shopWorld, shopShineNum, shineNum, shopShineCount;
+    bool hasShopShine, hasBgm, shopBgm, anyBgm;
+    ShopShine shopShines[maxShopShines];
     Text<> stage, start, checkpoint, checkpointStage, restart, previous, returnId;
     Text<256> warpObj;
     Text<> changeId, placement, wipe;
@@ -187,7 +249,7 @@ struct SceneEntry {
     int scenarios[maxWorlds], scenarioOverride;
     int worlds;
 
-    void read(GameDataFile* file, const char* name, int number);
+    void read(GameDataHolder* holder, GameDataFile* file, const char* name, int number);
     bool enter(GameDataHolder* holder, bool sceneStart) const;
 };
 
@@ -196,7 +258,7 @@ struct SceneEntry {
 // starts a script later in the scene. No save or heap allocation here.
 SceneEntry current;
 
-void SceneEntry::read(GameDataFile* file, const char* name, int number) {
+void SceneEntry::read(GameDataHolder* holder, GameDataFile* file, const char* name, int number) {
     stage.set(name);
     scenario = number;
     sourceStage.set(file->mCurrentStageName.cstr());
@@ -208,6 +270,7 @@ void SceneEntry::read(GameDataFile* file, const char* name, int number) {
         forced = health->mIsForceNormalMode;
     }
     talk.read(file);
+    shopTalk.read(file);
     scenarioOverride = field<int>(file, layout->GameDataFile_mScenarioOverride);
     auto* info = field<ChangeStageInfo*>(file, layout->GameDataFile_mChangeStageInfo);
     if (info && !strcmp(name, info->getStageName())) {
@@ -235,6 +298,32 @@ void SceneEntry::read(GameDataFile* file, const char* name, int number) {
     toHome = field<bool>(file, layout->GameDataFile_mReturnToHome);
     award = field<bool>(file, layout->GameDataFile_mAwardSpecial);
     hole = field<bool>(file, layout->GameDataFile_mWorldWarpHole);
+    if (auto* seqInfo = field<unsigned char*>(holder, layout->GameDataHolder_mSequenceInfo))
+        shopStatus = field<int>(seqInfo, 8);
+    // StageScene::init consumes mShopStatus (BuyShine=1, BuyShineMany=2):
+    // Shine::initAfterPlacement calls Shine::getDirect() -> setGotShine() BEFORE
+    // movement captures the checkpoint BYAML. Snapshot the pre-getDirect shop moon
+    // counts and HintInfo flags so re-entering replays Shine::getDirect once.
+    if (shopStatus == 1 || shopStatus == 2) {
+        const int w = world > 0 ? world : 0;
+        auto* shopNums = field<int*>(file, layout->GameDataFile_mShopShineNum);
+        auto* shineNums = field<int*>(file, layout->GameDataFile_mShineNum);
+        auto* hints = field<unsigned char*>(file, layout->GameDataFile_mHintList);
+        if (w < maxWorlds && shopNums && shineNums && hints) {
+            hasShopShine = true;
+            shopWorld = w;
+            shopShineNum = shopNums[w];
+            shineNum = shineNums[w];
+            for (int i = 0; i < 1024 && shopShineCount < maxShopShines; ++i) {
+                auto* hint = hints + i * 0x238;
+                if (field<int>(hint, 0x1cc) == w && field<bool>(hint, 0x1d4)) {
+                    shopShines[shopShineCount++] = {
+                        i, field<bool>(hint, 0x1d1), field<int>(hint, 0x1e0), field<u64>(hint, 0x1e8)
+                    };
+                }
+            }
+        }
+    }
     auto* progress = field<GameProgressData*>(file, layout->GameDataFile_mGameProgressData);
     home = progress->mHomeStatus;
     waterfall = progress->mWaterfallWorldProgress;
@@ -267,7 +356,8 @@ void startStage(GameDataHolder* holder, const char* stage, int scenario) {
         current.hasSeed = true;
     }
     atStart.transfer(holder, false);
-    current.read(file, stage, scenario);
+    current.read(holder, file, stage, scenario);
+    current.hasBgm = sampleEntryBgm(current.shopBgm, current.anyBgm);
     holder->startStage(stage, scenario);
     // Whether the scenario start camera (and the arrival talk it leads to) plays
     // depends on these runtime bytes. Reloading the save clears them, so a replay
@@ -356,6 +446,27 @@ bool SceneEntry::enter(GameDataHolder* holder, bool sceneStart) const {
     checkpoint.write(file, layout->GameDataFile_mCheckpointName);
     checkpointStage.write(file, layout->GameDataFile_mCheckpointStage);
     restart.write(file, layout->GameDataFile_mRestartPoint);
+    shopTalk.write(file);
+    if (auto* seqInfo = field<unsigned char*>(holder, layout->GameDataHolder_mSequenceInfo))
+        field<int>(seqInfo, 8) = sceneStart ? shopStatus : 0;
+    if (sceneStart && (shopStatus == 1 || shopStatus == 2) && hasShopShine) {
+        auto* shopNums = field<int*>(file, layout->GameDataFile_mShopShineNum);
+        auto* shineNums = field<int*>(file, layout->GameDataFile_mShineNum);
+        auto* hints = field<unsigned char*>(file, layout->GameDataFile_mHintList);
+        if (shopWorld >= 0 && shopWorld < maxWorlds && shopNums && shineNums && hints) {
+            shopNums[shopWorld] = shopShineNum;
+            shineNums[shopWorld] = shineNum;
+            for (int i = 0; i < shopShineCount; ++i) {
+                const auto& b = shopShines[i];
+                if (b.index < 0 || b.index >= 1024)
+                    continue;
+                auto* hint = hints + b.index * 0x238;
+                field<bool>(hint, 0x1d1) = b.isGet;
+                field<int>(hint, 0x1e0) = b.status;
+                field<u64>(hint, 0x1e8) = b.getTime;
+            }
+        }
+    }
     return true;
 }
 
@@ -393,6 +504,12 @@ void logEntryDifference(const SceneEntry& e) {
                 current.request, current.returning, static_cast<int>(current.sub), current.changeId.value, current.start.value,
                 current.placement.value, current.previous.value, current.returnId.value, current.restart.value,
                 current.checkpoint.value, current.checkpointStage.value, current.warpObj.value);
+    Logger::log("Rewind: entry detail shop=%d/%d bgm(shop=%d/%d any=%d/%d has=%d/%d) wipe=%s/%s "
+                "seed=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x applied=%d\n",
+                current.shopStatus, e.shopStatus, current.shopBgm, e.shopBgm, current.anyBgm, e.anyBgm,
+                current.hasBgm, e.hasBgm, current.wipe.value, e.wipe.value,
+                current.seed[0], current.seed[1], current.seed[2], current.seed[3],
+                e.seed[0], e.seed[1], e.seed[2], e.seed[3], current.seedApplied);
 }
 
 #ifdef LUNAKIT_TAS_DETERMINISM
@@ -644,9 +761,9 @@ struct STAS::Snapshot {
         s64 frame;
         u64 cursor;
         u32 random[4];
-        sead::Vector3f position, velocity;
+        sead::Vector3f position, velocity, camPos, camAt;
         const char* nerve;
-        bool player;
+        bool player, hasCam;
     } after;
     bool recorded, initMatched, seedMatched;
     int arrivalWorld;
@@ -726,6 +843,8 @@ const char* STAS::Snapshot::entryError() const {
         return "checkpoint";
     if (strcmp(entry.restart.value, current.restart.value))
         return "restart";
+    if (entry.shopStatus != current.shopStatus)
+        return "shop-status";
     return nullptr;
 }
 
@@ -1147,6 +1266,10 @@ bool STAS::restorePlayback() {
     mSavedUntil = s.until;
     mSavedDone = s.done;
     if (s.sceneStart) {
+        Logger::log("Rewind: resume frame=%u shop=%d/%d bgm(shop=%d/%d any=%d/%d) start=%s/%s reloadWait=%u\n",
+                    mResume->frame, current.shopStatus, s.entry.shopStatus,
+                    current.shopBgm, s.entry.shopBgm, current.anyBgm, s.entry.anyBgm,
+                    current.start.value, s.entry.start.value, mReloadWaitFrames);
         s.checkInit(*this, random, true);
         mFirstMovement = &s;
     }
@@ -1181,6 +1304,12 @@ void STAS::finishFirstMovement() {
         now.position = al::getTrans(player);
         samplePlayerDetail(player, now.velocity, now.nerve);
     }
+    if (auto* scene = tryGetStageScene()) {
+        const auto& camera = al::getLookAtCamera(scene, 0);
+        now.camPos = camera.mPos;
+        now.camAt = camera.mAt;
+        now.hasCam = true;
+    }
     if (!s.recorded) {
 #ifdef LUNAKIT_TAS_DETERMINISM
         s.trace = movementTrace;
@@ -1198,7 +1327,7 @@ void STAS::finishFirstMovement() {
         markDivergence(s.frame + 1, !s.seedMatched ? "start-seed" : !s.initMatched ? "init-rng" : "first-movement");
     const bool matched = same && s.initMatched && s.seedMatched;
     // Only a mismatch is worth a line: it marks where the replay can drift.
-    if (!matched)
+    if (!matched) {
         Logger::log("Rewind: first movement match=%d init-rng=%d frame=%lld/%lld cursor=%llu/%llu "
                     "rng=%08x,%08x,%08x,%08x/%08x,%08x,%08x,%08x player=%d/%d pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g\n",
                     same, s.initMatched, static_cast<long long>(now.frame), static_cast<long long>(ref.frame),
@@ -1206,12 +1335,19 @@ void STAS::finishFirstMovement() {
                     now.random[0], now.random[1], now.random[2], now.random[3],
                     ref.random[0], ref.random[1], ref.random[2], ref.random[3], now.player, ref.player,
                     now.position.x, now.position.y, now.position.z, ref.position.x, ref.position.y, ref.position.z);
-    if (!same) {
+        Logger::log("Rewind: first movement camera has=%d/%d pos=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g "
+                    "at=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g reloadWait=%u\n",
+                    now.hasCam, ref.hasCam,
+                    now.camPos.x, now.camPos.y, now.camPos.z, ref.camPos.x, ref.camPos.y, ref.camPos.z,
+                    now.camAt.x, now.camAt.y, now.camAt.z, ref.camAt.x, ref.camAt.y, ref.camAt.z,
+                    mReloadWaitFrames);
+    }
+    if (!same)
         Logger::log("Rewind: first movement player vel=%.9g,%.9g,%.9g/%.9g,%.9g,%.9g nerve=%s/%s\n",
                     now.velocity.x, now.velocity.y, now.velocity.z, ref.velocity.x, ref.velocity.y, ref.velocity.z,
                     now.nerve ? now.nerve : "-", ref.nerve ? ref.nerve : "-");
+    if (!matched)
         logEntryDifference(s.entry);
-    }
 #ifdef LUNAKIT_TAS_DETERMINISM
     // An equal final RNG can hide two consumers trading places.
     if (movementTrace.orderDiffers(s.trace, s.random))
@@ -1293,4 +1429,11 @@ void STAS::restartScene() {
         mPauseAtTarget = true;
         mKeepSpeedAtTarget = false;
     }
+}
+
+bool STAS::shouldStopShopBgmForRewind() const {
+    if (!mResume || !mResume->state.sceneStart)
+        return false;
+    const auto& e = mResume->state.entry;
+    return e.hasBgm && !e.shopBgm;
 }

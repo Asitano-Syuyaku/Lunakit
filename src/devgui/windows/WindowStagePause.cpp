@@ -5,6 +5,7 @@
 #include "compat/v130/GameFunctions.h"
 #include "compat/v130/Reimpl.h"
 #include "devgui/categories/edit/EditLayout.h"
+#include "devgui/categories/hotkeys/CategoryReloadScene.h"
 #include "ghost/GhostManager.h"
 #include "al/Library/Draw/GraphicsFunction.h"
 #include "al/Library/Scene/SceneUtil.h"
@@ -258,7 +259,9 @@ bool WindowStagePause::tryAdvanceFrame() {
 
 HkTrampoline StageSceneInitHook = [](TrampolineStatic(), StageScene* thisPtr, al::SceneInitInfo* initInfo) -> void {
     LK_SCOPE(StageSceneInitHook);
+    const auto reloadSnap = CategoryReloadScene::captureStageInit();
     orig(thisPtr, initInfo);
+    CategoryReloadScene::recordStageEntrance(reloadSnap);
     if (auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause))
         win->onStageSceneInit();
     thisPtr->mStatePause = new StageSceneStateStagePause("StagePause", thisPtr, thisPtr->mAudioSystemPauseController);
@@ -291,7 +294,9 @@ HkTrampoline construct130 = [](TrampolineStatic(), StageScene* scene) -> StageSc
 };
 
 HkTrampoline init130 = [](TrampolineStatic(), StageScene* scene, al::SceneInitInfo* info) -> void {
+    const auto reloadSnap = CategoryReloadScene::captureStageInit();
     orig(scene, info);
+    CategoryReloadScene::recordStageEntrance(reloadSnap);
     if (tail130(scene))
         return;
     owner130 = nullptr;

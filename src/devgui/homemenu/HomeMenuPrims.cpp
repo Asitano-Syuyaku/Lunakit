@@ -1,5 +1,7 @@
 #include "devgui/homemenu/HomeMenuPrims.h"
 
+#include <cmath>
+
 #include "sead/math/seadVectorFwd.h"
 
 #include "al/Library/Collision/CollisionPartsKeeperUtil.h"
@@ -200,15 +202,24 @@ void HomeMenuPrims::renderHitSensorCategory(al::Scene* scene, PrimitiveQueue* qu
 
     auto hitSensorTypesEnum = (HitSensorRenderTypes)hitSensorTypes;
 
+    const sead::Vector3f& playerPos = al::getTrans(playerBase);
+    const float maxDistSq = mMaxDist > 0.f ? mMaxDist * mMaxDist : 0.f;
+
     for (int i = 0; i < group->mActorCount; i++) {
         al::LiveActor* actor = group->mActors[i];
         if (!actor->mPoseKeeper || !actor->mHitSensorKeeper)
             continue;
 
-        float dist = al::calcDistance(playerBase, actor);
+        const sead::Vector3f& actorPos = al::getTrans(actor);
+        const float dx = actorPos.x - playerPos.x;
+        const float dy = actorPos.y - playerPos.y;
+        const float dz = actorPos.z - playerPos.z;
+        const float distSq = dx * dx + dy * dy + dz * dz;
 
-        if (dist < mMaxDist)
+        if (distSq < maxDistSq) {
+            const float dist = std::sqrt(distSq);
             queue->pushHitSensorKeeper(actor->getHitSensorKeeper(), hitSensorTypesEnum, (1.f - (dist / mMaxDist)) * 0.45f);
+        }
     }
 }
 

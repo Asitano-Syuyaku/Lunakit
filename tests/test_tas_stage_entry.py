@@ -71,7 +71,7 @@ struct ChangeStageInfo {
     auto getSubScenarioType()const{return sub;}
 };
 struct GameDataHolder {
-    alignas(8) u8 memory[0x100]{};
+    alignas(8) u8 memory[0x300]{};
     GameDataFile file; GameDataFile* mNextFile=nullptr;
     bool mIsStageChanging=false,mIsRequireSave=false,busy=false,warp=false;
     u32 mRequireSaveFrame=0;int slot=1,selected=-1;
@@ -93,6 +93,8 @@ namespace GameDataFunction {
     bool isPlayDemoWorldWarp(GameDataHolder* h){return h->warp;}
 }
 namespace SaveDataAccessFunction {bool isDoneSave(GameDataHolder* h){return !h->busy;}}
+bool mockHasBgm=false,mockShopBgm=false,mockAnyBgm=false;
+bool sampleEntryBgm(bool& shop,bool& any){if(!mockHasBgm)return false;shop=mockShopBgm;any=mockAnyBgm;return true;}
 ''' + between("template<class T>", "struct Addons") + r'''
 void GameDataHolder::startStage(const char*,int) {
     auto* p=field<GameProgressData*>(&file,layout->GameDataFile_mGameProgressData);
@@ -193,6 +195,91 @@ int main(){
         assert(tas.restoreGame(&holder));
         startStage(&holder,name,1);
         assert(current.seedApplied && !seedPending && TasRandom::words[2]==42);
+
+        // Shop status & pre-getDirect shop moon rollback tests (BuyShine, BuyShineMany, None, mid-scene).
+        if (!warp) {
+            req.mPlacementString.format("%s", "obj711");
+            alignas(8) static u8 hints[1024 * 0x238];
+            memset(hints, 0, sizeof(hints));
+            int shopNums[20]{}, shineNums[20]{};
+            alignas(8) u8 seqInfo[16]{};
+            alignas(8) u8 shopTalkBuf[0x50]{};
+            u8 moonShown[8] = {1, 0, 1, 1, 0, 0, 1, 0};
+            field<u8*>(shopTalkBuf, 0x20) = moonShown;
+            field<int>(shopTalkBuf, layout->ShopTalkData_mShowNewItemMoonNumCount) = 8;
+
+            field<u8*>(&holder, layout->GameDataHolder_mSequenceInfo) = seqInfo;
+            field<int*>(file, layout->GameDataFile_mShopShineNum) = shopNums;
+            field<int*>(file, layout->GameDataFile_mShineNum) = shineNums;
+            field<u8*>(file, layout->GameDataFile_mHintList) = hints;
+            field<u8*>(file, layout->GameDataFile_mShopTalkData) = shopTalkBuf;
+            field<int>(file, layout->GameDataFile_mCurrentWorldId) = 4; // Forest World
+            shopNums[4] = 0;
+            shineNums[4] = 5;
+            // Place a shop moon at hint index 37 in world 4 (not yet collected before Shine::getDirect).
+            u8* shopHint = hints + 37 * 0x238;
+            field<int>(shopHint, 0x1cc) = 4;
+            field<bool>(shopHint, 0x1d4) = true;
+            field<bool>(shopHint, 0x1d1) = false;
+            field<int>(shopHint, 0x1e0) = 0;
+            field<u64>(shopHint, 0x1e8) = 0;
+
+            for (int statusVal : {1, 2}) { // BuyShine, BuyShineMany
+                shopNums[4] = statusVal == 2 ? 9 : 0;
+                shineNums[4] = statusVal == 2 ? 14 : 5;
+                field<bool>(shopHint, 0x1d1) = false;
+                field<int>(shopHint, 0x1e0) = 0;
+                field<u64>(shopHint, 0x1e8) = 0;
+                field<int>(seqInfo, 8) = statusVal;
+                mockHasBgm = true; mockShopBgm = true; mockAnyBgm = true;
+                startStage(&holder, name, 1);
+                assert(current.shopStatus == statusVal && current.hasShopShine && current.shopShineCount == 1);
+                assert(current.hasBgm && current.shopBgm && current.anyBgm);
+                const SceneEntry savedShop = current;
+
+                // Simulate StageScene::init: Shine::getDirect marks shop moon got + increments counts,
+                // rs::setShopStatusNone zeroes seqInfo+8, and tryReadByamlData zeroes ShopTalkData moonShown.
+                field<bool>(shopHint, 0x1d1) = true;
+                field<int>(shopHint, 0x1e0) = 2;
+                field<u64>(shopHint, 0x1e8) = 999999ULL;
+                shopNums[4] += 1;
+                shineNums[4] += 1;
+                field<int>(seqInfo, 8) = 0;
+                memset(moonShown, 0, sizeof(moonShown));
+
+                holder.mIsStageChanging = false;
+                holder.warp = false;
+                assert(savedShop.enter(&holder, true));
+                assert(field<int>(seqInfo, 8) == statusVal);
+                assert(shopNums[4] == (statusVal == 2 ? 9 : 0));
+                assert(shineNums[4] == (statusVal == 2 ? 14 : 5));
+                assert(!field<bool>(shopHint, 0x1d1) && field<int>(shopHint, 0x1e0) == 0 && field<u64>(shopHint, 0x1e8) == 0);
+                assert(moonShown[0] == 1 && moonShown[2] == 1 && moonShown[3] == 1 && moonShown[6] == 1);
+
+                // Mid-scene enter must clear stale shopStatus back to None (0).
+                holder.mIsStageChanging = false;
+                holder.warp = false;
+                assert(savedShop.enter(&holder, false));
+                assert(field<int>(seqInfo, 8) == 0);
+            }
+
+            // None (0): must stay None (0) and not roll back moon counts.
+            field<int>(seqInfo, 8) = 0;
+            shopNums[4] = 1;
+            shineNums[4] = 6;
+            field<bool>(shopHint, 0x1d1) = true;
+            mockHasBgm = true; mockShopBgm = false; mockAnyBgm = true;
+            startStage(&holder, name, 1);
+            assert(current.shopStatus == 0 && !current.hasShopShine && current.hasBgm && !current.shopBgm);
+            const SceneEntry savedNone = current;
+            field<int>(seqInfo, 8) = 1; // dirty live value
+            holder.mIsStageChanging = false;
+            holder.warp = false;
+            assert(savedNone.enter(&holder, true));
+            assert(field<int>(seqInfo, 8) == 0);
+            assert(shopNums[4] == 1 && shineNums[4] == 6 && field<bool>(shopHint, 0x1d1));
+            mockHasBgm = false;
+        }
     }
 }
 '''

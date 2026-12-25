@@ -364,45 +364,35 @@ void STAS::refreshReleasedMotion(al::NpadController* controller) {
 }
 
 sead::BitFlag32 convertButtonsSTASToSead(sead::BitFlag64 stasPad) {
-    sead::BitFlag32 mask = 0;
-    for (s32 i = 0; i <= cSTAS_DDown; i++) {
-        if (stasPad.isOnBit(i)) {
-            if (i == cSTAS_A)
-                mask.setBit(sead::Controller::cPadIdx_A);
-            else if (i == cSTAS_B)
-                mask.setBit(sead::Controller::cPadIdx_B);
-            else if (i == cSTAS_X)
-                mask.setBit(sead::Controller::cPadIdx_X);
-            else if (i == cSTAS_Y)
-                mask.setBit(sead::Controller::cPadIdx_Y);
-            else if (i == cSTAS_LeftStick)
-                mask.setBit(sead::Controller::cPadIdx_1);
-            else if (i == cSTAS_RightStick)
-                mask.setBit(sead::Controller::cPadIdx_2);
-            else if (i == cSTAS_L)
-                mask.setBit(sead::Controller::cPadIdx_L);
-            else if (i == cSTAS_R)
-                mask.setBit(sead::Controller::cPadIdx_R);
-            else if (i == cSTAS_ZL)
-                mask.setBit(sead::Controller::cPadIdx_ZL);
-            else if (i == cSTAS_ZR)
-                mask.setBit(sead::Controller::cPadIdx_ZR);
-            else if (i == cSTAS_Plus) {
-                mask.setBit(sead::Controller::cPadIdx_Plus);
-                mask.setBit(sead::Controller::cPadIdx_Start);
-            } else if (i == cSTAS_Minus)
-                mask.setBit(sead::Controller::cPadIdx_Minus);
-            else if (i == cSTAS_DLeft)
-                mask.setBit(sead::Controller::cPadIdx_Left);
-            else if (i == cSTAS_DUp)
-                mask.setBit(sead::Controller::cPadIdx_Up);
-            else if (i == cSTAS_DRight)
-                mask.setBit(sead::Controller::cPadIdx_Right);
-            else if (i == cSTAS_DDown)
-                mask.setBit(sead::Controller::cPadIdx_Down);
-        }
-    }
+    static_assert(cSTAS_A == 0 && cSTAS_DDown == 15);
+    u32 raw = static_cast<u32>(static_cast<u64>(stasPad)) & 0xffffu;
+    if (!raw)
+        return 0;
 
+    static constexpr u32 kSeadMask[16] = {
+        1u << sead::Controller::cPadIdx_A,
+        1u << sead::Controller::cPadIdx_B,
+        1u << sead::Controller::cPadIdx_X,
+        1u << sead::Controller::cPadIdx_Y,
+        1u << sead::Controller::cPadIdx_1,
+        1u << sead::Controller::cPadIdx_2,
+        1u << sead::Controller::cPadIdx_L,
+        1u << sead::Controller::cPadIdx_R,
+        1u << sead::Controller::cPadIdx_ZL,
+        1u << sead::Controller::cPadIdx_ZR,
+        (1u << sead::Controller::cPadIdx_Plus) | (1u << sead::Controller::cPadIdx_Start),
+        1u << sead::Controller::cPadIdx_Minus,
+        1u << sead::Controller::cPadIdx_Left,
+        1u << sead::Controller::cPadIdx_Up,
+        1u << sead::Controller::cPadIdx_Right,
+        1u << sead::Controller::cPadIdx_Down,
+    };
+
+    u32 mask = 0;
+    while (raw) {
+        mask |= kSeadMask[__builtin_ctz(raw)];
+        raw &= raw - 1;
+    }
     return mask;
 }
 
@@ -1021,7 +1011,10 @@ void STAS::tryKillForRewind() {
     // from the selected script. Never silently do that for a running TAS.
     if (isRunning() && !selectCheckpoint())
         return;
-    if (!CategoryReloadScene::tryReloadAtEntrance(scene)) {
+    // Reproduce the checkpoint's original scene entry (keeping mShopStatus and
+    // start ID intact for Checkpoint.cpp). Only stop stray "Shop" BGM if the
+    // original entry did not have Shop BGM playing.
+    if (!CategoryReloadScene::tryReloadAtEntranceForTas(scene, shouldStopShopBgmForRewind())) {
         Logger::log("Rewind: reload failed target=%u reason=refused\n", mTarget);
         mResume = nullptr;
         return;
@@ -1033,6 +1026,7 @@ void STAS::tryKillForRewind() {
     mFinishTasks &= ~End;
     restoreMotion();
     mPlacementFrames = 0;
+    mReloadWaitFrames = 0;
     mReloading = true;
 }
 

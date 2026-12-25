@@ -45,15 +45,18 @@ ptr moonTextOffset;
 
 HkTrampoline ControlHook = [](TrampolineStatic(), StageScene* scene) -> void {
     LK_SCOPE(ControlHook);
-    PlayerActorHakoniwa* player = tryGetPlayerActorHakoniwa(scene);
     DevGuiSettings* set = DevGuiManager::instance()->getSettings();
+    const bool infCap = set->getStateByName("Infinite Cap Bounce");
+    const bool clearWall = set->getStateByName("Clear Wall Jump Limits");
 
-    if (player && set->getStateByName("Infinite Cap Bounce")) {
-        clearLimits(player->mCapActionHistory);
+    if (infCap || clearWall) {
+        if (PlayerActorHakoniwa* player = tryGetPlayerActorHakoniwa(scene)) {
+            if (infCap)
+                clearLimits(player->mCapActionHistory);
+            if (clearWall)
+                player->mWallActionHistory->reset();
+        }
     }
-
-    if (player && set->getStateByName("Clear Wall Jump Limits"))
-        player->mWallActionHistory->reset();
 
     auto* layout = edit::field<StageSceneLayout*>(scene, edit::layout->StageScene_mStageSceneLayout);
     if (!set->getStateByName("Display HUD") && layout->isWait()) {

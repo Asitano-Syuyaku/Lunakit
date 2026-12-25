@@ -202,9 +202,18 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
     }
 
     const al::Nerve* sceneNerve = sceneNerveKeeper->getCurrentNerve();
-    // Both images use this exact RTTI name. Avoid a demangle/allocation per movement.
-    if (sceneNerve && strcmp(typeid(*sceneNerve).name(), "N12_GLOBAL__N_125TitleMenuSceneNrvLoadWaitE"))
-        runTas(scene);
+    // Both images use this exact RTTI name. Cache the singleton nerve pointer to
+    // avoid RTTI + strcmp on every scene movement during normal play and fast-forward.
+    if (sceneNerve) {
+        static const al::Nerve* sLastSceneNerve = nullptr;
+        static bool sLastIsLoadWait = false;
+        if (sceneNerve != sLastSceneNerve) {
+            sLastIsLoadWait = strcmp(typeid(*sceneNerve).name(), "N12_GLOBAL__N_125TitleMenuSceneNrvLoadWaitE") == 0;
+            sLastSceneNerve = sceneNerve;
+        }
+        if (!sLastIsLoadWait)
+            runTas(scene);
+    }
 
     ObserverCameraResearch::runCloneTest(scene);
     ObserverCameraResearch::runPrivateCloneTest(scene);
@@ -476,8 +485,12 @@ static const char* batchRefusal(HakoniwaSequence* seq, StageScene* stage) {
         return "sequence-nerve";
     // LoadStage can already own a live scene. Only PlayStage drives its
     // regular movement. Its first step also finishes the load/wipe handoff.
-    if (strcmp(typeid(*sequenceKeeper->mCurrentNerve).name(), "N12_GLOBAL__N_128HakoniwaSequenceNrvPlayStageE"))
-        return "sequence";
+    static const void* sPlayStageNerve = nullptr;
+    if (sequenceKeeper->mCurrentNerve != sPlayStageNerve) {
+        if (strcmp(typeid(*sequenceKeeper->mCurrentNerve).name(), "N12_GLOBAL__N_128HakoniwaSequenceNrvPlayStageE"))
+            return "sequence";
+        sPlayStageNerve = sequenceKeeper->mCurrentNerve;
+    }
     if (sequenceKeeper->getCurrentStep() <= 0)
         return "sequence-step";
     auto* keeper = stage->getNerveKeeper();
@@ -487,20 +500,24 @@ static const char* batchRefusal(HakoniwaSequence* seq, StageScene* stage) {
     // The following movement can batch, even if a demo owns the player.
     if (keeper->getCurrentStep() <= 0)
         return "stage-step";
-    const char* name = typeid(*keeper->mCurrentNerve).name();
-    constexpr char local[] = "N12_GLOBAL__N_1";
-    if (strncmp(name, local, sizeof(local) - 1))
-        return "stage-nerve";
-    name += sizeof(local) - 1;
-    while (*name >= '0' && *name <= '9')
-        ++name;
-    // Both images use StageSceneNrvDemo* for in-stage cinematics (including
-    // ShineGet and Talk). SkipDemo, wipes/warps, menus, pause, snapshot,
-    // death and unknown states may need a draw or outer-frame services.
-    constexpr char demo[] = "StageSceneNrvDemo";
-    if (strcmp(name, "StageSceneNrvPlayE") && strncmp(name, demo, sizeof(demo) - 1) &&
-        strcmp(name, "StageSceneNrvStartStageBgmE") && strcmp(name, "StageSceneNrvArriveAtCheckpointE"))
-        return "stage-state";
+    static const void* sLastAllowedStageNerve = nullptr;
+    if (keeper->mCurrentNerve != sLastAllowedStageNerve) {
+        const char* name = typeid(*keeper->mCurrentNerve).name();
+        constexpr char local[] = "N12_GLOBAL__N_1";
+        if (strncmp(name, local, sizeof(local) - 1))
+            return "stage-nerve";
+        name += sizeof(local) - 1;
+        while (*name >= '0' && *name <= '9')
+            ++name;
+        // Both images use StageSceneNrvDemo* for in-stage cinematics (including
+        // ShineGet and Talk). SkipDemo, wipes/warps, menus, pause, snapshot,
+        // death and unknown states may need a draw or outer-frame services.
+        constexpr char demo[] = "StageSceneNrvDemo";
+        if (strcmp(name, "StageSceneNrvPlayE") && strncmp(name, demo, sizeof(demo) - 1) &&
+            strcmp(name, "StageSceneNrvStartStageBgmE") && strcmp(name, "StageSceneNrvArriveAtCheckpointE"))
+            return "stage-state";
+        sLastAllowedStageNerve = keeper->mCurrentNerve;
+    }
     if (!tryGetPlayerActor(stage))
         return "no-player";
     auto* holder = tryGetGameDataHolder(seq);
@@ -597,8 +614,10 @@ struct ObserverBatch {
 HkTrampoline RunTasHook = [](TrampolineStatic(), HakoniwaSequence* seq) -> void {
     LK_SCOPE(RunTasHook);
     auto* tas = STAS::instance();
-    if (tas)
+    if (tas) {
+        tas->tickReloadWait();
         tas->pollMailbox();
+    }
     if (tas && !tas->mIsSpeedupDone && (tas->mSpeed > 1 || tas->seeking()) && tas->isRunning()) {
         auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
         if (const char* reason = pauseRefusal(win)) {

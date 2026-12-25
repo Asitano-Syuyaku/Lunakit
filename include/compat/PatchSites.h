@@ -19,7 +19,7 @@ struct PatchSite {
 
 // Indexed by L2 line minus 2. Zero offset means no fixed site in main.
 // Text has the same 24 original bytes on both versions, including NUL.
-extern const PatchSite patchSites[115];
+extern const PatchSite patchSites[122];
 inline constexpr char moonRefreshOriginal[] = "///////////////////////";
 
 // Boot only. Use Hakkun's trampoline installer separately for hooks needing orig.
@@ -32,6 +32,8 @@ inline constexpr char moonRefreshOriginal[] = "///////////////////////";
                                 GameVersion version = gameVersion());
 // Address of a Reference row's function in the running main.
 [[nodiscard]] uintptr_t mainFunction(unsigned l2Line, GameVersion version = gameVersion());
+// Address of a Reference row's function only if its first instruction matches the verified word.
+[[nodiscard]] uintptr_t verifiedMainFunction(unsigned l2Line, GameVersion version = gameVersion());
 [[nodiscard]] bool expandStageScene130(GameVersion version = gameVersion());
 
 } // namespace compat

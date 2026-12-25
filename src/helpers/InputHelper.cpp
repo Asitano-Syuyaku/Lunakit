@@ -29,6 +29,8 @@ nn::hid::MouseState InputHelper::curMouseState{};
 nn::hid::MouseState InputHelper::prevMouseState{};
 
 ulong InputHelper::selectedPort = -1;
+ulong InputHelper::selectedStylePort = -1;
+nn::hid::NpadStyleSet InputHelper::selectedStyleSet{};
 bool InputHelper::isReadInput = true;
 bool InputHelper::hasControllerState = false;
 bool InputHelper::toggleInput = false;
@@ -59,7 +61,7 @@ void InputHelper::updatePadState() {
 }
 
 bool InputHelper::tryGetContState(nn::hid::NpadBaseState* state, ulong port) {
-    nn::hid::NpadStyleSet styleSet = nn::hid::GetNpadStyleSet(port);
+    nn::hid::NpadStyleSet styleSet = (port == selectedStylePort) ? selectedStyleSet : nn::hid::GetNpadStyleSet(port);
     isReadInput = true;
     bool result = true;
 
@@ -87,16 +89,18 @@ void InputHelper::setIsHandheldMode() {
     nn::hid::NpadStyleSet style = nn::hid::GetNpadStyleSet(0);  // Gets player 1's controller style
     // If no controller is connected in port 0, migrate selected port to handheld 0x20
 
-    if (style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleFullKey)))
+    if (style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleFullKey)) ||
+        style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyDual)) ||
+        style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyLeft)) ||
+        style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyRight))) {
+        selectedStylePort = 0;
+        selectedStyleSet = style;
         return;
-    if (style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyDual)))
-        return;
-    if (style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyLeft)))
-        return;
-    if (style.Test(static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyRight)))
-        return;
+    }
 
     setPort(0x20);
+    selectedStylePort = 0x20;
+    selectedStyleSet = nn::hid::GetNpadStyleSet(0x20);
 }
 
 bool InputHelper::isButtonHold(nn::hid::NpadButton button) {

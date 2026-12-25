@@ -97,6 +97,7 @@ struct Script {
  }
 };
 struct STAS {
+ void tickReloadWait() {}
  void pollMailbox() {}
  static inline STAS* current;static STAS* instance(){return current;}
  bool running=true,seek=false,mWarnedMotion=false,mIsSpeedupDone=false,mIsUseAbsJoystick=false;

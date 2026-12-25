@@ -78,6 +78,10 @@ public:
     // Reload Scene option: keep the script's unfinished speedup after a restart.
     bool mRestartKeepsSpeed = false;
     bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }
+    void tickReloadWait() {
+        if (mReloading)
+            ++mReloadWaitFrames;
+    }
     u32 target() const { return mTarget; }
     // -1 while on the recorded route. A missed scene boundary is visible
     // even if the replay never enters another scene.
@@ -201,6 +205,8 @@ private:
     bool replayBoundary(Timeline::Entry* point, GameDataHolder* holder, const void* random);
     void finishFirstMovement();
     bool mRestored = false;
+    u32 mReloadWaitFrames = 0;
+    bool shouldStopShopBgmForRewind() const;
     void clearCheckpoints();
     bool captureCheckpoint(bool first);
     bool selectCheckpoint();

@@ -335,14 +335,16 @@ void CategoryInfPlayer::updateCatDisplay() {
 
 void CategoryInfPlayer::updateCat() {
     LK_SCOPE(CategoryInfPlayer_updateCat);
+    if (mFixedOrigin || !DevGuiManager::instance()->isMenuActive())
+        return;
+
     PlayerActorBase* player = tryGetPlayerActor();
 
     if (!player)
         return;
 
     sead::Vector3f euler = MathHelper::QuatToEuler(player->mPoseKeeper->getQuatPtr());
-    if (!mFixedOrigin)
-        setRelativeAxes(player->mPoseKeeper->getTrans(), euler.y);
+    setRelativeAxes(player->mPoseKeeper->getTrans(), euler.y);
 }
 
 sead::Vector3f CategoryInfPlayer::transformToRelativeAxes(sead::Vector3f vec, bool isTransVector) {

@@ -5,7 +5,7 @@
 namespace compat {
 
 // L2 order preserves shared entries (C1/C2 and both drawMain hooks).
-const PatchSite patchSites[115] = {
+const PatchSite patchSites[122] = {
     {Kind::Reference, 0x444028, 0xa9ba6ffc, 0x3e67d0, 0xa9ba6ffc, 0}, // L2:2 $initMarioModelCommon
     {Kind::Fixed, 0x84763c, 0x52800a00, 0x5be380, 0x52800a00, 0xd2807300}, // L2:3 $kCollisionServerSize
     {Kind::Branch, 0x84769c, 0x940029d2, 0x5be390, 0x940024f8, 0x94000000}, // L2:4 CustomKCollisionServer_ctor
@@ -122,6 +122,15 @@ const PatchSite patchSites[115] = {
     {Kind::Branch, 0x164e50, 0x941dc75a, 0x14c9b8, 0x94143656, 0x94000000}, // L2:114 Megane
     {Kind::Branch, 0x1a2b94, 0x941cd009, 0x186b20, 0x94134dfc, 0x94000000}, // L2:115 Tsukkun
     {Kind::Branch, 0x38be8c, 0x94152b4b, 0x338c60, 0x940c85ac, 0x94000000}, // L2:116 Frog
+    // Audio reset references verified on both 1.0.0 and 1.3.0 for full Reload Scene.
+    {Kind::Reference, 0x7258, 0xf81d0ff5, 0x5b70, 0xf81d0ff5, 0}, // L2:117 rs::procForRestart
+    {Kind::Reference, 0x7434, 0xa9be4ff4, 0x5d60, 0xa9be4ff4, 0}, // L2:118 rs::stopCollectBgm
+    {Kind::Reference, 0x809da0, 0xf81d0ff5, 0x57a510, 0xf81d0ff5, 0}, // L2:119 alAudioSystemFunction::stopAllSound
+    {Kind::Reference, 0x809ee8, 0xb4000080, 0x57a600, 0xb4000080, 0}, // L2:120 alAudioSystemFunction::clearBgmDataForStepOverScene
+    {Kind::Reference, 0x9e2340, 0xf9400808, 0x75b2a0, 0xf9400808, 0}, // L2:121 alSeFunction::clearAllFreezedSe
+    // Named BGM query/stop verified on both 1.0.0 and 1.3.0 for TAS rewind BGM matching.
+    {Kind::Reference, 0x82547c, 0xf81e0ff3, 0x59afd0, 0xf81e0ff3, 0}, // L2:122 al::isPlayingBgm(IUseAudioKeeper*, const char*)
+    {Kind::Reference, 0x8252f4, 0xa9be4ff4, 0x59ae20, 0xa9be4ff4, 0}, // L2:123 al::stopBgm(IUseAudioKeeper*, const char*, int)
 };
 
 static bool matches130(const PatchSite& site) {
@@ -163,6 +172,23 @@ static uint32_t offsetIn(const PatchSite& site, GameVersion version) {
 
 uintptr_t mainFunction(unsigned l2Line, GameVersion version) {
     return hk::ro::getMainModule()->text().start() + offsetIn(patchSites[l2Line - 2], version);
+}
+
+uintptr_t verifiedMainFunction(unsigned l2Line, GameVersion version) {
+    const auto* module = hk::ro::getMainModule();
+    if (!module || (version != GameVersion::V100 && version != GameVersion::V130) || l2Line < 2 ||
+        l2Line >= 2 + sizeof(patchSites) / sizeof(PatchSite))
+        return 0;
+    const auto& site = patchSites[l2Line - 2];
+    if (site.kind != Kind::Reference)
+        return 0;
+    const auto offset = offsetIn(site, version);
+    const auto expected = version == GameVersion::V130 ? site.original130 : site.original100;
+    const auto text = module->text();
+    if (!offset || offset % 4 || offset + 4 > text.size())
+        return 0;
+    const uintptr_t addr = text.start() + offset;
+    return *reinterpret_cast<const uint32_t*>(addr) == expected ? addr : 0;
 }
 
 bool replaceCalls(unsigned l2Line, std::span<const uintptr_t> callbacks, GameVersion version) {

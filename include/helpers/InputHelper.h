@@ -174,6 +174,8 @@ private:
     static nn::hid::MouseState prevMouseState;
 
     static ulong selectedPort;
+    static ulong selectedStylePort;
+    static nn::hid::NpadStyleSet selectedStyleSet;
 
     static bool isReadInput;
     static bool hasControllerState;

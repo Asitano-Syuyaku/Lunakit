@@ -182,8 +182,8 @@ struct Temporary{u8 banks[2*3*64*256];} atStart;
 std::atomic<bool> seedPending=false;
 struct TalkState{void read(GameDataFile*){}void write(GameDataFile*)const{}};
 struct SceneEntry{struct Text{const char* value="Stage";} stage,start,placement,checkpoint,restart,sourceStage;
-    int scenario=1,nextWorld=2,home=2;bool warp=false,hole=false,request=true,miss=false;
-    bool hasSeed=false,seedApplied=false;u32 seed[4]{};} current;
+    int scenario=1,nextWorld=2,home=2,shopStatus=0;bool warp=false,hole=false,request=true,miss=false;
+    bool hasSeed=false,seedApplied=false,hasBgm=false,shopBgm=false,anyBgm=false;u32 seed[4]{};} current;
 void samplePlayerDetail(al::LiveActor*,sead::Vector3f&,const char*&){}
 void logEntryDifference(const SceneEntry&){}
 struct Addons {
@@ -623,6 +623,20 @@ int main(){
     world=2;arrival.home=3;assert(t.selectCheckpoint() && t.mResume->frame==3800);
     arrival.home=2;arrival.hole=true;assert(t.selectCheckpoint() && t.mResume->frame==3800);
     t.mTarget=0;pose.entry.warp=true;assert(!t.selectCheckpoint());pose.entry.warp=false;
+    // Verify entryError catches shopStatus mismatch and shouldStopShopBgmForRewind matches saved BGM.
+    t.mResume=t.mCheckpoints.atOrBefore(3900);
+    auto& rs=t.mResume->state;
+    const bool prevWarp=rs.entry.warp;
+    rs.entry.warp=false;
+    rs.entry.shopStatus=1; current.shopStatus=0;
+    assert(rs.entryError() && !strcmp(rs.entryError(), "shop-status"));
+    current.shopStatus=1; assert(!rs.entryError());
+    rs.entry.shopStatus=0; current.shopStatus=0;
+    rs.entry.warp=prevWarp;
+    rs.entry.hasBgm=true; rs.entry.shopBgm=false; assert(t.shouldStopShopBgmForRewind());
+    rs.entry.shopBgm=true; assert(!t.shouldStopShopBgmForRewind());
+    rs.entry.hasBgm=false; rs.entry.shopBgm=false; assert(!t.shouldStopShopBgmForRewind());
+    t.mResume=nullptr;
     Writer::len=STAS::Timeline::maxPayload;
     t.mCurFrame=3999;assert(!t.captureCheckpoint(true) && Logger::last.find("history-alloc")!=std::string::npos);
     assert(t.mCheckpoints.atOrBefore(4000)->frame==0);

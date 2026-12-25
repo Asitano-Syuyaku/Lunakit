@@ -118,7 +118,6 @@ void WindowInput::updateWin() {
     if (!mIsEnabled)
         return;
     controllerMgr = sead::ControllerMgr::instance();
-    WindowStagePause* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause);
     // STAS* tas = STAS::instance();
 
     controller = TasController::get(0);

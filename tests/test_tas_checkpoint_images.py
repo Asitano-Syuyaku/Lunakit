@@ -166,3 +166,27 @@ for i, version in enumerate((100, 130)):
     assert word((0x52fd58, 0x4db700)[i]) == 0xf9400008 | ((played // 8) << 10)
     layout = (root / "include/compat/Layout.h").read_text()
     assert f".GameDataHolder_mScenarioCameraPlayed = v130 ? {hex(0xe8)}u : {hex(0xd8)}u" in layout
+    # rs::setShopStatusNone loads GameDataHolder->mSequenceInfo then zeroes +8 (mShopStatus).
+    seq_info = (0x258, 0x268)[i]
+    assert word((0x50e2ac, 0x4b3db0)[i]) == 0xf9400108 | ((seq_info // 8) << 10)
+    assert word((0x50e2b0, 0x4b3db4)[i]) == 0xb900091f  # str wzr, [x8, #8]
+    # GameDataFile shop/shine/hint/ShopTalkData offsets verified against tryReadByamlData / tryWriteByByaml.
+    if i == 0:
+        assert word(0x5192a0) == 0xf9400f88  # tryReadByamlData: ldr x8, [x28, #0x18] (mShopShineNum)
+        assert word(0x5192d0) == 0xf9442f88  # tryReadByamlData: ldr x8, [x28, #0x858] (mShineNum)
+        assert word(0x5194a0) == 0xf944d388  # tryReadByamlData: ldr x8, [x28, #0x9a0] (mHintList)
+        assert word(0x526bbc) == 0xf944d288  # tryWriteByByaml: ldr x8, [x20, #0x9a0] (mHintList)
+        assert word(0x526c70) == 0xf9453280  # tryWriteByByaml: ldr x0, [x20, #0xa60] (mShopTalkData)
+        assert word(0x526f64) == 0xf9400e88  # tryWriteByByaml: ldr x8, [x20, #0x18] (mShopShineNum)
+        assert word(0x53cb5c) == 0xb9403288  # ShopTalkData::write: ldr w8, [x20, #0x30]
+        assert word(0x53cb6c) == 0xf9401288  # ShopTalkData::write: ldr x8, [x20, #0x20]
+    else:
+        assert word(0x4c3f5c) == 0xf9400f88  # tryReadByamlData: ldr x8, [x28, #0x18] (mShopShineNum)
+        assert word(0x4c3f8c) == 0xf9445388  # tryReadByamlData: ldr x8, [x28, #0x8a0] (mShineNum)
+        assert word(0x4c4178) == 0xf944f788  # tryReadByamlData: ldr x8, [x28, #0x9e8] (mHintList)
+        assert word(0x4d1af0) == 0xf9455680  # tryWriteByByaml: ldr x0, [x20, #0xaa8] (mShopTalkData)
+        assert word(0x4e918c) == 0xb9403a88  # ShopTalkData::write: ldr w8, [x20, #0x38]
+        assert word(0x4e919c) == 0xf9401288  # ShopTalkData::write: ldr x8, [x20, #0x20]
+    # Named BGM query/stop entry prologues.
+    assert word((0x82547c, 0x59afd0)[i]) == 0xf81e0ff3  # al::isPlayingBgm(IUseAudioKeeper*, const char*)
+    assert word((0x8252f4, 0x59ae20)[i]) == 0xa9be4ff4  # al::stopBgm(IUseAudioKeeper*, const char*, int)

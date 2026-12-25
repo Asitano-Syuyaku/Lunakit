@@ -37,6 +37,9 @@ struct Layout {
     uint32_t GameDataHolder_mTempSaveData;
     // Runtime "scenario start camera already played" bytes (16, not in the save).
     uint32_t GameDataHolder_mScenarioCameraPlayed;
+    uint32_t GameDataHolder_mSequenceInfo;
+    uint32_t Scene_mAudioDirector;
+    uint32_t Sequence_mAudioDirector;
     uint32_t GameDataFile_mPlayerStartId;
     uint32_t GameDataFile_mReturnId;
     uint32_t GameDataFile_mCheckpointName;
@@ -61,6 +64,11 @@ struct Layout {
     uint32_t GameDataFile_mChangeStageInfo;
     uint32_t GameDataFile_mRaceType;
     uint32_t GameDataFile_mMissRestart;
+    uint32_t GameDataFile_mShopShineNum;
+    uint32_t GameDataFile_mShineNum;
+    uint32_t GameDataFile_mHintList;
+    uint32_t GameDataFile_mShopTalkData;
+    uint32_t ShopTalkData_mShowNewItemMoonNumCount;
     uint32_t GameDataFile_mWorldWarpTalkData;
     uint32_t GameDataFile_mGameProgressData;
     uint32_t GameDataFile_mCurrentCostumeName;
@@ -119,6 +127,11 @@ constexpr Layout Layout::make(bool v130) {
         .GameDataHolder_mTempSaveData = v130 ? 0xb8u : 0xa8u,
         // resetScenarioStartCamera: 1.3.0 0x4db700 ldr x8,[x0,#0xe8]; 1.0.0 0x52fd58 ldr x8,[x0,#0xd8].
         .GameDataHolder_mScenarioCameraPlayed = v130 ? 0xe8u : 0xd8u,
+        // rs::setShopStatusNone: 1.3.0 0x4b3db0 ldr x8,[x8,#616]; 1.0.0 0x50e2ac ldr x8,[x8,#600].
+        .GameDataHolder_mSequenceInfo = v130 ? 0x268u : 0x258u,
+        // HakoniwaSequence::exePlayStage procForRestart call: Scene+0xc0, Sequence+0x90 on both.
+        .Scene_mAudioDirector = 0xc0u,
+        .Sequence_mAudioDirector = 0x90u,
         .GameDataFile_mPlayerStartId = v130 ? 0x30u : 0x30u,
         .GameDataFile_mReturnId = v130 ? 0x160u : 0x160u,
         .GameDataFile_mCheckpointName = v130 ? 0x1f8u : 0x1f8u,
@@ -143,6 +156,13 @@ constexpr Layout Layout::make(bool v130) {
         .GameDataFile_mChangeStageInfo = v130 ? 0xa78u : 0xa30u,
         .GameDataFile_mRaceType = v130 ? 0xa8cu : 0xa44u,
         .GameDataFile_mMissRestart = v130 ? 0xb80u : 0xb38u,
+        // Verified on 1.0.0 & 1.3.0 GameDataFile::tryReadByamlData / tryWriteByByaml.
+        .GameDataFile_mShopShineNum = 0x18u,
+        .GameDataFile_mShineNum = v130 ? 0x8a0u : 0x858u,
+        .GameDataFile_mHintList = v130 ? 0x9e8u : 0x9a0u,
+        .GameDataFile_mShopTalkData = v130 ? 0xaa8u : 0xa60u,
+        // ShopTalkData::write: 1.3.0 0x4e918c ldr w8,[x20,#56]; 1.0.0 0x53ca80 +0x30.
+        .ShopTalkData_mShowNewItemMoonNumCount = v130 ? 0x38u : 0x30u,
         .GameDataFile_mWorldWarpTalkData = v130 ? 0x690u : 0x698u,
         .GameDataFile_mGameProgressData = v130 ? 0x6a0u : 0x6a8u, // N1:97 実機未
         .GameDataFile_mCurrentCostumeName = v130 ? 0x718u : 0x710u, // N1:98 実機未

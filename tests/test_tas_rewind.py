@@ -107,7 +107,13 @@ namespace al {
 namespace CategoryReloadScene {
     int kills=0;
     bool allowed=false;
-    bool tryReloadAtEntrance(Scene*){if(!allowed)return false; ++kills; return true;}
+    bool lastStopShopBgm=false;
+    bool tryReloadAtEntranceForTas(Scene*, bool stopShopBgm=false){
+        if(!allowed)return false;
+        lastStopShopBgm=stopShopBgm;
+        ++kills;
+        return true;
+    }
 }
 struct WindowStagePause {
     bool paused=false;
@@ -135,6 +141,9 @@ struct STAS {
     bool isRunning(){return mScript && !mReloading;}
     bool selectCheckpoint(){if(busy)return false;mResume=mScript;return true;}
     int mPlacementFrames=0;
+    u32 mReloadWaitFrames=0;
+    bool stopShopBgm=false;
+    bool shouldStopShopBgmForRewind() const { return stopShopBgm; }
     bool waitingForPlacement();
     bool restorePlayback(){mCurFrame=399;return match;}
     bool captureCheckpoint(bool atStart){++captures;first=atStart;return true;}
@@ -195,8 +204,10 @@ int main(){
     t.finishRewindFrame();
     assert(!kills && t.rewinding());
     al::paused=false;
+    t.stopShopBgm=true;
     t.finishRewindFrame();
-    assert(kills==1 && t.mReloading && !script.resets && t.mScript==&script);
+    assert(kills==1 && lastStopShopBgm && t.mReloading && !script.resets && t.mScript==&script);
+    t.stopShopBgm=false;
     t.rewindTo(7);assert(t.mTarget==568 && kills==1 && t.mResume==&script);
     t.mRestored=true;
     t.rewindTo(8);assert(t.mTarget==568 && kills==1 && t.mRestored);
