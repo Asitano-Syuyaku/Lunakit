@@ -47,6 +47,14 @@ class CompatTables(unittest.TestCase):
                     image.seek(offset)
                     self.assertEqual(image.read(len(expected)), expected)
 
+        signatures = SOURCE.split("constexpr Branch audio[] = {", 1)[1].split("};", 1)[0]
+        branches = re.findall(r"\{(\d+), (0x[0-9a-f]+), (0x[0-9a-f]+)\}", signatures)
+        self.assertEqual(len(branches), 7)
+        with path.open('rb') as image:
+            for line, (index, old, new) in enumerate(branches, 117):
+                image.seek(ROWS[line][1][column] + int(index) * 4)
+                self.assertEqual(image.read(4), struct.pack('<I', int(new if column else old, 16)))
+
     def check_calls(self, filename, column):
         """Check BL targets and the count of untouched callers."""
         path = IMAGES / filename

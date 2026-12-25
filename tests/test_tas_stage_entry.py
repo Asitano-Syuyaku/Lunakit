@@ -112,13 +112,14 @@ void GameDataFunction::tryChangeNextStageWithDemoWorldWarp(GameDataHolder* holde
 struct Logger { static void log(const char*,...){} };
 const char* saveError(const u8* data){return *data ? nullptr : "bad-save";}
 struct PadState{};
+namespace FallRescue { struct SavedPoses {}; }
 struct STAS {
     struct Snapshot;
     rewindTas::Checkpoints<Snapshot,262144>::Entry* mResume;
     u32 mTarget=0;bool mRestored=false;
     bool restoreGame(GameDataHolder*);
 };
-''' + between("struct STAS::Snapshot", "const char* STAS::Snapshot::entryError") + between(
+''' + between("struct STAS::Snapshot", "bool STAS::Snapshot::restoreRipple") + between(
     "bool STAS::restoreGame", "bool STAS::waitingForPlacement") + r'''
 int main(){
     for(auto* version:{&compat::layout100,&compat::layout130})for(bool warp:{false,true}){
@@ -261,7 +262,46 @@ int main(){
                 holder.warp = false;
                 assert(savedShop.enter(&holder, false));
                 assert(field<int>(seqInfo, 8) == 0);
+                s.entry = savedShop;
+                s.sceneStart = false;
+                startStage(&holder, name, 1);
+                assert(!s.entryError());
+                s.sceneStart = true;
+                assert(s.entryError() && !strcmp(s.entryError(), "shop-status"));
             }
+
+            // A repeat purchase takes the already-got path. Preserve its first time,
+            // including when the matching record is the last physical hint.
+            memset(hints, 0, sizeof(hints));
+            auto* last = hints + 1023 * 0x238;
+            field<int>(last, 0x1cc) = 4;
+            field<bool>(last, 0x1d4) = field<bool>(last, 0x1d1) = true;
+            field<int>(last, 0x1e0) = 2;
+            field<u64>(last, 0x1e8) = 123456;
+            field<int>(seqInfo, 8) = 2;
+            shopNums[4] = 9;
+            shineNums[4] = 14;
+            startStage(&holder, name, 1);
+            const auto repeat = current;
+            for (int pass = 0; pass < 2; ++pass) {
+                shopNums[4] = 10;
+                shineNums[4] = 15;
+                field<u64>(last, 0x1e8) = 0;
+                holder.mIsStageChanging = false;
+                assert(repeat.enter(&holder, true));
+                assert(shopNums[4] == 9 && shineNums[4] == 14);
+                assert(field<bool>(last, 0x1d1) && field<u64>(last, 0x1e8) == 123456);
+            }
+
+            field<int>(seqInfo, 8) = 3;
+            startStage(&holder, name, 1);
+            s.entry = current;
+            assert(!current.hasShopShine);
+            holder.mIsStageChanging = false;
+            field<int>(seqInfo, 8) = 0;
+            assert(s.entry.enter(&holder, true));
+            startStage(&holder, name, 1);
+            assert(current.shopStatus == 3 && !s.entryError());
 
             // None (0): must stay None (0) and not roll back moon counts.
             field<int>(seqInfo, 8) = 0;

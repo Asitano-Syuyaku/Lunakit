@@ -187,6 +187,19 @@ for i, version in enumerate((100, 130)):
         assert word(0x4d1af0) == 0xf9455680  # tryWriteByByaml: ldr x0, [x20, #0xaa8] (mShopTalkData)
         assert word(0x4e918c) == 0xb9403a88  # ShopTalkData::write: ldr w8, [x20, #0x38]
         assert word(0x4e919c) == 0xf9401288  # ShopTalkData::write: ldr x8, [x20, #0x20]
+    # setGotShine scans raw HintInfo slots. The public world-local number skips
+    # locked moon-rock entries and is not a valid index into the backing array.
+    assert word((0x51ecd4, 0x4c99b4)[i]) == 0x9108e39c  # add x28, x28, #0x238
+    assert word((0x51eccc, 0x4c99b8)[i]) & ~0x3e0 == 0xf110001f  # cmp Xn, #1024
+    assert word((0x523fbc, 0x4ceef0)[i]) == 0xb941cd09  # world +0x1cc
+    assert word((0x523fc8, 0x4ceefc)[i]) == 0x39474108  # moon rock +0x1d0
+    assert word((0x52402c, 0x4cef64)[i]) == 0x39475108  # shop +0x1d4
+    assert word((0x51ef30, 0x4c9bf0)[i]) == 0xb901e109  # status +0x1e0
+    assert word((0x51ef48, 0x4c9c08)[i]) == 0x39074509  # acquired +0x1d1
+    assert word((0x51ef64, 0x4c9c24)[i]) == 0xf900f528  # timestamp +0x1e8
+    # StageScene::init stores the group, ShoppingWatcher::init reads the placement ID.
+    assert word((0x4c9764, 0x46f99c)[i]) == (0xf901c274, 0xf901cb74)[i]
+    assert word((0x3152e4, 0x2d4abc)[i]) == 0xf9409661
     # Named BGM query/stop entry prologues.
     assert word((0x82547c, 0x59afd0)[i]) == 0xf81e0ff3  # al::isPlayingBgm(IUseAudioKeeper*, const char*)
     assert word((0x8252f4, 0x59ae20)[i]) == 0xa9be4ff4  # al::stopBgm(IUseAudioKeeper*, const char*, int)

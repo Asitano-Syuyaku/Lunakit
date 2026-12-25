@@ -261,7 +261,7 @@ HkTrampoline StageSceneInitHook = [](TrampolineStatic(), StageScene* thisPtr, al
     LK_SCOPE(StageSceneInitHook);
     const auto reloadSnap = CategoryReloadScene::captureStageInit();
     orig(thisPtr, initInfo);
-    CategoryReloadScene::recordStageEntrance(reloadSnap);
+    CategoryReloadScene::recordStageEntrance(thisPtr, reloadSnap);
     if (auto* win = DevGuiManager::instance()->getWindow<WindowStagePause>(windowNameStagePause))
         win->onStageSceneInit();
     thisPtr->mStatePause = new StageSceneStateStagePause("StagePause", thisPtr, thisPtr->mAudioSystemPauseController);
@@ -296,7 +296,7 @@ HkTrampoline construct130 = [](TrampolineStatic(), StageScene* scene) -> StageSc
 HkTrampoline init130 = [](TrampolineStatic(), StageScene* scene, al::SceneInitInfo* info) -> void {
     const auto reloadSnap = CategoryReloadScene::captureStageInit();
     orig(scene, info);
-    CategoryReloadScene::recordStageEntrance(reloadSnap);
+    CategoryReloadScene::recordStageEntrance(scene, reloadSnap);
     if (tail130(scene))
         return;
     owner130 = nullptr;

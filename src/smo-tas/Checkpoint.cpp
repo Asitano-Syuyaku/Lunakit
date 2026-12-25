@@ -33,6 +33,7 @@
 #include "compat/Layout.h"
 #include "compat/PatchSites.h"
 #include "devgui/DevGuiManager.h"
+#include "helpers/FallRescue.h"
 #include "helpers/GetHelper.h"
 #include "helpers/PlayerHelper.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
@@ -137,6 +138,7 @@ struct ShopTalkState {
     u8 shown[maxMoonNum];
 
     void read(GameDataFile* file) {
+        count = 0;
         auto* data = field<unsigned char*>(file, layout->GameDataFile_mShopTalkData);
         if (!data)
             return;
@@ -747,6 +749,7 @@ const char* saveError(const u8* data) {
 struct STAS::Snapshot {
     SceneEntry entry;
     Temporary temporary;
+    FallRescue::SavedPoses rescue;
     struct {
         // Preserve the original bit patterns, even for non-finite floats.
         u8 hands[0x18], spine[0x10];
@@ -843,7 +846,7 @@ const char* STAS::Snapshot::entryError() const {
         return "checkpoint";
     if (strcmp(entry.restart.value, current.restart.value))
         return "restart";
-    if (entry.shopStatus != current.shopStatus)
+    if ((sceneStart ? entry.shopStatus : 0) != current.shopStatus)
         return "shop-status";
     return nullptr;
 }
@@ -1077,6 +1080,9 @@ bool STAS::captureCheckpoint(bool first) {
             mCheckpoints.discardNewest(&history);
             return fail("no-player-state");
         }
+        // Mid-scene playback skips the entrance event and starts with live dialogue flags.
+        s.entry.shopTalk.read(file);
+        s.rescue = FallRescue::savePoses(player);
         s.position = al::getTrans(player);
         s.rotation = al::getQuat(player);
         s.velocity = al::getVelocity(player);
@@ -1248,6 +1254,8 @@ bool STAS::restorePlayback() {
         s.pads[i].write(pads[i], pairs[i]);
     }
     s.talk.write(s.file);
+    if (!s.sceneStart)
+        FallRescue::restorePoses(tryGetPlayerActorHakoniwa(), s.rescue);
     // Record the old high-water mark once per restore, not once per tick.
     // A bad replay must not extend the trusted part of the route.
     if (!hasRewindDivergence() && mCurFrame > mRecordedThrough)
@@ -1410,15 +1418,20 @@ bool STAS::installCheckpointHooks(bool v130) {
     return true;
 }
 
-bool STAS::canRestartScene() {
-    if (!isRunning() || rewinding() || mCurFrame < 0)
+bool STAS::canRestartScene(bool allowSeek) {
+    if (!isRunning() || (rewinding() && !(allowSeek && seeking())) || mCurFrame < 0)
         return false;
-    return mCheckpoints.atOrBefore(static_cast<u32>(mCurFrame)) != nullptr;
+    const auto limit = mExpectedFrame >= 0 && mCurFrame >= mExpectedFrame ? mExpectedFrame - 1 : mCurFrame;
+    return limit >= 0 && mCheckpoints.atOrBefore(static_cast<u32>(limit)) != nullptr;
 }
 
-void STAS::restartScene() {
-    if (!canRestartScene())
+void STAS::restartScene(bool allowSeek) {
+    if (!canRestartScene(allowSeek))
         return Logger::log("Restart scene: no checkpoint for the current scene\n");
+    // A fall during seek must replay the same restart as the original fall.
+    // Release the seek before rewindTo, which rejects overlapping requests.
+    if (seeking())
+        cancelRewind();
     // Don't jump into a later original scene that this replay never entered.
     const auto limit = mExpectedFrame >= 0 && mCurFrame >= mExpectedFrame ? mExpectedFrame - 1 : mCurFrame;
     const u32 frame = mCheckpoints.atOrBefore(static_cast<u32>(limit))->frame;

@@ -13,6 +13,7 @@ struct Layout {
     uint32_t StageScene_mGameDataHolder;
     uint32_t StageScene_mStageSceneLayout;
     uint32_t StageScene_transitionNerve;
+    uint32_t StageScene_mShoppingWatcherGroup;
     uint32_t StageScene_mAudioSystemPauseController;
     uint32_t StageSceneStatePauseMenu_mStateOption;
     uint32_t StageSceneStatePauseMenu_mGameDataHolderAccessor;
@@ -104,6 +105,8 @@ constexpr Layout Layout::make(bool v130) {
         .StageScene_mGameDataHolder = v130 ? 0x2e0u : 0x2d0u, // N1:5 実機済み
         .StageScene_mStageSceneLayout = v130 ? 0x308u : 0x2f8u, // N1:6 実機未
         .StageScene_transitionNerve = v130 ? 0x3d0u : 0x3b8u, // N1:7 実機未
+        // StageScene::init stores the group before placing SceneWatchObjList/ShoppingWatcher.
+        .StageScene_mShoppingWatcherGroup = v130 ? 0x390u : 0x380u,
         .StageScene_mAudioSystemPauseController = v130 ? 0x3d8u : 0x3c0u, // N1:8 実機済み
         .StageSceneStatePauseMenu_mStateOption = v130 ? 0x78u : 0x70u, // N1:10 実機未
         .StageSceneStatePauseMenu_mGameDataHolderAccessor = v130 ? 0xb0u : 0xa8u, // N1:11 実機未

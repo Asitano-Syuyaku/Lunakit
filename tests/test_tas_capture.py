@@ -181,7 +181,16 @@ template<class T>T& field(al::PadGyroAddon* g,unsigned){return g->enabled;}
 struct Temporary{u8 banks[2*3*64*256];} atStart;
 std::atomic<bool> seedPending=false;
 struct TalkState{void read(GameDataFile*){}void write(GameDataFile*)const{}};
-struct SceneEntry{struct Text{const char* value="Stage";} stage,start,placement,checkpoint,restart,sourceStage;
+namespace FallRescue {
+struct SavedPoses {};
+SavedPoses savePoses(PlayerActorHakoniwa*){return {};}
+void restorePoses(PlayerActorHakoniwa*, SavedPoses){}
+}
+struct ShopTalk {
+    int shown=1;
+    void read(GameDataFile*) { shown=7; }
+};
+struct SceneEntry{ShopTalk shopTalk;struct Text{const char* value="Stage";} stage,start,placement,checkpoint,restart,sourceStage;
     int scenario=1,nextWorld=2,home=2,shopStatus=0;bool warp=false,hole=false,request=true,miss=false;
     bool hasSeed=false,seedApplied=false,hasBgm=false,shopBgm=false,anyBgm=false;u32 seed[4]{};} current;
 void samplePlayerDetail(al::LiveActor*,sead::Vector3f&,const char*&){}
@@ -275,7 +284,7 @@ struct STAS {
     bool isRunning(){return !mReloading;}
     bool rewinding(){return mReloading || (mFinishTasks & (Seek|Kill));}
     bool mRestartKeepsSpeed=false;
-    bool canRestartScene();void restartScene();
+    bool canRestartScene(bool=false);void restartScene(bool=false);
     void rewindTo(u32 frame){mTarget=frame;}
     bool isSeparatePlayScene(){return true;}
     bool waitingForPlacement(){return false;}
@@ -293,7 +302,7 @@ struct STAS {
 ''' + between(source, "const char* saveError(", "} // namespace") + between(
     source, "struct STAS::Snapshot", "bool STAS::restoreGame(") + between(
     source, "bool STAS::restorePlayback()", "bool STAS::installCheckpointHooks") + source[
-    source.index("bool STAS::canRestartScene()"):] + "\n".join(
+    source.index("bool STAS::canRestartScene("):] + "\n".join(
         method(signature) for signature in ["void STAS::stageInitialized(", "bool STAS::resolvePendingStart(",
             "void STAS::beginSeek()", "void STAS::cancelRewind()", "void STAS::exeUpdate()"]) + r'''
 
@@ -409,6 +418,11 @@ void historyBoundary(){
     assert(!t.captureCheckpoint(true));
     t.restartScene();
     assert(t.mTarget==4058 && t.mRecordedThrough==11161);
+    t.beginSeek();
+    assert(!t.canRestartScene() && t.canRestartScene(true));
+    t.mTarget=12000;
+    t.restartScene(true);
+    assert(!t.seeking() && t.mTarget==4058);
     for(int error:{1,2,0}){
         resume();
         finish(4058);
@@ -615,7 +629,9 @@ int main(){
     holder.busy=true;assert(!t.selectCheckpoint() && Logger::last.find("save-busy")!=std::string::npos);
     holder.busy=false;assert(t.selectCheckpoint() && !t.mResume->frame && t.mResume->state.random[3]==4);
     auto& pose=t.mResume->state;assert(playerReads==1 && pose.position.x==10 && pose.rotation==20 && pose.velocity.x==30 && pose.health==2);
+    assert(pose.entry.shopTalk.shown==7);
     t.mTarget=3900;assert(t.selectCheckpoint() && t.mResume->frame==3900);
+    assert(t.mResume->state.entry.shopTalk.shown==1);
     auto& arrival=t.mResume->state.entry;
     arrival.warp=true;assert(t.selectCheckpoint() && t.mResume->frame==3900);
     world=3;assert(t.selectCheckpoint() && t.mResume->frame==3800);

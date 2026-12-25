@@ -177,6 +177,9 @@ bool rescue(Actor* body, bool actorOwnDeath = false) {
     }
     if (reload.phase == Reload::Failed)
         return false;
+    // Do not swallow even one death check when a restart is unavailable.
+    if (auto* tas = STAS::instance(); tas && tas->isRunning() && !tas->canRestartScene(true))
+        return false;
 
     reload = {};
     reload.phase = Reload::Requested;
@@ -236,6 +239,17 @@ void recordGround(Player* player, Actor* body) {
         history.ground = pose;
 }
 } // namespace
+
+SavedPoses savePoses(Player* player) {
+    // A mid-scene checkpoint restores Mario only. Never reuse a capture's ground.
+    const Pose entry = history.player == player ? history.entry : Pose{};
+    const Pose ground = history.player == player && history.body == player ? history.ground : Pose{};
+    return {entry.pos, ground.pos, entry.rot, ground.rot};
+}
+
+void restorePoses(Player* player, const SavedPoses& poses) {
+    history = {player, player, {poses.entry, poses.entryRot}, {poses.ground, poses.groundRot}};
+}
 
 bool install() {
     const auto actor = reinterpret_cast<uintptr_t>(actorArea);
@@ -318,26 +332,8 @@ void end(al::Scene* scene) {
             reload = {};
         return;
     }
-    if (reload.phase == Reload::Requested) {
-        auto* holder = tryGetGameDataHolder();
-        if (!holder || holder->mIsStageChanging) {
-            reload = {};
-            return;
-        }
-        // Reloading under a running script would desync it. Restart the script from
-        // this scene's entry, like the Reload Scene hotkey.
-        if (auto* tas = STAS::instance(); tas && tas->isRunning()) {
-            reload.phase = Reload::Failed;
-            if (tas->canRestartScene())
-                tas->restartScene();
-            return;
-        }
-        reload.phase = Reload::Loading;
-        reload.remaining = 90;
-        if (!CategoryReloadScene::tryReloadAtEntrance(static_cast<StageScene*>(scene)))
-            reload.phase = Reload::Failed;
+    if (reload.phase == Reload::Requested)
         return;
-    }
     auto* player = history.player;
     if (!alive(player))
         return;
@@ -366,5 +362,26 @@ void end(al::Scene* scene) {
     }
     if (place == Place::Ground && !rescued && !lethalFloor && !rs::isPlayerBinding(player))
         recordGround(player, body);
+}
+
+// Finish observation and the TAS frame before killing the scene or releasing motion.
+void finishReload(al::Scene* scene) {
+    if (reload.phase != Reload::Requested)
+        return;
+    auto* holder = tryGetGameDataHolder();
+    if (tryGetStageScene() != scene || !holder || holder->mIsStageChanging || holder->mIsStageEnding) {
+        reload.phase = Reload::Failed;
+        return;
+    }
+    if (auto* tas = STAS::instance(); tas && tas->isRunning()) {
+        reload.phase = Reload::Failed;
+        if (tas->canRestartScene(true))
+            tas->restartScene(true);
+        return;
+    }
+    reload.phase = Reload::Loading;
+    reload.remaining = 90;
+    if (!CategoryReloadScene::tryReloadAtEntrance(static_cast<StageScene*>(scene)))
+        reload.phase = Reload::Failed;
 }
 } // namespace FallRescue

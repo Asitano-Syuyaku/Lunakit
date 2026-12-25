@@ -82,10 +82,15 @@ struct NerveStateBase {
     NerveKeeper* getNerveKeeper() const { return keeper; }
 };
 struct IUseAudioKeeper {};
+struct LiveActorGroup { int mActorCount; void** mActors; };
 struct Scene : IUseAudioKeeper {
     unsigned char raw[0x4f0]{};
     NerveKeeper* keeper = nullptr;
     int killCount = 0;
+    int mArraySize = 10;
+    bool entries[10]{};
+    bool* mSceneObjArray = entries;
+    Scene* getSceneObjHolder() { return this; }
     virtual ~Scene() = default;
     NerveKeeper* getNerveKeeper() const { return keeper; }
     void kill() { ++killCount; log.push_back("kill"); }
@@ -118,7 +123,10 @@ struct ChangeStageInfo {
 };
 struct GameDataHolder {
     unsigned char raw[0x300]{};
-    bool mIsStageChanging = false;
+    bool mIsStageChanging = false, mIsStageEnding = false;
+    GameDataFile* mNextFile = nullptr;
+    int slot = 1;
+    int getPlayingFileId() const { return slot; }
     GameDataFile* file = nullptr;
     int changeNextCount = 0;
     std::string lastChangeId;
@@ -157,6 +165,8 @@ void placeAfterReload(PlayerActorHakoniwa*, const sead::Vector3f&, const sead::Q
 }
 struct STAS {
     bool mRestartKeepsSpeed = false;
+    bool running = true;
+    bool isRunning() const { return running; }
     bool canRestart = false;
     bool isRewinding = false;
     int restarts = 0;
@@ -207,6 +217,15 @@ int main() {
             const auto off = compat::isV130() ? site.offset130 : site.offset100;
             const auto orig = compat::isV130() ? site.original130 : site.original100;
             memcpy(image + off, &orig, 4);
+            // A correct prologue alone must not authorize an unrelated audio function.
+            assert(!compat::verifiedMainFunction(line));
+            const unsigned branchWords[] = {11, 16, 7, 3, 4, 15, 17};
+            const unsigned dest100[] = {0x809da0,0x8b00,0x9e2260,0x81970c,0x9edae8,0x819ff4,0x819c68};
+            const unsigned dest130[] = {0x57a510,0x7800,0x75b260,0x58f1a0,0x769330,0x58fae0,0x58f730};
+            const auto pc = off + branchWords[line-117] * 4;
+            const auto dest = (compat::isV130() ? dest130 : dest100)[line-117];
+            const uint32_t op = (line <= 119 ? 0x94000000 : 0x14000000) | (((dest-pc)/4) & 0x3ffffff);
+            memcpy(image + pc, &op, 4);
             assert(compat::verifiedMainFunction(line) == uintptr_t(image) + off);
             uint32_t bad = orig ^ 1u;
             memcpy(image + off, &bad, 4);
@@ -294,6 +313,7 @@ int main() {
         assert(layout != nullptr);
 
         StageScene scene;
+        scene.mSceneObjArray[9] = true;
         al::Sequence seq;
         GameDataHolder holder;
         GameDataFile file;
@@ -333,14 +353,14 @@ int main() {
         edit::field<bool>(&file, layout->GameDataFile_mIsWarpCheckpoint) = false;
         edit::field<bool>(&file, layout->GameDataFile_mMissRestart) = false;
         *reinterpret_cast<int32_t*>(seqInfo + 8) = 0;
-        CategoryReloadScene::recordStageEntrance(CategoryReloadScene::captureStageInit());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
 
         // 2. Simulate buying a Moon in the Shop: mPlayerStartId becomes "obj1234", mShopStatus = 1.
         edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId).format("%s", "obj1234");
         *reinterpret_cast<int32_t*>(seqInfo + 8) = 1;
         auto snapShop = CategoryReloadScene::captureStageInit();
         *reinterpret_cast<int32_t*>(seqInfo + 8) = 0; // StageScene::init resets mShopStatus
-        CategoryReloadScene::recordStageEntrance(snapShop);
+        CategoryReloadScene::recordStageEntrance(&scene, snapShop);
 
         // Also dirty RestartArea and boss/shop flags.
         edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mRestartPoint).format("%s", "obj999");
@@ -400,7 +420,7 @@ int main() {
         assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mRestartPoint).cstr(), "") == 0);
         assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mCheckpointName).cstr(), "") == 0);
         // Simulate reloaded scene init; entrance must remain "start".
-        CategoryReloadScene::recordStageEntrance(CategoryReloadScene::captureStageInit());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
 
         // 6. Unverified audio functions degrade gracefully without crashing.
         al::log.clear();
@@ -408,7 +428,7 @@ int main() {
         assert(CategoryReloadScene::tryReloadAtEntrance(&scene));
         assert(al::log == std::vector<std::string>({"resume:0", "endPausePadRumble", "kill"}));
         gAllowAudioFns = true;
-        CategoryReloadScene::recordStageEntrance(CategoryReloadScene::captureStageInit());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
 
         // 7. Checkpoint warp + multiple consecutive reloads preserve checkpoint entrance.
         GameDataFunction::currentStage = "SandWorldHomeStage";
@@ -417,14 +437,14 @@ int main() {
         edit::field<bool>(&file, layout->GameDataFile_mIsWarpCheckpoint) = true;
         auto snapWarp = CategoryReloadScene::captureStageInit();
         edit::field<bool>(&file, layout->GameDataFile_mIsWarpCheckpoint) = false;
-        CategoryReloadScene::recordStageEntrance(snapWarp);
+        CategoryReloadScene::recordStageEntrance(&scene, snapWarp);
         assert(CategoryReloadScene::tryReloadAtEntrance(&scene));
-        CategoryReloadScene::recordStageEntrance(CategoryReloadScene::captureStageInit());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
         edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mRestartPoint).format("%s", "ra_later");
         assert(CategoryReloadScene::tryReloadAtEntrance(&scene));
         assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mCheckpointName).cstr(), "flag_inv") == 0);
         assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mRestartPoint).cstr(), "") == 0);
-        CategoryReloadScene::recordStageEntrance(CategoryReloadScene::captureStageInit());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
 
         // 8. Reload At Position: refuses during Skip/Pause and when mIsStageChanging; otherwise
         //    calls changeNextStage("start"), runs full audio reset, kills immediately, and keeps entrance.
@@ -451,11 +471,47 @@ int main() {
         edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId).format("%s", "start");
         edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mCheckpointName).format("%s", "");
         holder.mIsStageChanging = false;
-        CategoryReloadScene::recordStageEntrance(CategoryReloadScene::captureStageInit());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
         // Disable Reload At Position and reload at entrance -> still restores flag_inv!
         cat.mIsLoadPos = false;
         assert(cat.tryReload());
         assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mCheckpointName).cstr(), "flag_inv") == 0);
+
+        assert(cat.reloadStageForPos == -1);
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
+        al::log.clear();
+        holder.mIsStageEnding = true;
+        assert(!cat.tryReload() && al::log.empty());
+        holder.mIsStageEnding = false;
+        holder.mIsStageChanging = true;
+        assert(!cat.tryReload() && al::log.empty());
+        holder.mIsStageChanging = false;
+        // A different slot can reuse the same file address and stage.
+        holder.slot = 2;
+        auto& id = edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId);
+        id.format("%s", "obj74");
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
+        // A real door and a status-zero costume return can both use obj IDs.
+        alignas(8) unsigned char watcher[0x140]{};
+        edit::field<const char*>(watcher, 0x128) = "obj88";
+        void* actors[] = {watcher};
+        al::LiveActorGroup group{1, actors};
+        edit::field<al::LiveActorGroup*>(&scene, layout->StageScene_mShoppingWatcherGroup) = &group;
+        id.format("%s", "obj75");
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
+        id.format("%s", "obj88");
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
+        id.format("%s", "later");
+        scene.mSceneObjArray[9] = false;
+        assert(cat.tryReload() && !strcmp(id.cstr(), "obj75"));
+        for (const auto& call : al::log) assert(call != "stopCollectBgm:0");
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
+        id.format("%s", "");
+        edit::field<bool>(&file, layout->GameDataFile_mIsWarpCheckpoint) = true;
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
+        id.format("%s", "changed");
+        assert(cat.tryReload() && !*id.cstr());
+        CategoryReloadScene::recordStageEntrance(&scene, CategoryReloadScene::captureStageInit());
 
         // 9. While TAS is running, tryReload() delegates to STAS::restartScene() (never full reset).
         STAS tas;
@@ -463,6 +519,10 @@ int main() {
         STAS::inst = &tas;
         al::log.clear();
         assert(cat.tryReload() && tas.restarts == 1 && al::log.empty());
+        tas.canRestart = false;
+        assert(!cat.tryReload() && al::log.empty());
+        tas.isRewinding = false;
+        assert(!cat.tryReload() && al::log.empty());
         STAS::inst = nullptr;
     }
     return 0;

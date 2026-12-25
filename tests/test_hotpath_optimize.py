@@ -279,6 +279,10 @@ int main() {
     for (u32 b = 0; b < 65536u; ++b) {
         assert(static_cast<u64>(convertButtonsSTASToSead(b)) == convertReference(b));
     }
+    for (int bit = 16; bit < 64; ++bit) {
+        const u64 mixed = (1ull << bit) | 0x8401;
+        assert(static_cast<u64>(convertButtonsSTASToSead(mixed)) == convertReference(mixed));
+    }
     assert(static_cast<u64>(convertButtonsSTASToSead(0xffff000000000000ull)) == 0);
     assert(static_cast<u64>(convertButtonsSTASToSead(0xffffffffffffffffull)) == convertReference(0xffffu));
 
@@ -317,6 +321,11 @@ int main() {
     // Different buffer with identical string still hits cache with 1 strcmp (not 14).
     char dynKey[] = "WindowB";
     assert(mgr.getWindow<WinB>(dynKey) == &winB && gStrCmpCount == 1);
+    WinB second{"Second"};
+    mgr.mWindows.items.push_back(&second);
+    assert(mgr.getWindow<WinB>("Second") == &second);
+    assert(mgr.getWindow<WinB>("Missing") == nullptr);
+    assert(mgr.getWindow<WinB>(keyB) == &winB);
     // Distinct manager instance never reuses another manager's pointer.
     DevGuiManagerTest otherMgr;
     assert(otherMgr.getWindow<WinB>(keyB) == nullptr);
@@ -335,6 +344,13 @@ int main() {
     InputHelper::updatePadState();
     assert(InputHelper::selectedPort == 0x20 && InputHelper::hasControllerState);
     assert(nn::hid::styleCalls0 == 1 && nn::hid::styleCalls20 == 1 && nn::hid::stateReads == 1);
+
+    nn::hid::port20Style = 0;
+    InputHelper::updatePadState();
+    assert(!InputHelper::hasControllerState && nn::hid::stateReads == 1);
+    nn::hid::port0Style = 1ull << static_cast<u64>(nn::hid::NpadStyleTag::NpadStyleJoyDual);
+    InputHelper::updatePadState();
+    assert(InputHelper::selectedPort == 0 && InputHelper::hasControllerState && nn::hid::stateReads == 2);
 
     // Test 4: HomeMenuPrims squared-distance culling exact equivalence
     int poseDummy = 1;

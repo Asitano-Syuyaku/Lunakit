@@ -7,8 +7,10 @@
 
 #include "al/Library/LiveActor/ActorMovementFunction.h"
 #include "al/Library/LiveActor/ActorPoseUtil.h"
+#include "al/Library/LiveActor/LiveActorGroup.h"
 #include "al/Library/Nerve/NerveKeeper.h"
 #include "al/Library/Nerve/NerveStateCtrl.h"
+#include "al/Library/Scene/SceneObjHolder.h"
 #include "al/Library/Scene/SceneUtil.h"
 
 #include "game/MapObj/ChangeStageInfo.h"
@@ -43,6 +45,7 @@ enum : unsigned {
 
 struct SavedEntrance {
     GameDataFile* file = nullptr;
+    int slot = -1;
     bool valid = false;
     char stage[128]{};
     char startId[128]{};
@@ -69,7 +72,10 @@ Fn* verifiedGameFn(unsigned l2Line) {
 }
 
 bool canReloadScene(StageScene* scene) {
-    if (!scene || !scene->getNerveKeeper() || !scene->getNerveKeeper()->mStateCtrl)
+    auto* holder = tryGetGameDataHolder();
+    if (!holder || !holder->getGameDataFile() || holder->mNextFile || holder->mIsStageChanging || holder->mIsStageEnding)
+        return false;
+    if (!scene || tryGetStageScene() != scene || !scene->getNerveKeeper() || !scene->getNerveKeeper()->mStateCtrl)
         return false;
 
     al::NerveKeeper* sceneNerveKeeper = scene->getNerveKeeper();
@@ -116,6 +122,23 @@ bool canReloadScene(StageScene* scene) {
     return true;
 }
 
+bool isShopEntrance(StageScene* scene, const char* startId) {
+    if (!*startId)
+        return false;
+    auto* group = edit::field<al::LiveActorGroup*>(scene, edit::layout->StageScene_mShoppingWatcherGroup);
+    if (!group || !group->mActors)
+        return false;
+    for (int i = 0; i < group->mActorCount; ++i) {
+        auto* watcher = group->mActors[i];
+        // ShoppingWatcher::init registers its placement string (+0x120, data +0x128)
+        // as a player start on both versions. Other actors also use "obj..." IDs.
+        const char* id = watcher ? edit::field<const char*>(watcher, 0x128) : nullptr;
+        if (id && !strcmp(id, startId))
+            return true;
+    }
+    return false;
+}
+
 void resetAudioAndSceneState(StageScene* scene, bool restoreEntrance) {
     const compat::Layout* layout = compat::selectLayout();
     if (!layout || !scene)
@@ -128,8 +151,12 @@ void resetAudioAndSceneState(StageScene* scene, bool restoreEntrance) {
     al::endPausePadRumble(scene);
 
     // 2. Stop CollectBgm (music list) immediately and re-enable BGM situation changes.
-    if (auto* stopCollect = verifiedGameFn<void(al::Scene*, int)>(L2StopCollectBgm))
-        stopCollect(scene, 0);
+    // 1.0.0 rs::stopCollectBgm dereferences scene object 9 unconditionally.
+    auto* objects = scene->getSceneObjHolder();
+    if (objects && objects->mArraySize > 9 && objects->mSceneObjArray && objects->mSceneObjArray[9]) {
+        if (auto* stopCollect = verifiedGameFn<void(al::Scene*, int)>(L2StopCollectBgm))
+            stopCollect(scene, 0);
+    }
 
     al::Sequence* seq = tryGetSequence();
     void* sceneAudio = edit::field<void*>(scene, layout->Scene_mAudioDirector);
@@ -181,7 +208,8 @@ void resetAudioAndSceneState(StageScene* scene, bool restoreEntrance) {
     edit::field<bool>(file, layout->GameDataFile_mMissRestart) = false;
 
     const char* stage = GameDataFunction::getCurrentStageName(holder);
-    if (sSavedEntrance.valid && sSavedEntrance.file == file && stage && strcmp(sSavedEntrance.stage, stage) == 0) {
+    if (sSavedEntrance.valid && sSavedEntrance.file == file && sSavedEntrance.slot == holder->getPlayingFileId() &&
+        stage && strcmp(sSavedEntrance.stage, stage) == 0) {
         edit::field<sead::FixedSafeString<128>>(file, layout->GameDataFile_mPlayerStartId)
             .format("%s", sSavedEntrance.startId);
         edit::field<sead::FixedSafeString<128>>(file, layout->GameDataFile_mCheckpointName)
@@ -217,10 +245,12 @@ CategoryReloadScene::StageInitSnapshot CategoryReloadScene::captureStageInit() {
     return snap;
 }
 
-void CategoryReloadScene::recordStageEntrance(const StageInitSnapshot& snap) {
+void CategoryReloadScene::recordStageEntrance(StageScene* scene, const StageInitSnapshot& snap) {
     const bool fromReload = sReloadPending.exchange(false, std::memory_order_acq_rel);
-    if (!snap.valid)
+    if (!snap.valid) {
+        sSavedEntrance = {};
         return;
+    }
 
     GameDataHolder* holder = tryGetGameDataHolder();
     GameDataFile* file = holder ? holder->getGameDataFile() : nullptr;
@@ -230,19 +260,20 @@ void CategoryReloadScene::recordStageEntrance(const StageInitSnapshot& snap) {
     }
 
     const char* stage = GameDataFunction::getCurrentStageName(holder);
-    if (!stage || !*stage)
+    if (!stage || !*stage) {
+        sSavedEntrance = {};
         return;
+    }
 
     const bool sameStage =
-        sSavedEntrance.valid && sSavedEntrance.file == file && strcmp(sSavedEntrance.stage, stage) == 0;
-    const bool isShopOrCloset = snap.shopStatus != 0 || strcmp(snap.startId, "ClosetStart") == 0;
-    // ShoppingWatcher registers its PlacementId string ("obj...") as its ChangeStageId
-    // for both shop Moon buys and costume changes (mShopStatus == 0 for Wear).
-    const bool isSameStageShopObj =
-        sameStage && !snap.isWarpCheckpoint && !snap.isMissRestart && strncmp(snap.startId, "obj", 3) == 0;
+        sSavedEntrance.valid && sSavedEntrance.file == file && sSavedEntrance.slot == holder->getPlayingFileId() &&
+        strcmp(sSavedEntrance.stage, stage) == 0;
+    const bool isShopOrCloset = snap.shopStatus != 0 || !strcmp(snap.startId, "ClosetStart") ||
+                                (!snap.isWarpCheckpoint && !snap.isMissRestart && isShopEntrance(scene, snap.startId));
 
     if (!sameStage) {
         sSavedEntrance.file = file;
+        sSavedEntrance.slot = holder->getPlayingFileId();
         copyText(sSavedEntrance.stage, stage);
         copyText(sSavedEntrance.startId, isShopOrCloset ? "" : snap.startId);
         copyText(sSavedEntrance.checkpoint, snap.isWarpCheckpoint ? snap.checkpoint : "");
@@ -250,10 +281,11 @@ void CategoryReloadScene::recordStageEntrance(const StageInitSnapshot& snap) {
         return;
     }
 
-    if (fromReload || isShopOrCloset || isSameStageShopObj || snap.isMissRestart)
+    if (fromReload || isShopOrCloset || snap.isMissRestart)
         return;
 
     if (snap.isWarpCheckpoint) {
+        copyText(sSavedEntrance.startId, snap.startId);
         copyText(sSavedEntrance.checkpoint, snap.checkpoint);
         return;
     }
@@ -272,6 +304,10 @@ void CategoryReloadScene::updateCat() {
 
     // stage reload code if position reloading is enabled (has to run in a constant loop)
     if (reloadStageForPos != -1) {
+        if (auto* tas = STAS::instance(); tas && (tas->isRunning() || tas->rewinding())) {
+            reloadStageForPos = -1;
+            return;
+        }
         reloadStageForPos++;
         if (reloadStageForPos == PlayerHelper::ReloadPlacementFrame) {
             PlayerHelper::placeAfterReload(player, reloadStageTrans, reloadStageQuat, sead::Vector3f::zero);
@@ -287,7 +323,9 @@ void CategoryReloadScene::hotkeyFunc() {
 bool CategoryReloadScene::tryReload() {
     // While a TAS plays, reloading restarts the TAS from the start of this scene
     // (its checkpoint) instead of reloading under the running script.
-    if (auto* tas = STAS::instance(); tas && tas->canRestartScene()) {
+    if (auto* tas = STAS::instance(); tas && (tas->isRunning() || tas->rewinding())) {
+        if (!tas->canRestartScene())
+            return false;
         tas->restartScene();
         return tas->rewinding();
     }
@@ -301,12 +339,15 @@ bool CategoryReloadScene::tryReload() {
 
     // reload stage at entrance if position reloading is disabled
     if (!mIsLoadPos) {
-        return tryReloadAtEntrance(stageScene);
+        if (!tryReloadAtEntrance(stageScene))
+            return false;
+        reloadStageForPos = -1;
+        return true;
     }
 
     // reload stage at current position if position reloading is enabled
     if (mIsLoadPos) {
-        if (!canReloadScene(stageScene) || holder->mIsStageChanging)
+        if (!canReloadScene(stageScene))
             return false;
         reloadStageForPos = 0;
         reloadStageTrans = al::getTrans(player);
@@ -354,7 +395,7 @@ void CategoryReloadScene::updateCatDisplay() {
     // draw checkbox to enable/disable position reloading
     ImGui::Checkbox("Reload At Position", &mIsLoadPos);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Reloads the scene at the position\nyou are currently at\n(will \"break\" reload if disabled again)");
+        ImGui::SetTooltip("Reloads the scene at the position\nyou are currently at");
 
     if (auto* tas = STAS::instance()) {
         ImGui::Checkbox("Keep TAS Speed", &tas->mRestartKeepsSpeed);

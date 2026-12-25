@@ -188,7 +188,28 @@ uintptr_t verifiedMainFunction(unsigned l2Line, GameVersion version) {
     if (!offset || offset % 4 || offset + 4 > text.size())
         return 0;
     const uintptr_t addr = text.start() + offset;
-    return *reinterpret_cast<const uint32_t*>(addr) == expected ? addr : 0;
+    if (*reinterpret_cast<const uint32_t*>(addr) != expected)
+        return 0;
+    // procForRestart and stopAllSound share even their first four instructions.
+    // Check a call or tail branch to a distinctive callee in each audio helper.
+    struct Branch { unsigned word, v100, v130; };
+    static constexpr Branch audio[] = {
+        {11, 0x94200ac7, 0x9415d25d}, // stopAllSound
+        {16, 0x940005a3, 0x94000698}, // CollectBgmPlayer::stop
+        {7, 0x94076129, 0x9407834d},
+        {3, 0x14003e06, 0x140052e5},
+        {4, 0x14002de6, 0x14003820},
+        {15, 0x17ffd2cf, 0x17ffd2b5},
+        {17, 0x17ffd24c, 0x17ffd233},
+    };
+    if (l2Line >= 117 && l2Line <= 123) {
+        const auto& branch = audio[l2Line - 117];
+        if (offset + (branch.word + 1) * 4 > text.size() ||
+            reinterpret_cast<const uint32_t*>(addr)[branch.word] !=
+                (version == GameVersion::V130 ? branch.v130 : branch.v100))
+            return 0;
+    }
+    return addr;
 }
 
 bool replaceCalls(unsigned l2Line, std::span<const uintptr_t> callbacks, GameVersion version) {

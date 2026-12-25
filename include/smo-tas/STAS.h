@@ -73,8 +73,8 @@ public:
     bool advanceControllers();
     void rewindTo(u32 frame);
     // Back to the start of the current scene (latest checkpoint) and keep playing.
-    bool canRestartScene();
-    void restartScene();
+    bool canRestartScene(bool allowSeek = false);
+    void restartScene(bool allowSeek = false);
     // Reload Scene option: keep the script's unfinished speedup after a restart.
     bool mRestartKeepsSpeed = false;
     bool rewinding() const { return mReloading || (mFinishTasks & (Seek | Kill)); }

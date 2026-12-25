@@ -61,7 +61,7 @@ struct PlayerActorHakoniwa : al::LiveActor {
 } p;
 struct GameDataFile {} file;
 struct GameDataHolder {
-    bool mIsStageChanging{};
+    bool mIsStageChanging{}, mIsStageEnding{};
     GameDataFile* getGameDataFile() { return &file; }
 } holder;
 const char* stage="A";
@@ -89,8 +89,8 @@ struct STAS {
     bool isRunning() { return running; }
     bool rewinding() { return rewind; }
     bool seeking() { return seek; }
-    bool canRestartScene() { return restartable; }
-    void restartScene() { ++restarts; running=false; rewind=true; }
+    bool canRestartScene(bool allowSeek) { return running && (!rewind || (allowSeek && seek)) && restartable; }
+    void restartScene(bool allowSeek) { assert(canRestartScene(allowSeek)); ++restarts; running=false; rewind=true; seek=false; }
     bool isEndPending() { return false; }
     bool hasStartTasks() { return false; }
     static void followTeleport() { ++follows; }
@@ -133,10 +133,13 @@ uintptr_t mainFunction(unsigned line) {
     }
 }
 }
+namespace FallRescue {
+struct SavedPoses {sead::Vector3f entry, ground; sead::Quatf entryRot, groundRot;};
+}
 ''' + source + r'''
 using namespace FallRescue;
 void start() { assert(begin(&scene)); }
-void finish() { end(&scene); }
+void finish() { end(&scene); finishReload(&scene); }
 void tick() { start(); finish(); }
 int main() {
     assert(install());
@@ -205,13 +208,26 @@ int main() {
     tas->rewind=true; assert(!begin(&scene));
     tas->seek=true; p.pos.x=20; start(); assert(!marioArea(&p) && p.pos.x==10); finish();
     tas->rewind=tas->seek=false;
+    // Restore the checkpoint's last static ground after a mid-scene reload.
+    settings.rescuePlace=Place::Ground; grounded=true; p.pos.x=44; tick();
+    auto saved=savePoses(&p);
+    sceneInit(&scene); p.pos.x=88; tick();
+    grounded=false; restorePoses(&p,saved);
+    tas->rewind=tas->seek=true;
+    start(); assert(!marioArea(&p) && p.pos.x==44); finish();
+    tas->rewind=tas->seek=false;
     // Reload restarts the script instead of reloading under it.
     const int before=kills; settings.rescueReload=true; tas->restartable=true;
-    start(); assert(!marioArea(&p) && restarts==0); finish();
+    start(); assert(!marioArea(&p)); end(&scene);
+    assert(restarts==0 && kills==before);
+    finishReload(&scene);
     assert(restarts==1 && kills==before && !begin(&scene));
+    sceneInit(&scene); tas->running=tas->seek=true;
+    start(); assert(!marioArea(&p)); finish();
+    assert(restarts==2 && kills==before && !tas->seek);
     // No checkpoint: the TAS dies normally instead of being held alive.
     sceneInit(&scene); tas->running=true; tas->rewind=tas->restartable=false;
-    start(); assert(!marioArea(&p)); finish(); assert(restarts==1 && kills==before);
+    start(); assert(marioArea(&p)); finish(); assert(restarts==2 && kills==before);
     start(); assert(marioArea(&p)); finish();
 }
 '''

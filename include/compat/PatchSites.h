@@ -32,7 +32,7 @@ inline constexpr char moonRefreshOriginal[] = "///////////////////////";
                                 GameVersion version = gameVersion());
 // Address of a Reference row's function in the running main.
 [[nodiscard]] uintptr_t mainFunction(unsigned l2Line, GameVersion version = gameVersion());
-// Address of a Reference row's function only if its first instruction matches the verified word.
+// Address of a Reference row's function after checking its entry and any audio branch signature.
 [[nodiscard]] uintptr_t verifiedMainFunction(unsigned l2Line, GameVersion version = gameVersion());
 [[nodiscard]] bool expandStageScene130(GameVersion version = gameVersion());
 

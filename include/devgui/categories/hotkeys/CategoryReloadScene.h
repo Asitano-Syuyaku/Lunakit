@@ -32,7 +32,7 @@ public:
     static bool tryReloadAtEntranceForTas(StageScene* scene, bool stopShopBgm = false);
 
     static StageInitSnapshot captureStageInit();
-    static void recordStageEntrance(const StageInitSnapshot& snap);
+    static void recordStageEntrance(StageScene* scene, const StageInitSnapshot& snap);
 
 private:
     bool mIsLoadPos = false;
