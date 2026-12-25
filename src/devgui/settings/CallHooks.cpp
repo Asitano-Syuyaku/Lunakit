@@ -25,9 +25,14 @@ enum : unsigned {
 
     HackEndFirst = 97,
     TriggerHackEnd = HackEndFirst,
+
+    OceanWaveFirst = 124,
+    InitTick = OceanWaveFirst,
+    InitSeed,
 };
 
 bool captureNoclipReady;
+bool oceanWaveSeedReady;
 
 template <class Function>
 Function* game(unsigned line) {
@@ -89,6 +94,15 @@ bool damageMsg(const void* msg) {
 bool triggerHackEnd(const void* input) {
     return game<bool(const void*)>(TriggerHackEnd)(input) && !CaptureHelper::isHeld();
 }
+
+// al::RandomTextureKeeper has its own sead::Random, which decides the waves in Lake and Seaside.
+void initOceanWaveRandom(void* random) {
+    auto* settings = DevGuiManager::instance()->getSettings();
+    if (settings->fixOceanWaveSeed)
+        game<void(void*, unsigned)>(InitSeed)(random, settings->oceanWaveSeed);
+    else
+        game<void(void*)>(InitTick)(random);
+}
 }  // namespace
 
 bool installFirstVisitExit() {
@@ -111,4 +125,13 @@ bool installCaptureNoclip() {
 
 bool isCaptureNoclipReady() {
     return captureNoclipReady;
+}
+
+bool installOceanWaveSeed() {
+    const uintptr_t callbacks[] = {0, 0, address(initOceanWaveRandom)};
+    return oceanWaveSeedReady = compat::replaceCalls(OceanWaveFirst, callbacks);
+}
+
+bool isOceanWaveSeedReady() {
+    return oceanWaveSeedReady;
 }

@@ -12,3 +12,6 @@ bool installDemoSettings130();
 // ZL and ZR move a capture held by Noclip instead of ending it. Without this, Noclip ends captures.
 [[nodiscard]] bool installCaptureNoclip();
 bool isCaptureNoclipReady();
+// Seeds the ocean waves of the next stage load from the settings instead of the system tick.
+[[nodiscard]] bool installOceanWaveSeed();
+bool isOceanWaveSeedReady();

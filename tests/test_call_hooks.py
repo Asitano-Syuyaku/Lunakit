@@ -33,7 +33,7 @@ namespace compat { GameVersion version; GameVersion gameVersion() { return versi
 bool noDamageOn, held, rescue;
 namespace FallRescue { bool deadFloor(const void*, bool immune) { assert(immune == noDamageOn); return !immune && rescue; } }
 namespace CaptureHelper { bool isHeld() { return held; } }
-struct DevGuiSettings { bool getStateByName(std::string_view n) { assert(n == "No Damage"); return noDamageOn; } } settings;
+struct DevGuiSettings { bool fixOceanWaveSeed = false; unsigned oceanWaveSeed = 0; bool getStateByName(std::string_view n) { assert(n == "No Damage"); return noDamageOn; } } settings;
 struct DevGuiManager {
     static DevGuiManager* instance() { static DevGuiManager m; return &m; }
     DevGuiSettings* getSettings() { return &settings; }
@@ -51,7 +51,7 @@ uint32_t original(unsigned line) {
     return version == GameVersion::V130 ? s.original130 : s.original100;
 }
 uint32_t& word(unsigned line) { return *reinterpret_cast<uint32_t*>(image + offset(line)); }
-void fill() { for (unsigned i = 70; i <= 98; ++i) if (offset(i)) word(i) = original(i); }
+void fill() { for (unsigned i = 70; i <= 126; ++i) if (offset(i)) word(i) = original(i); }
 
 void install(bool (*installer)(), unsigned first, unsigned last, int calls) {
     fill();
@@ -66,11 +66,11 @@ void install(bool (*installer)(), unsigned first, unsigned last, int calls) {
         writes = 0;
         failAt = fail;
         assert(!installer());
-        for (unsigned i = 70; i <= 98; ++i) assert(!offset(i) || word(i) == original(i));
+        for (unsigned i = 70; i <= 126; ++i) assert(!offset(i) || word(i) == original(i));
     }
     writes = failAt = 0;
     assert(installer() && writes == calls);
-    for (unsigned i = 70; i <= 98; ++i) {
+    for (unsigned i = 70; i <= 126; ++i) {
         if (!offset(i)) continue;
         const bool patched = i >= first && i <= last && patchSites[i - 2].kind == Kind::Branch;
         assert(patched ? word(i) >> 26 == 0x25 && word(i) != original(i) : word(i) == original(i));
@@ -118,10 +118,23 @@ void behaviour() {
         held = bits & 2;
         assert(triggerHackEnd(0) == (answer && !held));
     }
+
+    jump(124, (void*)+[](unsigned* random) { *random = 1; });
+    jump(125, (void*)+[](unsigned* random, unsigned seed) { *random = seed; });
+    for (unsigned seed : {0u, 4473966u, 0xffffffffu}) {
+        unsigned random = 7;
+        settings.oceanWaveSeed = seed;
+        settings.fixOceanWaveSeed = false;
+        initOceanWaveRandom(&random);
+        assert(random == 1);
+        settings.fixOceanWaveSeed = true;
+        initOceanWaveRandom(&random);
+        assert(random == seed);
+    }
 }
 int main() {
     version = GameVersion::Unknown;
-    assert(!installFirstVisitExit() && !installNoDamageContacts() && !installCaptureNoclip() && !writes);
+    assert(!installFirstVisitExit() && !installNoDamageContacts() && !installCaptureNoclip() && !installOceanWaveSeed() && !writes);
     for (auto v : {GameVersion::V100, GameVersion::V130}) {
         version = v;
         const bool old = v == GameVersion::V100;
@@ -132,6 +145,10 @@ int main() {
         assert(!installCaptureNoclip() && !isCaptureNoclipReady());
         install(installCaptureNoclip, 97, 98, 1);
         assert(isCaptureNoclipReady());
+        assert(!isOceanWaveSeedReady());
+        install(installOceanWaveSeed, 124, 126, 1);
+        assert(isOceanWaveSeedReady());
+        oceanWaveSeedReady = false;
         assert(!mprotect(image, sizeof(image), PROT_READ | PROT_WRITE | PROT_EXEC));
         behaviour();
     }

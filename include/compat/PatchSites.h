@@ -19,7 +19,7 @@ struct PatchSite {
 
 // Indexed by L2 line minus 2. Zero offset means no fixed site in main.
 // Text has the same 24 original bytes on both versions, including NUL.
-extern const PatchSite patchSites[122];
+extern const PatchSite patchSites[125];
 inline constexpr char moonRefreshOriginal[] = "///////////////////////";
 
 // Boot only. Use Hakkun's trampoline installer separately for hooks needing orig.

@@ -69,6 +69,9 @@ public:
     RescuePlace rescuePlace = RescuePlace::Off;
     bool rescueReload = false;
     bool rescueDuringTas = false;
+    // The default seed makes the water surface flat and invisible.
+    bool fixOceanWaveSeed = false;
+    unsigned oceanWaveSeed = 4473966;
 
     using Key = SettingKey<defaults>;
 

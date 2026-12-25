@@ -15,6 +15,9 @@
 #include "devgui/categories/edit/CategoryOutfit.h"
 #include "devgui/categories/edit/CategorySpeed.h"
 #include "devgui/categories/edit/CategoryWarp.h"
+#include "devgui/savedata/DevGuiSaveData.h"
+#include "devgui/settings/DevGuiSettings.h"
+#include "devgui/settings/SettingsHooks.h"
 #include "imgui.h"
 
 namespace {
@@ -93,6 +96,42 @@ private:
     bool mPatchFailed = false;
 };
 
+class CategoryOcean : public CategoryBase {
+public:
+    using CategoryBase::CategoryBase;
+
+    void updateCatDisplay() override {
+        CategoryBase::updateCatDisplay();
+
+        if (!isOceanWaveSeedReady()) {
+            ImGui::TextUnformatted("The wave seed is not available.");
+            return;
+        }
+
+        auto* manager = DevGuiManager::instance();
+        auto* set = manager->getSettings();
+        bool changed = ImGui::Checkbox("Fix Wave Seed", &set->fixOceanWaveSeed);
+
+        // Keep a half-typed number out of a stage load.
+        if (!mIsEditing)
+            mSeed = set->oceanWaveSeed;
+        ImGui::InputScalar("Seed", ImGuiDataType_U32, &mSeed);
+        mIsEditing = ImGui::IsItemActive();
+        if (!mIsEditing && mSeed != set->oceanWaveSeed) {
+            set->oceanWaveSeed = mSeed;
+            changed = true;
+        }
+        ImGui::TextUnformatted("Applies from the next stage load.");
+
+        if (changed)
+            manager->getSaveData()->queueSaveWrite();
+    }
+
+private:
+    u32 mSeed = 0;
+    bool mIsEditing = false;
+};
+
 }  // namespace
 
 bool WindowEditor::growSeeds() {
@@ -108,6 +147,8 @@ WindowEditor::WindowEditor(DevGuiManager* parent, const char* winName, bool isAc
     createCategory<CategoryWarp>("Warp", "Save warp positions for player");
     createCategory<CategoryOutfit>("Outfit", "Change player's outfit quickly");
     createCategory<CategoryHomeShip>("Ship", "Edit Odyssey ship progression");
-    if (compat::isV100() || compat::isV130())
+    if (compat::isV100() || compat::isV130()) {
         createCategory<CategorySeeds>("Seeds", "Skip the growth timer for planted seeds");
+        createCategory<CategoryOcean>("Ocean", "Fix the random waves in Lake and Seaside");
+    }
 }

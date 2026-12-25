@@ -894,6 +894,7 @@ void installCallHooks() {
     bootLog("[LunaKit] first visit exit %s\n", installFirstVisitExit() ? "installed" : "skipped");
     bootLog("[LunaKit] No Damage contacts %s\n", installNoDamageContacts() ? "installed" : "skipped");
     bootLog("[LunaKit] capture Noclip %s\n", installCaptureNoclip() ? "installed" : "skipped");
+    bootLog("[LunaKit] ocean wave seed %s\n", installOceanWaveSeed() ? "installed" : "skipped");
 }
 
 void installGui130() {

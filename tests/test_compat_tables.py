@@ -17,7 +17,7 @@ for kind, fields, line in re.findall(r'\{Kind::(\w+), ([^}]+)\}, // L2:(\d+)', S
 
 class CompatTables(unittest.TestCase):
     def test_structure(self):
-        self.assertEqual(list(ROWS), list(range(2, 124)))
+        self.assertEqual(list(ROWS), list(range(2, 127)))
         self.assertEqual(len(TEXT), 24)
         stages = set()
         for line, (kind, fields) in ROWS.items():
@@ -70,7 +70,8 @@ class CompatTables(unittest.TestCase):
         for reference, lines, others in (
                 (70, range(73, 84), 0), (84, [90], 0), (85, [91], 0), (86, [92], 0),
                 (88, [93], 1), (89, [94, 95, 96], 0), (97, [98], 0),
-                (99, [107, *range(109, 117)], None), (101, [108], None)):  # 88: KuriboHack also asks
+                (99, [107, *range(109, 117)], None), (101, [108], None),
+                (124, [126], None)):  # 88: KuriboHack also asks; 124: every other tick-seeded Random
             sites = {offset(line) for line in lines} - {0}
             with self.subTest(reference=reference):
                 self.assertLessEqual(sites, calls[offset(reference)])

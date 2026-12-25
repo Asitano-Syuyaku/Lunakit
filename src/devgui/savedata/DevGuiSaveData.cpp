@@ -99,6 +99,11 @@ void DevGuiSaveData::read() {
         set->rescuePlace = place >= 0 && place <= int(Place::Ground) ? Place(place) : Place::Off;
         windows.tryGetBoolByKey(&set->rescueReload, "FallRescueReload");
         windows.tryGetBoolByKey(&set->rescueDuringTas, "FallRescueTas");
+        windows.tryGetBoolByKey(&set->fixOceanWaveSeed, "OceanWaveFixed");
+        // BYML integers are signed; the seed keeps its 32 bits.
+        int seed = static_cast<int>(set->oceanWaveSeed);
+        windows.tryGetIntByKey(&seed, "OceanWaveSeed");
+        set->oceanWaveSeed = static_cast<unsigned>(seed);
 
         for (int i = 0; i < set->getTotalSettings(); i++) {
             if (!set->getSettingEntry(i)->isAllowSave())
@@ -271,6 +276,8 @@ hk::Result DevGuiSaveData::write() {
     file->addInt("FallRescuePlace", int(set->rescuePlace));
     file->addBool("FallRescueReload", set->rescueReload);
     file->addBool("FallRescueTas", set->rescueDuringTas);
+    file->addBool("OceanWaveFixed", set->fixOceanWaveSeed);
+    file->addInt("OceanWaveSeed", static_cast<int>(set->oceanWaveSeed));
 
     for (int i = 0; i < set->getTotalSettings(); i++) {
         sead::FormatFixedSafeString<0x5> idxName("%X", i);
