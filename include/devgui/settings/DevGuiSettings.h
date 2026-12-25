@@ -68,6 +68,7 @@ public:
     enum class RescuePlace { Off, Slot, Entry, Ground };
     RescuePlace rescuePlace = RescuePlace::Off;
     bool rescueReload = false;
+    bool rescueDuringTas = false;
 
     using Key = SettingKey<defaults>;
 

@@ -297,7 +297,10 @@ bool begin(al::Scene* scene) {
         return false;
 
     auto* tas = STAS::instance();
-    if ((tas && (tas->isRunning() || tas->rewinding() || tas->isEndPending() || tas->hasStartTasks())) ||
+    // A rewind seeks by replaying the script. Rescue there too, or the replay would
+    // die where the first run was rescued.
+    const bool playback = settings->rescueDuringTas && tas && tas->isRunning() && (!tas->rewinding() || tas->seeking());
+    if ((tas && (((tas->isRunning() || tas->rewinding()) && !playback) || tas->isEndPending() || tas->hasStartTasks())) ||
         settings->getStateByName("Noclip") || CaptureHelper::isHeld()) {
         reload = {};
         history.ground = {};
@@ -319,6 +322,14 @@ void end(al::Scene* scene) {
         auto* holder = tryGetGameDataHolder();
         if (!holder || holder->mIsStageChanging) {
             reload = {};
+            return;
+        }
+        // Reloading under a running script would desync it. Restart the script from
+        // this scene's entry, like the Reload Scene hotkey.
+        if (auto* tas = STAS::instance(); tas && tas->isRunning()) {
+            reload.phase = Reload::Failed;
+            if (tas->canRestartScene())
+                tas->restartScene();
             return;
         }
         reload.phase = Reload::Loading;

@@ -98,6 +98,7 @@ void DevGuiSaveData::read() {
         using Place = DevGuiSettings::RescuePlace;
         set->rescuePlace = place >= 0 && place <= int(Place::Ground) ? Place(place) : Place::Off;
         windows.tryGetBoolByKey(&set->rescueReload, "FallRescueReload");
+        windows.tryGetBoolByKey(&set->rescueDuringTas, "FallRescueTas");
 
         for (int i = 0; i < set->getTotalSettings(); i++) {
             if (!set->getSettingEntry(i)->isAllowSave())
@@ -269,6 +270,7 @@ hk::Result DevGuiSaveData::write() {
     file->pushHash("Settings");
     file->addInt("FallRescuePlace", int(set->rescuePlace));
     file->addBool("FallRescueReload", set->rescueReload);
+    file->addBool("FallRescueTas", set->rescueDuringTas);
 
     for (int i = 0; i < set->getTotalSettings(); i++) {
         sead::FormatFixedSafeString<0x5> idxName("%X", i);

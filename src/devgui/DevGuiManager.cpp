@@ -36,6 +36,7 @@
 #include "devgui/windows/WindowDupHotkeys.h"
 #include "devgui/windows/WindowEditor.h"
 #include "devgui/windows/WindowFPS.h"
+#include "devgui/windows/WindowFallRescue.h"
 #include "devgui/windows/WindowFreecam.h"
 #include "devgui/windows/WindowGroup.h"
 #include "devgui/windows/WindowHitboxes.h"
@@ -85,6 +86,7 @@ void DevGuiManager::createElements() {
     createWindow<WindowMemoryManage>(windowNameMemoryManage, true);
     createWindow<WindowFreecam>(windowNameFreecam, false);
     createWindow<WindowHitboxes>(windowNameHitboxes, false);
+    createWindow<WindowFallRescue>(windowNameFallRescue, false);
 
     // Create all home menu tabs
     Logger::log("Constructing all home menu items\n");

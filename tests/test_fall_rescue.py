@@ -20,7 +20,7 @@ program = r'''
 #include <typeinfo>
 uintptr_t tid = 1;
 bool falling, handled, recovery, lastHP, grounded, binding, demo, held, accept = true;
-int follows, resets, kills;
+int follows, resets, kills, restarts;
 struct Play {};
 namespace sead { struct Vector3f { float x,y,z; }; struct Quatf { float w,x,y,z; }; }
 namespace al {
@@ -84,17 +84,20 @@ bool teleport(PlayerActorHakoniwa*, sead::Vector3f v, sead::Quatf q) {
 }
 }
 struct STAS {
-    bool running{}, rewind{};
+    bool running{}, rewind{}, seek{}, restartable{};
     static STAS* instance() { static STAS tas; return &tas; }
     bool isRunning() { return running; }
     bool rewinding() { return rewind; }
+    bool seeking() { return seek; }
+    bool canRestartScene() { return restartable; }
+    void restartScene() { ++restarts; running=false; rewind=true; }
     bool isEndPending() { return false; }
     bool hasStartTasks() { return false; }
     static void followTeleport() { ++follows; }
 };
 struct DevGuiSettings {
     enum class RescuePlace { Off, Slot, Entry, Ground } rescuePlace{};
-    bool rescueReload{}, noclip{};
+    bool rescueReload{}, rescueDuringTas{}, noclip{};
     bool getStateByName(const char*) { return noclip; }
 } settings;
 struct CategoryWarp {
@@ -191,6 +194,24 @@ int main() {
     sceneInit(&scene); accept=true;
     start(); assert(!marioArea(&p)); finish();
     for(int i=0;i<89;++i) tick();
+    start(); assert(marioArea(&p)); finish();
+
+    // During a TAS: off by default, teleports also while a rewind seeks.
+    auto* tas = STAS::instance();
+    tas->running=true; settings.rescueReload=false; settings.rescuePlace=Place::Entry;
+    p.pos.x=10; sceneInit(&scene); assert(!begin(&scene));
+    settings.rescueDuringTas=true;
+    p.pos.x=20; start(); assert(!marioArea(&p) && p.pos.x==10); finish();
+    tas->rewind=true; assert(!begin(&scene));
+    tas->seek=true; p.pos.x=20; start(); assert(!marioArea(&p) && p.pos.x==10); finish();
+    tas->rewind=tas->seek=false;
+    // Reload restarts the script instead of reloading under it.
+    const int before=kills; settings.rescueReload=true; tas->restartable=true;
+    start(); assert(!marioArea(&p) && restarts==0); finish();
+    assert(restarts==1 && kills==before && !begin(&scene));
+    // No checkpoint: the TAS dies normally instead of being held alive.
+    sceneInit(&scene); tas->running=true; tas->rewind=tas->restartable=false;
+    start(); assert(!marioArea(&p)); finish(); assert(restarts==1 && kills==before);
     start(); assert(marioArea(&p)); finish();
 }
 '''
