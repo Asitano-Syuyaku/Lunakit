@@ -12,6 +12,7 @@ def between(start, end):
 
 
 program = r'''
+#include "devgui/settings/LeafWind.h"
 #include <cassert>
 #include <atomic>
 namespace TasRandom { unsigned words[4]={}; auto state(){return words;} }

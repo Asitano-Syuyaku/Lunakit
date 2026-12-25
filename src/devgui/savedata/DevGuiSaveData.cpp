@@ -104,6 +104,10 @@ void DevGuiSaveData::read() {
         int seed = static_cast<int>(set->oceanWaveSeed);
         windows.tryGetIntByKey(&seed, "OceanWaveSeed");
         set->oceanWaveSeed = static_cast<unsigned>(seed);
+        windows.tryGetBoolByKey(&set->fixLeafWind, "LeafWindFixed");
+        seed = static_cast<int>(set->leafWindSeed);
+        windows.tryGetIntByKey(&seed, "LeafWindSeed");
+        set->leafWindSeed = static_cast<unsigned>(seed);
 
         for (int i = 0; i < set->getTotalSettings(); i++) {
             if (!set->getSettingEntry(i)->isAllowSave())
@@ -278,6 +282,8 @@ hk::Result DevGuiSaveData::write() {
     file->addBool("FallRescueTas", set->rescueDuringTas);
     file->addBool("OceanWaveFixed", set->fixOceanWaveSeed);
     file->addInt("OceanWaveSeed", static_cast<int>(set->oceanWaveSeed));
+    file->addBool("LeafWindFixed", set->fixLeafWind);
+    file->addInt("LeafWindSeed", static_cast<int>(set->leafWindSeed));
 
     for (int i = 0; i < set->getTotalSettings(); i++) {
         sead::FormatFixedSafeString<0x5> idxName("%X", i);

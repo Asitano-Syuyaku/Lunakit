@@ -17,7 +17,7 @@ for kind, fields, line in re.findall(r'\{Kind::(\w+), ([^}]+)\}, // L2:(\d+)', S
 
 class CompatTables(unittest.TestCase):
     def test_structure(self):
-        self.assertEqual(list(ROWS), list(range(2, 127)))
+        self.assertEqual(list(ROWS), list(range(2, 129)))
         self.assertEqual(len(TEXT), 24)
         stages = set()
         for line, (kind, fields) in ROWS.items():
@@ -71,12 +71,32 @@ class CompatTables(unittest.TestCase):
                 (70, range(73, 84), 0), (84, [90], 0), (85, [91], 0), (86, [92], 0),
                 (88, [93], 1), (89, [94, 95, 96], 0), (97, [98], 0),
                 (99, [107, *range(109, 117)], None), (101, [108], None),
-                (124, [126], None)):  # 88: KuriboHack also asks; 124: every other tick-seeded Random
+                (124, [126], None), (127, [128], None)):  # 88: KuriboHack also asks; 124: every other tick-seeded Random
             sites = {offset(line) for line in lines} - {0}
             with self.subTest(reference=reference):
                 self.assertLessEqual(sites, calls[offset(reference)])
                 if others is not None:
                     self.assertEqual(len(calls[offset(reference)] - sites), others)
+
+    def check_leaf_loop(self, path, column, start, this_offset, index_offset):
+        if not path.is_file():
+            self.skipTest(str(path))
+        with path.open('rb') as image:
+            target, prologue = ROWS[127][1][column:column + 2]
+            call, bl = ROWS[128][1][column:column + 2]
+            for offset, word in ((start + this_offset, 0xaa0003f3),  # mov x19, x0
+                                 (start + index_offset, 0xaa1f03f4),  # mov x20, xzr
+                                 (call - 4, 0xbc356920), (call, bl),
+                                 (call + 4, 0x1e292000), (target, prologue)):
+                image.seek(offset)
+                self.assertEqual(image.read(4), struct.pack('<I', word))
+            self.assertEqual(bl, 0x94000000 | ((target - call) // 4))
+
+    def test_leaf_100(self):
+        self.check_leaf_loop(ROOT / 'build-hakkun/research/main100-flat.bin', 0, 0x21af68, 0x18, 0x48)
+
+    def test_leaf_130(self):
+        self.check_leaf_loop(IMAGES / 'main130-flat.bin', 2, 0x1f3dd0, 0x1c, 0x4c)
 
     def test_calls_100(self):
         self.check_calls('main100-flat.bin', 0)

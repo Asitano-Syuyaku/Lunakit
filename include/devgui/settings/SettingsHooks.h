@@ -15,3 +15,5 @@ bool isCaptureNoclipReady();
 // Seeds the ocean waves of the next stage load from the settings instead of the system tick.
 [[nodiscard]] bool installOceanWaveSeed();
 bool isOceanWaveSeedReady();
+[[nodiscard]] bool installLeafWind();
+bool isLeafWindReady();

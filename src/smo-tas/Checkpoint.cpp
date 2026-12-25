@@ -1,3 +1,4 @@
+#include "devgui/settings/LeafWind.h"
 #include "smo-tas/STAS.h"
 #include "smo-tas/TasRandom.h"
 
@@ -750,6 +751,7 @@ struct STAS::Snapshot {
     SceneEntry entry;
     Temporary temporary;
     FallRescue::SavedPoses rescue;
+    LeafWind::Counts leafWind;
     struct {
         // Preserve the original bit patterns, even for non-finite floats.
         u8 hands[0x18], spine[0x10];
@@ -934,6 +936,7 @@ bool STAS::replayBoundary(Timeline::Entry* point, GameDataHolder* holder, const 
         markDivergence(point->frame, error);
         return false;
     }
+    LeafWind::counts = s.leafWind;
     s.checkInit(*this, random, false);
     expectNextCheckpoint(point->frame);
     mFirstMovement = &s;
@@ -1073,6 +1076,7 @@ bool STAS::captureCheckpoint(bool first) {
     s.file = file;
     s.slot = slot;
     s.sceneStart = first;
+    s.leafWind = LeafWind::counts;
     if (!first) {
         auto* player = tryGetPlayerActorHakoniwa();
         auto* hp = file->getPlayerHitPointData();
@@ -1240,6 +1244,7 @@ bool STAS::restorePlayback() {
     }
     if (s.sceneStart && !s.restoreRipple())
         return fail("ripple-buffers");
+    LeafWind::counts = s.leafWind;
     // This load has reached movement. An unclaimed request must never
     // apply to a later natural visit to the same stage.
     seedPending.store(false, std::memory_order_release);

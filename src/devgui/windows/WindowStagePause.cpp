@@ -1,3 +1,4 @@
+#include "devgui/settings/LeafWind.h"
 #include "devgui/windows/WindowStagePause.h"
 
 #include "hk/hook/Trampoline.h"
@@ -259,6 +260,7 @@ bool WindowStagePause::tryAdvanceFrame() {
 
 HkTrampoline StageSceneInitHook = [](TrampolineStatic(), StageScene* thisPtr, al::SceneInitInfo* initInfo) -> void {
     LK_SCOPE(StageSceneInitHook);
+    LeafWind::beginScene();
     const auto reloadSnap = CategoryReloadScene::captureStageInit();
     orig(thisPtr, initInfo);
     CategoryReloadScene::recordStageEntrance(thisPtr, reloadSnap);
@@ -294,6 +296,7 @@ HkTrampoline construct130 = [](TrampolineStatic(), StageScene* scene) -> StageSc
 };
 
 HkTrampoline init130 = [](TrampolineStatic(), StageScene* scene, al::SceneInitInfo* info) -> void {
+    LeafWind::beginScene();
     const auto reloadSnap = CategoryReloadScene::captureStageInit();
     orig(scene, info);
     CategoryReloadScene::recordStageEntrance(scene, reloadSnap);

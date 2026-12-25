@@ -20,6 +20,7 @@ def method(signature):
     return stas[start:stas.index("\n}", start)+2]
 
 program = r'''
+#include "devgui/settings/LeafWind.h"
 #include <cassert>
 #include <atomic>
 #include <vector>
@@ -318,6 +319,8 @@ void rippleBoundary(){
     t.mResume=t.mCheckpoints.atOrBefore(4058);
     assert(!t.mResume->state.ripple.present);
     t.clearCheckpoints();
+    LeafWind::counts.size=1;
+    LeafWind::counts.trees[0].draws[1]=42;
     assert(t.captureCheckpoint(true));
     t.mResume=t.mCheckpoints.atOrBefore(4058);
     assert(t.mResume->state.ripple.present);
@@ -336,7 +339,9 @@ void rippleBoundary(){
     live.spine=q;
     for(int i=0;i<2;++i){
         memset(h,0xff,sizeof(h));memset(q,0xff,sizeof(q));
+        LeafWind::counts={};
         assert(t.restorePlayback() && t.mFirstMovement);
+        assert(LeafWind::counts.size==1 && LeafWind::counts.trees[0].draws[1]==42);
         assert(h[0]==1 && q[0]==0x7fc01234);
         assert(!memcmp(h+1,hands+1,sizeof(h)-4) && !memcmp(q+1,spine+1,sizeof(q)-4));
         assert(!hands[0] && !spine[0] && live.hands==h && live.spine==q);

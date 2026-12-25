@@ -890,11 +890,12 @@ void installClipDraw() {
         bootLog("[LunaKit] clip draw patch failed\n");
 }
 
-void installCallHooks() {
+void installCallHooks(bool stageInitInstalled) {
     bootLog("[LunaKit] first visit exit %s\n", installFirstVisitExit() ? "installed" : "skipped");
     bootLog("[LunaKit] No Damage contacts %s\n", installNoDamageContacts() ? "installed" : "skipped");
     bootLog("[LunaKit] capture Noclip %s\n", installCaptureNoclip() ? "installed" : "skipped");
     bootLog("[LunaKit] ocean wave seed %s\n", installOceanWaveSeed() ? "installed" : "skipped");
+    bootLog("[LunaKit] leaf wind %s\n", stageInitInstalled && installLeafWind() ? "installed" : "skipped");
 }
 
 void installGui130() {
@@ -916,12 +917,13 @@ void installGui130() {
 
     // Each feature checks its own original instructions and installs nothing
     // on a mismatch, so one failure leaves the others usable.
-    bootLog("[LunaKit] StageScene hooks %s\n", installStageScene130() ? "installed" : "skipped");
+    const bool stageInitInstalled = installStageScene130();
+    bootLog("[LunaKit] StageScene hooks %s\n", stageInitInstalled ? "installed" : "skipped");
     const bool inputInstalled = STAS::installHooks130();
     bootLog("[LunaKit] TAS hooks %s\n", inputInstalled ? "installed" : "skipped");
     bootLog("[LunaKit] ObserverCamera hooks %s\n", ObserverCamera::install130() ? "installed" : "skipped");
     bootLog("[LunaKit] settings hooks %s\n", installSettingsHooks130() ? "installed" : "skipped");
-    installCallHooks();
+    installCallHooks(stageInitInstalled);
     bootLog("[LunaKit] KFR trace hooks mask=0x%x\n", lunakit::installKfrTrace130());
     // As on 1.0.0, freecam stacks a second trampoline on drawMain after
     // DrawMainHook, which installGui130 has already placed and verified.
@@ -1039,7 +1041,7 @@ extern "C" void hkMain() {
 
     // DevGui cheats
     DevGuiHooks::exlInstallDevGuiHooks();  // Located in devgui/DevGuiHooks.cpp
-    installCallHooks();
+    installCallHooks(true);
 
     // SD File Redirection
     RedirectFileDevice.installAtSym<"_ZNK4sead13FileDeviceMgr18findDeviceFromPathERKNS_14SafeStringBaseIcEEPNS_22BufferedSafeStringBaseIcEE">();

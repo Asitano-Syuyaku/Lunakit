@@ -72,6 +72,8 @@ public:
     // The default seed makes the water surface flat and invisible.
     bool fixOceanWaveSeed = false;
     unsigned oceanWaveSeed = 4473966;
+    bool fixLeafWind = false;
+    unsigned leafWindSeed = 0;
 
     using Key = SettingKey<defaults>;
 

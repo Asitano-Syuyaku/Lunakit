@@ -5,6 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 program = r'''
+#include "devgui/settings/LeafWind.h"
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -33,7 +34,7 @@ namespace compat { GameVersion version; GameVersion gameVersion() { return versi
 bool noDamageOn, held, rescue;
 namespace FallRescue { bool deadFloor(const void*, bool immune) { assert(immune == noDamageOn); return !immune && rescue; } }
 namespace CaptureHelper { bool isHeld() { return held; } }
-struct DevGuiSettings { bool fixOceanWaveSeed = false; unsigned oceanWaveSeed = 0; bool getStateByName(std::string_view n) { assert(n == "No Damage"); return noDamageOn; } } settings;
+struct DevGuiSettings { bool fixOceanWaveSeed = false; unsigned oceanWaveSeed = 0; bool fixLeafWind = false; unsigned leafWindSeed = 0; bool getStateByName(std::string_view n) { assert(n == "No Damage"); return noDamageOn; } } settings;
 struct DevGuiManager {
     static DevGuiManager* instance() { static DevGuiManager m; return &m; }
     DevGuiSettings* getSettings() { return &settings; }
@@ -51,7 +52,7 @@ uint32_t original(unsigned line) {
     return version == GameVersion::V130 ? s.original130 : s.original100;
 }
 uint32_t& word(unsigned line) { return *reinterpret_cast<uint32_t*>(image + offset(line)); }
-void fill() { for (unsigned i = 70; i <= 126; ++i) if (offset(i)) word(i) = original(i); }
+void fill() { for (unsigned i = 70; i <= 128; ++i) if (offset(i)) word(i) = original(i); }
 
 void install(bool (*installer)(), unsigned first, unsigned last, int calls) {
     fill();
@@ -66,11 +67,11 @@ void install(bool (*installer)(), unsigned first, unsigned last, int calls) {
         writes = 0;
         failAt = fail;
         assert(!installer());
-        for (unsigned i = 70; i <= 126; ++i) assert(!offset(i) || word(i) == original(i));
+        for (unsigned i = 70; i <= 128; ++i) assert(!offset(i) || word(i) == original(i));
     }
     writes = failAt = 0;
     assert(installer() && writes == calls);
-    for (unsigned i = 70; i <= 126; ++i) {
+    for (unsigned i = 70; i <= 128; ++i) {
         if (!offset(i)) continue;
         const bool patched = i >= first && i <= last && patchSites[i - 2].kind == Kind::Branch;
         assert(patched ? word(i) >> 26 == 0x25 && word(i) != original(i) : word(i) == original(i));
@@ -88,6 +89,43 @@ void jump(unsigned line, void* target) {
     memcpy(image + offset(line), code, 12);
 }
 void heap(size_t at, bool set) { *reinterpret_cast<void**>(loader + at) = set ? loader : nullptr; }
+
+int draws;
+void leafBehaviour() {
+    jump(127, (void*)+[]() { ++draws; return 0.125f; });
+    struct Actor { unsigned char padding[0x138]; float x, y, z; };
+    Actor a{{}, 2908.9954f, 1077.2750f, 8166.5103f}, b{{}, -1.9f, 2.9f, -3.9f};
+    settings.fixLeafWind = false;
+    settings.leafWindSeed = 0;
+    LeafWind::beginScene();
+    settings.fixLeafWind = true;
+    draws = 0;
+    assert(leafRandom(nullptr, 1) == 0.125f && draws == 1);
+    LeafWind::beginScene();
+    settings.fixLeafWind = false;
+    settings.leafWindSeed = ~0u;
+    assert(mix(0x65cfebed) == 0xc8afdc84);
+    assert(mix(0x66e7563d) == 0x6cb1f1f8);
+    assert(leafRandom(&a, 1) == 3561720 / 8388608.f);
+    assert(leafRandom(&a, 5) == 5732304 / 8388608.f);
+    assert(leafRandom(&b, 1) == 4715070 / 8388608.f);
+    assert(leafRandom(&a, 1) == 2830996 / 8388608.f);
+    Actor moved = a;
+    assert(leafRandom(&moved, 1) == 7242372 / 8388608.f && draws == 6);
+    settings.fixLeafWind = true;
+    LeafWind::beginScene();
+    assert(leafRandom(&b, 0) == 5911740 / 8388608.f);
+    settings.leafWindSeed = 0;
+    LeafWind::beginScene();
+    assert(leafRandom(&a, 1) == 3561720 / 8388608.f);
+    for (int i = 1; i < 32; ++i) {
+        b.x = i;
+        leafRandom(&b, 1);
+    }
+    b.x = 32;
+    assert(leafRandom(&b, 1) == 0.125f && draws == 40);
+    assert(leafRandom(&a, 1) == 2830996 / 8388608.f && draws == 41);
+}
 
 void behaviour() {
     jump(70, (void*)+[](void* l, int w, int s) { assert(l == loader && s == 3); requested = w; return answer; });
@@ -134,7 +172,7 @@ void behaviour() {
 }
 int main() {
     version = GameVersion::Unknown;
-    assert(!installFirstVisitExit() && !installNoDamageContacts() && !installCaptureNoclip() && !installOceanWaveSeed() && !writes);
+    assert(!installFirstVisitExit() && !installNoDamageContacts() && !installCaptureNoclip() && !installOceanWaveSeed() && !installLeafWind() && !writes);
     for (auto v : {GameVersion::V100, GameVersion::V130}) {
         version = v;
         const bool old = v == GameVersion::V100;
@@ -149,8 +187,11 @@ int main() {
         install(installOceanWaveSeed, 124, 126, 1);
         assert(isOceanWaveSeedReady());
         oceanWaveSeedReady = false;
+        install(installLeafWind, 127, 128, 1);
+        assert(isLeafWindReady());
         assert(!mprotect(image, sizeof(image), PROT_READ | PROT_WRITE | PROT_EXEC));
         behaviour();
+        leafBehaviour();
     }
 }
 '''

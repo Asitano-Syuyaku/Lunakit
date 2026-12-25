@@ -96,29 +96,32 @@ private:
     bool mPatchFailed = false;
 };
 
-class CategoryOcean : public CategoryBase {
+template <bool Leaves>
+class CategoryWindSeed : public CategoryBase {
 public:
     using CategoryBase::CategoryBase;
 
     void updateCatDisplay() override {
         CategoryBase::updateCatDisplay();
 
-        if (!isOceanWaveSeedReady()) {
-            ImGui::TextUnformatted("The wave seed is not available.");
+        if (!(Leaves ? isLeafWindReady() : isOceanWaveSeedReady())) {
+            ImGui::TextUnformatted(Leaves ? "Leaf wind is not available." : "The wave seed is not available.");
             return;
         }
 
         auto* manager = DevGuiManager::instance();
         auto* set = manager->getSettings();
-        bool changed = ImGui::Checkbox("Fix Wave Seed", &set->fixOceanWaveSeed);
+        auto& seed = Leaves ? set->leafWindSeed : set->oceanWaveSeed;
+        bool changed = ImGui::Checkbox(Leaves ? "Fix Leaf Wind" : "Fix Wave Seed",
+                                       Leaves ? &set->fixLeafWind : &set->fixOceanWaveSeed);
 
         // Keep a half-typed number out of a stage load.
         if (!mIsEditing)
-            mSeed = set->oceanWaveSeed;
+            mSeed = seed;
         ImGui::InputScalar("Seed", ImGuiDataType_U32, &mSeed);
         mIsEditing = ImGui::IsItemActive();
-        if (!mIsEditing && mSeed != set->oceanWaveSeed) {
-            set->oceanWaveSeed = mSeed;
+        if (!mIsEditing && mSeed != seed) {
+            seed = mSeed;
             changed = true;
         }
         ImGui::TextUnformatted("Applies from the next stage load.");
@@ -132,6 +135,8 @@ private:
     bool mIsEditing = false;
 };
 
+using CategoryOcean = CategoryWindSeed<false>;
+using CategoryLeaves = CategoryWindSeed<true>;
 }  // namespace
 
 bool WindowEditor::growSeeds() {
@@ -150,5 +155,6 @@ WindowEditor::WindowEditor(DevGuiManager* parent, const char* winName, bool isAc
     if (compat::isV100() || compat::isV130()) {
         createCategory<CategorySeeds>("Seeds", "Skip the growth timer for planted seeds");
         createCategory<CategoryOcean>("Ocean", "Fix the random waves in Lake and Seaside");
+        createCategory<CategoryLeaves>("Leaves", "Fix the wind on the trees in Lost");
     }
 }

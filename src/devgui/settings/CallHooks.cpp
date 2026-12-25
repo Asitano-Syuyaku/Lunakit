@@ -1,3 +1,4 @@
+#include "devgui/settings/LeafWind.h"
 #include "compat/PatchSites.h"
 #include "devgui/DevGuiManager.h"
 #include "devgui/settings/DevGuiSettings.h"
@@ -29,15 +30,61 @@ enum : unsigned {
     OceanWaveFirst = 124,
     InitTick = OceanWaveFirst,
     InitSeed,
+    LeafRandom = 127,
 };
 
 bool captureNoclipReady;
 bool oceanWaveSeedReady;
+bool leafWindReady, fixLeafWind;
+uint32_t leafWindSeed;
 
 template <class Function>
 Function* game(unsigned line) {
     return reinterpret_cast<Function*>(compat::mainFunction(line));
 }
+
+uint32_t mix(uint32_t h) {
+    h ^= h >> 16;
+    h *= 0x85ebca6b;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35;
+    return h ^ (h >> 16);
+}
+
+float leafRandom(const void* actor, unsigned leaf) {
+    const float original = game<float()>(LeafRandom)();
+    if (!fixLeafWind || leaf >= 6)
+        return original;
+
+    float pos[3];
+    __builtin_memcpy(pos, static_cast<const uint8_t*>(actor) + 0x138, sizeof(pos));
+    auto& table = LeafWind::counts;
+    unsigned i = 0;
+    for (; i < table.size; ++i) {
+        const auto& tree = table.trees[i];
+        if (tree.x == pos[0] && tree.y == pos[1] && tree.z == pos[2])
+            break;
+    }
+    if (i == 32)
+        return original;
+    if (i == table.size)
+        table.trees[table.size++] = {pos[0], pos[1], pos[2], {}};
+
+    const uint32_t key = mix(uint32_t(int32_t(pos[0])) * 73856093u ^ uint32_t(int32_t(pos[1])) * 19349663u ^
+                             uint32_t(int32_t(pos[2])) * 83492791u);
+    const uint32_t n = table.trees[i].draws[leaf]++ * 8 + leaf;
+    const uint32_t u = mix(leafWindSeed + key + n * 0x9E3779B9u);
+    return float(u >> 9) * (1.0f / 8388608.0f);
+}
+
+#ifdef __aarch64__
+// Both control loops keep this in x19 and the unscaled leaf index in x20.
+__attribute__((naked)) void leafWindCall() {
+    asm volatile("mov x0, x19\nmov w1, w20\nb %0" : : "i"(leafRandom));
+}
+#else
+constexpr auto leafWindCall = leafRandom;
+#endif
 
 template <class Function>
 uintptr_t address(Function* function) {
@@ -134,4 +181,20 @@ bool installOceanWaveSeed() {
 
 bool isOceanWaveSeedReady() {
     return oceanWaveSeedReady;
+}
+
+bool installLeafWind() {
+    const uintptr_t callbacks[] = {0, address(leafWindCall)};
+    return leafWindReady = compat::replaceCalls(LeafRandom, callbacks);
+}
+
+bool isLeafWindReady() {
+    return leafWindReady;
+}
+
+void LeafWind::beginScene() {
+    counts = {};
+    const auto* settings = DevGuiManager::instance()->getSettings();
+    fixLeafWind = settings->fixLeafWind;
+    leafWindSeed = settings->leafWindSeed;
 }

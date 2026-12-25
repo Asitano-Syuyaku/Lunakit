@@ -5,7 +5,7 @@
 namespace compat {
 
 // L2 order preserves shared entries (C1/C2 and both drawMain hooks).
-const PatchSite patchSites[125] = {
+const PatchSite patchSites[127] = {
     {Kind::Reference, 0x444028, 0xa9ba6ffc, 0x3e67d0, 0xa9ba6ffc, 0}, // L2:2 $initMarioModelCommon
     {Kind::Fixed, 0x84763c, 0x52800a00, 0x5be380, 0x52800a00, 0xd2807300}, // L2:3 $kCollisionServerSize
     {Kind::Branch, 0x84769c, 0x940029d2, 0x5be390, 0x940024f8, 0x94000000}, // L2:4 CustomKCollisionServer_ctor
@@ -134,6 +134,8 @@ const PatchSite patchSites[125] = {
     {Kind::Reference, 0x762010, 0xf81e0ff3, 0x96a150, 0xf81e0ff3, 0}, // L2:124 sead::Random::init()
     {Kind::Reference, 0x762070, 0x4a417828, 0x96a1b0, 0x4a417828, 0}, // L2:125 sead::Random::init(u32)
     {Kind::Branch, 0x992930, 0x97f73db8, 0x701790, 0x9409a270, 0x94000000}, // L2:126 Random::init(): al::RandomTextureKeeper
+    {Kind::Reference, 0x9227d0, 0xa9bf7bfd, 0x692e40, 0xa9bf7bfd, 0}, // L2:127 al::getRandom()
+    {Kind::Branch, 0x21afe0, 0x941c1dfc, 0x1f3e70, 0x94127bf4, 0x94000000}, // L2:128 BendLeafTree::control
 };
 
 static bool matches130(const PatchSite& site) {
