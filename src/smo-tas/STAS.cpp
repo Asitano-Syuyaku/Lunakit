@@ -668,7 +668,11 @@ void STAS::applyCommand(const Command* cmd) {
         if (!holder)
             break;
 
-        HomeMenuWorlds::warpToStage(holder, c.stageName, c.scenario, &c);
+        const bool warped = HomeMenuWorlds::warpToStage(holder, c.stageName, c.scenario, &c);
+        // The script's opening warp starts fresh, like Reload Scene: full health and
+        // music from the beginning. Later warps are part of the route.
+        if (warped && holder->mIsStageChanging && mCurFrame <= 0)
+            CategoryReloadScene::resetForTasStart(tryGetStageScene(), holder);
         break;
     }
 
@@ -1012,9 +1016,9 @@ void STAS::tryKillForRewind() {
     if (isRunning() && !selectCheckpoint())
         return;
     // Reproduce the checkpoint's original scene entry (keeping mShopStatus and
-    // start ID intact for Checkpoint.cpp). Only stop stray "Shop" BGM if the
-    // original entry did not have Shop BGM playing.
-    if (!CategoryReloadScene::tryReloadAtEntranceForTas(scene, shouldStopShopBgmForRewind())) {
+    // start ID intact for Checkpoint.cpp). Music starts over, except when the
+    // original entry had Shop BGM playing: that entry must be reproduced.
+    if (!CategoryReloadScene::tryReloadAtEntranceForTas(scene, shouldResetSoundForRewind())) {
         Logger::log("Rewind: reload failed target=%u reason=refused\n", mTarget);
         mResume = nullptr;
         return;

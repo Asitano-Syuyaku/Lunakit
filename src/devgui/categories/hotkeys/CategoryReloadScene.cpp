@@ -17,6 +17,7 @@
 #include "game/Scene/SceneAudioSystemPauseController.h"
 #include "game/System/GameDataFile.h"
 #include "game/System/GameDataFunction.h"
+#include "game/System/PlayerHitPointData.h"
 #include "game/System/GameDataHolder.h"
 
 #include "custom/game/Scene/StageScene.h"
@@ -39,8 +40,6 @@ enum : unsigned {
     L2StopAllSound = 119,
     L2ClearBgmData = 120,
     L2ClearAllFreezedSe = 121,
-    L2IsPlayingBgmNamed = 122,
-    L2StopBgmNamed = 123,
 };
 
 struct SavedEntrance {
@@ -139,7 +138,18 @@ bool isShopEntrance(StageScene* scene, const char* startId) {
     return false;
 }
 
-void resetAudioAndSceneState(StageScene* scene, bool restoreEntrance) {
+// A fresh entry has full health. Same rule as PlayerHitPointData::recoverMax.
+void recoverHealth(GameDataHolder* holder) {
+    auto* file = holder ? holder->getGameDataFile() : nullptr;
+    auto* health = file ? file->getPlayerHitPointData() : nullptr;
+    if (!health)
+        return;
+    const bool assist = health->mIsKidsMode && !health->mIsForceNormalMode;
+    const bool extra = health->mIsHaveMaxUpItem && !health->mIsForceNormalMode;
+    health->mCurrentHealth = (assist ? 6 : 3) + (extra ? 3 : 0);
+}
+
+void resetAudio(StageScene* scene) {
     const compat::Layout* layout = compat::selectLayout();
     if (!layout || !scene)
         return;
@@ -180,12 +190,20 @@ void resetAudioAndSceneState(StageScene* scene, bool restoreEntrance) {
     //    and finalize + restart AudioDuckingDirector on both directors.
     if (auto* procRestart = verifiedGameFn<void(const void*, const void*, bool)>(L2ProcForRestart))
         procRestart(sceneAudio, seqAudio, false);
+}
+
+void resetAudioAndSceneState(StageScene* scene, bool restoreEntrance) {
+    const compat::Layout* layout = compat::selectLayout();
+    if (!layout || !scene)
+        return;
+    resetAudio(scene);
 
     // 5. Clear non-save sequence/scene flags that survive StageScene::kill():
     //    boss battle / invalid-save flags and shop post-buy status.
     GameDataHolder* holder = tryGetGameDataHolder();
     if (!holder)
         return;
+    recoverHealth(holder);
     if (auto* seqInfo = edit::field<unsigned char*>(holder, layout->GameDataHolder_mSequenceInfo)) {
         *reinterpret_cast<int32_t*>(seqInfo + 0) = 0; // mSceneStatus
         seqInfo[4] = 0;                               // mIsBossBattle
@@ -372,18 +390,18 @@ bool CategoryReloadScene::tryReloadAtEntrance(StageScene* scene) {
     return true;
 }
 
-bool CategoryReloadScene::tryReloadAtEntranceForTas(StageScene* scene, bool stopShopBgm) {
+bool CategoryReloadScene::tryReloadAtEntranceForTas(StageScene* scene, bool resetSound) {
     if (!canReloadScene(scene))
         return false;
-    if (stopShopBgm) {
-        const auto* keeper = static_cast<const al::IUseAudioKeeper*>(scene);
-        auto* isPlayingNamed = verifiedGameFn<bool(const al::IUseAudioKeeper*, const char*)>(L2IsPlayingBgmNamed);
-        auto* stopNamed = verifiedGameFn<void(const al::IUseAudioKeeper*, const char*, int)>(L2StopBgmNamed);
-        if (isPlayingNamed && stopNamed && isPlayingNamed(keeper, "Shop"))
-            stopNamed(keeper, "Shop", 0);
-    }
+    if (resetSound)
+        resetAudio(scene);
     scene->kill();
     return true;
+}
+
+void CategoryReloadScene::resetForTasStart(StageScene* scene, GameDataHolder* holder) {
+    resetAudio(scene);
+    recoverHealth(holder);
 }
 
 void CategoryReloadScene::updateCatDisplay() {

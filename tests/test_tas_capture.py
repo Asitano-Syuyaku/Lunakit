@@ -639,7 +639,7 @@ int main(){
     world=2;arrival.home=3;assert(t.selectCheckpoint() && t.mResume->frame==3800);
     arrival.home=2;arrival.hole=true;assert(t.selectCheckpoint() && t.mResume->frame==3800);
     t.mTarget=0;pose.entry.warp=true;assert(!t.selectCheckpoint());pose.entry.warp=false;
-    // Verify entryError catches shopStatus mismatch and shouldStopShopBgmForRewind matches saved BGM.
+    // Verify entryError catches shopStatus mismatch and shouldResetSoundForRewind matches saved BGM.
     t.mResume=t.mCheckpoints.atOrBefore(3900);
     auto& rs=t.mResume->state;
     const bool prevWarp=rs.entry.warp;
@@ -649,9 +649,9 @@ int main(){
     current.shopStatus=1; assert(!rs.entryError());
     rs.entry.shopStatus=0; current.shopStatus=0;
     rs.entry.warp=prevWarp;
-    rs.entry.hasBgm=true; rs.entry.shopBgm=false; assert(t.shouldStopShopBgmForRewind());
-    rs.entry.shopBgm=true; assert(!t.shouldStopShopBgmForRewind());
-    rs.entry.hasBgm=false; rs.entry.shopBgm=false; assert(!t.shouldStopShopBgmForRewind());
+    rs.entry.hasBgm=true; rs.entry.shopBgm=false; assert(t.shouldResetSoundForRewind());
+    rs.entry.shopBgm=true; assert(!t.shouldResetSoundForRewind());
+    rs.entry.hasBgm=false; rs.entry.shopBgm=false; assert(!t.shouldResetSoundForRewind());
     t.mResume=nullptr;
     Writer::len=STAS::Timeline::maxPayload;
     t.mCurFrame=3999;assert(!t.captureCheckpoint(true) && Logger::last.find("history-alloc")!=std::string::npos);

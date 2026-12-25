@@ -1444,9 +1444,9 @@ void STAS::restartScene(bool allowSeek) {
     }
 }
 
-bool STAS::shouldStopShopBgmForRewind() const {
+bool STAS::shouldResetSoundForRewind() const {
     if (!mResume || !mResume->state.sceneStart)
-        return false;
+        return true;
     const auto& e = mResume->state.entry;
     return e.hasBgm && !e.shopBgm;
 }

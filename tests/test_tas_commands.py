@@ -52,11 +52,14 @@ struct HomeMenuWorlds {static bool warpToStage(GameDataHolderAccessor,const char
 int* tryGetPlayerActor(){assert(false);return nullptr;}
 namespace PlayerFunction {bool isPlayerDeadStatus(int*){return false;}}
 namespace GameDataFunction {bool tryChangeNextStage(GameDataHolder*,ChangeStageInfo*){assert(false);return false;}}
+struct StageScene{};StageScene* tryGetStageScene(){return nullptr;}
+int freshStarts=0;
+struct CategoryReloadScene {static void resetForTasStart(StageScene*,GameDataHolder* h){assert(h->changed==1);++freshStarts;}};
 struct Command {CommandType type;u64 size;u8* data;};
 '''
 program = prefix + warp + reader + validation + r'''
 struct STAS {
- const char* mCurMarTASer="";const char* mCurCapTASer="";
+ const char* mCurMarTASer="";const char* mCurCapTASer="";long mCurFrame=-1;
  void apply(Command* cmd){if(!isValidCmd(cmd->type,cmd->size))return;switch(cmd->type){
  case CommandType::SECTION:{
 ''' + command('SECTION', 'COMMENT') + r'''
@@ -79,6 +82,10 @@ int main(){
  std::vector<u8> go{1,0,0,0,2,0,'S',0,2,0,'E',0};
  for(size_t n=0;n<go.size();++n){STAS tas;std::vector<u8> bytes(go.begin(),go.begin()+n);Command c{CommandType::GO,n,bytes.data()};tas.apply(&c);assert(holder.changed==0);}
  STAS tas;Command c{CommandType::GO,go.size(),go.data()};tas.apply(&c);assert(holder.changed==1);
+ // Only an accepted opening warp starts fresh; a later one is part of the route.
+ assert(freshStarts==1);
+ for(long frame:{0L,1L,500L}){holder.changed=0;holder.mIsStageChanging=false;tas.mCurFrame=frame;tas.apply(&c);assert(freshStarts==2);}
+ holder.changed=0;holder.accept=false;holder.mIsStageChanging=false;tas.mCurFrame=-1;tas.apply(&c);assert(freshStarts==2);
  // On 1.3.0 a substage warp sets its world first, and puts it back if the game refuses.
  edit::field<WorldList*>(&holder,compat::layout130.GameDataHolder_mWorldList)=&worldList;
  auto warp=[&](compat::GameVersion v,int main,int sub,bool accept,bool back=false,bool changing=false){

@@ -109,8 +109,15 @@ struct PlayerActorHakoniwa {};
 struct SceneAudioSystemPauseController {
     void resume(int delay) { al::log.push_back("resume:" + std::to_string(delay)); }
 };
+struct PlayerHitPointData {
+    bool mIsKidsMode = false;
+    int mCurrentHealth = 0;
+    bool mIsHaveMaxUpItem = false, mIsForceNormalMode = false;
+};
 struct GameDataFile {
     unsigned char raw[0xc00]{};
+    PlayerHitPointData hp;
+    PlayerHitPointData* getPlayerHitPointData() { return &hp; }
     const char* getPlayerStartId() const { return ""; }
 };
 struct GameDataHolderAccessor { void* mData = nullptr; };
@@ -376,7 +383,7 @@ int main() {
         demoKeeper.nerve = &playDemoNerve;
         stateCtrl.info = &pauseInfo;
         assert(!CategoryReloadScene::tryReloadAtEntrance(&scene));
-        assert(!CategoryReloadScene::tryReloadAtEntranceForTas(&scene));
+        assert(!CategoryReloadScene::tryReloadAtEntranceForTas(&scene, true));
         assert(al::log.empty());
 
         sceneKeeper.nerve = &playNerve;
@@ -384,36 +391,46 @@ int main() {
         demoKeeper.nerve = &skipDemoNerve;
         stateCtrl.info = &skipInfo;
         assert(!CategoryReloadScene::tryReloadAtEntrance(&scene));
-        assert(!CategoryReloadScene::tryReloadAtEntranceForTas(&scene));
+        assert(!CategoryReloadScene::tryReloadAtEntranceForTas(&scene, true));
         assert(al::log.empty());
 
-        // 4. TAS path preserves Checkpoint::SceneEntry state (mShopStatus, start ID, restart point);
-        //    only stops stray "Shop" BGM when stopShopBgm == true and Shop BGM is playing.
+        // 4. TAS path preserves Checkpoint::SceneEntry state (mShopStatus, start ID, restart point)
+        //    and health (the checkpoint restores it); it can reset the sound.
         demoKeeper.nerve = &playDemoNerve;
-        gShopBgmPlaying = true;
-        assert(CategoryReloadScene::tryReloadAtEntranceForTas(&scene, false));
-        assert(al::log == std::vector<std::string>({"kill"}));
-        assert(*reinterpret_cast<int32_t*>(seqInfo + 0) == 1 && *reinterpret_cast<int32_t*>(seqInfo + 8) == 2);
-        assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId).cstr(), "obj1234") == 0);
-        assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mRestartPoint).cstr(), "obj999") == 0);
+        file.hp.mCurrentHealth = 1;
+        for (bool sound : {false, true}) {
+            al::log.clear();
+            assert(CategoryReloadScene::tryReloadAtEntranceForTas(&scene, sound));
+            assert(al::log == (sound ? fullAudioOrder : std::vector<std::string>({"kill"})));
+            assert(file.hp.mCurrentHealth == 1);
+            assert(*reinterpret_cast<int32_t*>(seqInfo + 0) == 1 && *reinterpret_cast<int32_t*>(seqInfo + 8) == 2);
+            assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId).cstr(), "obj1234") == 0);
+            assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mRestartPoint).cstr(), "obj999") == 0);
+        }
 
+        // 4b. A script's opening warp gets the same sound reset and full health, without a kill.
         al::log.clear();
-        assert(CategoryReloadScene::tryReloadAtEntranceForTas(&scene, true));
-        assert(al::log == std::vector<std::string>({"isPlayingBgm:Shop", "stopBgm:Shop:0", "kill"}));
-        assert(*reinterpret_cast<int32_t*>(seqInfo + 8) == 2);
-        assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId).cstr(), "obj1234") == 0);
-
+        CategoryReloadScene::resetForTasStart(&scene, &holder);
+        assert(al::log == std::vector<std::string>(fullAudioOrder.begin(), fullAudioOrder.end() - 1));
+        assert(file.hp.mCurrentHealth == 3 && *reinterpret_cast<int32_t*>(seqInfo + 8) == 2);
         al::log.clear();
-        gShopBgmPlaying = false;
-        assert(CategoryReloadScene::tryReloadAtEntranceForTas(&scene, true));
-        assert(al::log == std::vector<std::string>({"isPlayingBgm:Shop", "kill"}));
+        file.hp = {true, 1, true, false};
+        CategoryReloadScene::resetForTasStart(nullptr, &holder);
+        assert(al::log.empty() && file.hp.mCurrentHealth == 9);
+        file.hp = {false, 1, true, false};
+        CategoryReloadScene::resetForTasStart(nullptr, &holder);
+        assert(file.hp.mCurrentHealth == 6);
+        file.hp = {true, 1, true, true};
+        CategoryReloadScene::resetForTasStart(nullptr, &holder);
+        assert(file.hp.mCurrentHealth == 3);
+        file.hp = {false, 1, false, false};
 
         // 5. Full entrance reload runs complete audio reset in exact order, resets GameSequenceInfo,
         //    restores shop entrance "start" (preventing ShoppingWatcherStateWear), clears RestartPoint.
         al::log.clear();
         gAllowAudioFns = true;
         assert(CategoryReloadScene::tryReloadAtEntrance(&scene));
-        assert(al::log == fullAudioOrder);
+        assert(al::log == fullAudioOrder && file.hp.mCurrentHealth == 3);
         assert(*reinterpret_cast<int32_t*>(seqInfo + 0) == 0 && seqInfo[4] == 0 && seqInfo[5] == 0);
         assert(*reinterpret_cast<int32_t*>(seqInfo + 8) == 0);
         assert(strcmp(edit::field<sead::FixedSafeString<128>>(&file, layout->GameDataFile_mPlayerStartId).cstr(), "start") == 0);

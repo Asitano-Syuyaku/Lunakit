@@ -5,6 +5,7 @@
 #include "devgui/categories/hotkeys/CategoryHotkeyBase.h"
 
 class GameDataFile;
+class GameDataHolder;
 class StageScene;
 
 class CategoryReloadScene : public CategoryHotkeyBase {
@@ -27,9 +28,10 @@ public:
     bool tryReload();
     static bool tryReloadAtEntrance(StageScene* scene);
     // Reloads for TAS rewind/restart without clearing Checkpoint::SceneEntry state
-    // (mShopStatus, start ID). Optionally stops stray "Shop" BGM if the original scene
-    // entry did not have Shop BGM playing.
-    static bool tryReloadAtEntranceForTas(StageScene* scene, bool stopShopBgm = false);
+    // (mShopStatus, start ID). Health comes back with the checkpoint's game data.
+    static bool tryReloadAtEntranceForTas(StageScene* scene, bool resetSound);
+    // The same fresh start for a script that begins with a stage warp. scene may be null.
+    static void resetForTasStart(StageScene* scene, GameDataHolder* holder);
 
     static StageInitSnapshot captureStageInit();
     static void recordStageEntrance(StageScene* scene, const StageInitSnapshot& snap);

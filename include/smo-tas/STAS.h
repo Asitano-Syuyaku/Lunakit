@@ -206,7 +206,7 @@ private:
     void finishFirstMovement();
     bool mRestored = false;
     u32 mReloadWaitFrames = 0;
-    bool shouldStopShopBgmForRewind() const;
+    bool shouldResetSoundForRewind() const;
     void clearCheckpoints();
     bool captureCheckpoint(bool first);
     bool selectCheckpoint();
