@@ -84,14 +84,14 @@ bool teleport(PlayerActorHakoniwa*, sead::Vector3f v, sead::Quatf q) {
 }
 }
 struct STAS {
-    bool running{}, rewind{}, seek{}, restartable{};
+    bool running{}, rewind{}, seek{}, restartable{}, ending{};
     static STAS* instance() { static STAS tas; return &tas; }
     bool isRunning() { return running; }
     bool rewinding() { return rewind; }
     bool seeking() { return seek; }
     bool canRestartScene(bool allowSeek) { return running && (!rewind || (allowSeek && seek)) && restartable; }
     void restartScene(bool allowSeek) { assert(canRestartScene(allowSeek)); ++restarts; running=false; rewind=true; seek=false; }
-    bool isEndPending() { return false; }
+    bool isEndPending() { return ending; }
     bool hasStartTasks() { return false; }
     static void followTeleport() { ++follows; }
 };
@@ -216,6 +216,22 @@ int main() {
     tas->rewind=tas->seek=true;
     start(); assert(!marioArea(&p) && p.pos.x==44); finish();
     tas->rewind=tas->seek=false;
+    // The last scripted movement still belongs to the run. Hand off in
+    // midair without losing the last ground, even if the next frame is manual.
+    tas->ending=true; p.pos.x=75; tick();
+    tas->ending=tas->running=false;
+    start(); assert(!marioArea(&p) && p.pos.x==44);
+    p.pos.x=76; // remaining movement after the death callback
+    finish(); assert(p.pos.x==44);
+    // Landing on the last input must update the point used in manual play.
+    tas->running=tas->ending=grounded=true; p.pos.x=55; tick();
+    tas->running=tas->ending=grounded=false; p.pos.x=90;
+    start(); assert(!marioArea(&p) && p.pos.x==55); finish();
+    // A fall on the final input is rescued too, but only when opted in.
+    tas->running=tas->ending=true; p.pos.x=91;
+    start(); assert(!marioArea(&p) && p.pos.x==55); finish();
+    settings.rescueDuringTas=false; assert(!begin(&scene));
+    tas->ending=false; settings.rescueDuringTas=true;
     // Reload restarts the script instead of reloading under it.
     const int before=kills; settings.rescueReload=true; tas->restartable=true;
     start(); assert(!marioArea(&p)); end(&scene);

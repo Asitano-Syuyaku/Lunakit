@@ -84,7 +84,9 @@ struct Reload {
 } reload{};
 
 Place place;
-bool reloadEnabled, rescued, lethalFloor;
+bool reloadEnabled, lethalFloor;
+Actor* rescuedBody;
+Pose rescuedPose;
 
 bool active() {
     const auto id = owner.load(std::memory_order_acquire);
@@ -164,7 +166,7 @@ bool rescue(Actor* body, bool actorOwnDeath = false) {
     Player* player = history.player;
     if (!alive(player) || !alive(body) || rs::isActiveDemo(player) || rs::isPlayerBinding(player))
         return false;
-    if (rescued || reload.phase == Reload::Requested || reload.phase == Reload::Loading)
+    if (rescuedBody || reload.phase == Reload::Requested || reload.phase == Reload::Loading)
         return true;
     // The stock recovery consumes HP without dying. Independent actor checks don't go through it.
     auto* safety = player->mRecoverySafetyPoint;
@@ -172,8 +174,11 @@ bool rescue(Actor* body, bool actorOwnDeath = false) {
         return false;
     Pose target = destination(body);
     if (!reloadEnabled) {
-        rescued = apply(player, body, target);
-        return rescued;
+        if (!apply(player, body, target))
+            return false;
+        rescuedBody = body;
+        rescuedPose = target;
+        return true;
     }
     if (reload.phase == Reload::Failed)
         return false;
@@ -314,13 +319,16 @@ bool begin(al::Scene* scene) {
     // A rewind seeks by replaying the script. Rescue there too, or the replay would
     // die where the first run was rescued.
     const bool playback = settings->rescueDuringTas && tas && tas->isRunning() && (!tas->rewinding() || tas->seeking());
-    if ((tas && (((tas->isRunning() || tas->rewinding()) && !playback) || tas->isEndPending() || tas->hasStartTasks())) ||
+    // End is set before the last movement and cleared by finishFrame(). Keep
+    // tracking ground through that movement so manual play inherits it.
+    if ((tas && (((tas->isRunning() || tas->rewinding() || tas->isEndPending()) && !playback) || tas->hasStartTasks())) ||
         settings->getStateByName("Noclip") || CaptureHelper::isHeld()) {
         reload = {};
         history.ground = {};
         return false;
     }
-    rescued = lethalFloor = false;
+    rescuedBody = nullptr;
+    lethalFloor = false;
     owner.store(threadId(), std::memory_order_release);
     return true;
 }
@@ -344,6 +352,17 @@ void end(al::Scene* scene) {
     }
     if (!alive(body) || rs::isActiveDemo(player))
         return;
+    if (rescuedBody) {
+        // A death check can run before the actor finishes its movement.
+        // Correct any later displacement, but never move a different capture.
+        if (body == rescuedBody) {
+            const auto& pos = al::getTrans(body);
+            const auto& target = rescuedPose.pos;
+            if (pos.x != target.x || pos.y != target.y || pos.z != target.z)
+                apply(player, body, rescuedPose);
+        }
+        return;
+    }
     if (reload.phase == Reload::Arrived) {
         auto* holder = tryGetGameDataHolder();
         const char* stage = stageName(holder);
@@ -360,7 +379,7 @@ void end(al::Scene* scene) {
             }
         }
     }
-    if (place == Place::Ground && !rescued && !lethalFloor && !rs::isPlayerBinding(player))
+    if (place == Place::Ground && !lethalFloor && !rs::isPlayerBinding(player))
         recordGround(player, body);
 }
 
