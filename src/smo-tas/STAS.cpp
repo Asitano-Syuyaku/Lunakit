@@ -1,4 +1,5 @@
 #include "smo-tas/STAS.h"
+#include "helpers/FallRescue.h"
 
 #include <cctype>
 
@@ -809,10 +810,14 @@ void STAS::exeUpdate() {
     mCurFrame++;
 }
 
-void STAS::finishFrame() {
+void STAS::finishFrame(al::Scene* rescueScene) {
     LK_SCOPE(STAS_finishFrame);
     if (mFirstMovement)
         finishFirstMovement();
+    // A successful restart clears End. Give it the last scripted movement
+    // before endScript releases the script and its checkpoints.
+    if (rescueScene)
+        FallRescue::finishReload(rescueScene);
     if (mFinishTasks)
         finishRewindFrame();
     else if (mMotionRelease == MotionRelease::Applied)

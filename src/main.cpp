@@ -238,8 +238,8 @@ HkTrampoline RunTasHookScene = [](TrampolineStatic(), al::Scene* scene) -> void 
 #endif
     ObserverCameraResearch::endPhaseFrame(scene, phaseFrame);
     if (auto* tas = STAS::instance())
-        tas->finishFrame();
-    if (rescue)
+        tas->finishFrame(rescue ? scene : nullptr);
+    else if (rescue)
         FallRescue::finishReload(scene);
     ObserverCameraResearch::traceScene(ObserverCameraResearch::SceneTrace::Event::MovementEnd, scene);
 };

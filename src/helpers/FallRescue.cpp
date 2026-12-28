@@ -383,7 +383,7 @@ void end(al::Scene* scene) {
         recordGround(player, body);
 }
 
-// Finish observation and the TAS frame before killing the scene or releasing motion.
+// After movement observation, while the last TAS frame still owns its checkpoints.
 void finishReload(al::Scene* scene) {
     if (reload.phase != Reload::Requested)
         return;
@@ -393,7 +393,9 @@ void finishReload(al::Scene* scene) {
         return;
     }
     if (auto* tas = STAS::instance(); tas && tas->isRunning()) {
-        reload.phase = Reload::Failed;
+        // A save may have started after the death check. A refused TAS
+        // restart must not latch Failed for the rest of the scene.
+        reload = {};
         if (tas->canRestartScene(true))
             tas->restartScene(true);
         return;

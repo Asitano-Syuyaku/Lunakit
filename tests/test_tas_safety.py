@@ -71,6 +71,7 @@ struct GhostManager {bool recording=false;int ended=0;static GhostManager* insta
 struct Logger {static void log(const char*,...){}};
 struct {int Wait;} NrvSTAS;
 struct CmdMotion {u8 player=0,conId=2,pad[2]={}; Vec accel,gyro;};
+namespace FallRescue { void finishReload(Scene*); }
 struct STAS {
  static inline STAS* current=nullptr;static STAS* instance(){return current;}
  enum class MotionRelease {None,Pending,Applied};MotionRelease mMotionRelease=MotionRelease::None;bool mActiveMotion[2][2]={};
@@ -82,13 +83,13 @@ struct STAS {
  bool mReloading=false,mSavedDone=false;int mSpeed=8,mSavedSpeed=2,mSpeedupFrame=0,mSavedUntil=99;
  int mTarget=0;bool mPauseAtTarget=true,mKeepSpeedAtTarget=false;unsigned mUserSpeed=0;bool mIsSpeedupDone=false;enum {NewStage=4};unsigned mStartTasks=0;void clearCheckpoints(){}void* mResume=nullptr;bool mRestored=false;
  long long mCurFrame=0,mNextFrame=0; std::array<u64,2> mPrevButtons{};bool mIsUseAbsJoystick=false;const char* mCurMarTASer="";const char* mCurCapTASer="";
- void exeUpdate();void finishFrame();void applyCommand(const Command* cmd){motion(cmd);}
+ void exeUpdate();void finishFrame(Scene* = nullptr);void applyCommand(const Command* cmd){motion(cmd);}
  void endScript(bool preserveMotion=false); void motion(const Command* cmd){do {
 '''
 program = prefix + motion + r'''
  }while(false);}
 };
-''' + end_script + method(source, 'void STAS::exeUpdate()')  + ''.join(method(source, name) for name in ['void STAS::cancelRewind()', 'void STAS::finishFrame()', 'void STAS::finishRewindFrame()', 'void STAS::restoreMotion()', 'void STAS::prepareFrame(', 'void STAS::refreshReleasedMotion(', 'bool STAS::ownsController(', 'bool STAS::ownsMotionController(']) + r'''
+''' + end_script + method(source, 'void STAS::exeUpdate()')  + ''.join(method(source, name) for name in ['void STAS::cancelRewind()', 'void STAS::finishFrame(', 'void STAS::finishRewindFrame()', 'void STAS::restoreMotion()', 'void STAS::prepareFrame(', 'void STAS::refreshReleasedMotion(', 'bool STAS::ownsController(', 'bool STAS::ownsMotionController(']) + r'''
 struct Pair {
  sead::AccelerometerAddon a[2];al::PadGyroAddon g[2];al::NpadController c;
  Pair(){for(int i=0;i<2;++i){a[i].mId=1;a[i].mController=&c;g[i].mId=4;g[i].mController=&c;c.a[i]=&a[i];c.g[i]=&g[i];}}
@@ -98,6 +99,13 @@ void orig(al::NpadController*){++samples;}
 bool orig(al::JoyPadAccelerometerAddon*){++samples;return true;}
 bool orig(al::PadGyroAddon*){++samples;return false;}
 ''' + hooks + r'''
+namespace FallRescue {
+ STAS* restarting=nullptr;
+ void finishReload(Scene* scene) {
+   assert(scene && restarting->mScript && (restarting->mFinishTasks & STAS::End));
+   restarting->mFinishTasks &= ~STAS::End;
+ }
+}
 int main(){
  sead::ControllerMgr manager;sead::ControllerMgr::manager=&manager;Pair p,q;
  manager.mControllers.p[0]=&p.c;manager.mControllers.p[1]=&q.c;
@@ -198,6 +206,9 @@ int main(){
      tas.prepareFrame(&scene);tas.finishFrame();assert(replacement.a[0].mAcceleration.y==9 && replacement.c.mSixAxisSensorCount==0);manager.mControllers.p[0]=&p.c;}
    assert(tas.mMotionRelease==STAS::MotionRelease::None);tas.endScript();
  }
+ // A fall on the final movement restarts before endScript frees the script.
+ tas.mScript=new Script;tas.mFinishTasks=STAS::End;FallRescue::restarting=&tas;
+ tas.finishFrame(&scene);assert(tas.mScript && !tas.mFinishTasks);tas.endScript();
  // A script ending without motion does not schedule any post-TAS override.
  tas.mScript=new Script;tas.mCurFrame=0;tas.mNextFrame=0;tas.exeUpdate();tas.finishFrame();
  assert(!tas.mScript && tas.mMotionRelease==STAS::MotionRelease::None);
@@ -220,7 +231,7 @@ int main(){
 }
 '''
 hook = (ROOT / 'src/main.cpp').read_text().split('HkTrampoline RunTasHookScene', 1)[1].split('HkTrampoline SceneEndInitHook', 1)[0]
-assert hook.index('orig(scene);') < hook.index('tas->finishFrame();')
+assert hook.index('orig(scene);') < hook.index('tas->finishFrame(rescue ? scene : nullptr);')
 main = (ROOT / 'src/main.cpp').read_text()
 assert main.index('tas->prepareFrame(scene);') < main.index('tas->setScene(scene);')
 controller_hook=source.split('HkTrampoline inputHookCont',1)[1].split('HkTrampoline inputHookAccel',1)[0]

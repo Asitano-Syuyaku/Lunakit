@@ -1427,7 +1427,18 @@ bool STAS::canRestartScene(bool allowSeek) {
     if (!isRunning() || (rewinding() && !(allowSeek && seeking())) || mCurFrame < 0)
         return false;
     const auto limit = mExpectedFrame >= 0 && mCurFrame >= mExpectedFrame ? mExpectedFrame - 1 : mCurFrame;
-    return limit >= 0 && mCheckpoints.atOrBefore(static_cast<u32>(limit)) != nullptr;
+    if (limit < 0)
+        return false;
+    auto* point = mCheckpoints.atOrBefore(static_cast<u32>(limit));
+    if (!allowSeek)
+        return point != nullptr;
+    // Fall Rescue runs on the game thread. Before suppressing death, check
+    // the same fallback and save readiness as selectCheckpoint(), without
+    // changing the active seek or its resume point.
+    auto* holder = tryGetGameDataHolder();
+    while (point && point->state.unsafeArrival(holder))
+        point = point->next;
+    return point && !point->state.restoreError(holder, point->data());
 }
 
 void STAS::restartScene(bool allowSeek) {

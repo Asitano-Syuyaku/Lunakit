@@ -631,7 +631,12 @@ int main(){
     t.mCurFrame=-1;
     assert(!t.captureCheckpoint(true) && Logger::last.find("duplicate-zero")!=std::string::npos);
     assert(t.mCheckpoints.atOrBefore(100)->frame==0);
-    holder.busy=true;assert(!t.selectCheckpoint() && Logger::last.find("save-busy")!=std::string::npos);
+    t.mCurFrame=0;
+    assert(t.canRestartScene(true));
+    holder.busy=true;
+    assert(!t.canRestartScene(true));
+    t.mCurFrame=-1;
+    assert(!t.selectCheckpoint() && Logger::last.find("save-busy")!=std::string::npos);
     holder.busy=false;assert(t.selectCheckpoint() && !t.mResume->frame && t.mResume->state.random[3]==4);
     auto& pose=t.mResume->state;assert(playerReads==1 && pose.position.x==10 && pose.rotation==20 && pose.velocity.x==30 && pose.health==2);
     assert(pose.entry.shopTalk.shown==7);

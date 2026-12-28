@@ -232,6 +232,12 @@ int main() {
     start(); assert(!marioArea(&p) && p.pos.x==55); finish();
     settings.rescueDuringTas=false; assert(!begin(&scene));
     tas->ending=false; settings.rescueDuringTas=true;
+    // A save can begin between the death check and the end of movement.
+    // Refusing that restart must not disable the next rescue.
+    settings.rescueReload=tas->restartable=true;
+    start(); assert(!marioArea(&p)); end(&scene);
+    tas->restartable=false; finishReload(&scene);
+    assert(restarts==0 && reload.phase==Reload::Idle);
     // Reload restarts the script instead of reloading under it.
     const int before=kills; settings.rescueReload=true; tas->restartable=true;
     start(); assert(!marioArea(&p)); end(&scene);

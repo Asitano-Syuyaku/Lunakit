@@ -53,7 +53,7 @@ public:
     void endScript(bool preserveMotion = false);
     void prepareFrame(al::Scene* scene);
     void refreshReleasedMotion(al::NpadController* controller);
-    void finishFrame();
+    void finishFrame(al::Scene* rescueScene);
     static bool installCheckpointHooks(bool v130);
     void setCheckpointScratchParent(sead::Heap* heap) { mScratchParent = heap; }
     void stageInitialized(al::Scene* scene);
