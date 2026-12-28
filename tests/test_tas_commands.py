@@ -41,17 +41,17 @@ struct GameDataFile {alignas(8) unsigned char memory[0xc00]{};} file;
 int& currentWorld(){return edit::field<int>(&file,compat::layout130.GameDataFile_mCurrentWorldId);}
 struct GameDataHolder {
  alignas(8) unsigned char memory[0x400]{};
- int changed=0,worldAtChange=-1;bool mIsStageChanging=false,accept=true;
+ int changed=0,worldAtChange=-1;bool mIsStageChanging=false,mIsStageEnding=false,accept=true;
  GameDataFile* getGameDataFile(){return &file;}
  void changeNextStage(ChangeStageInfo*){++changed;worldAtChange=currentWorld();mIsStageChanging=accept;}
 } holder;
 GameDataHolder* tryGetGameDataHolder(){return &holder;}
-struct ChangeStageInfo {enum SubScenarioType {NO_SUB_SCENARIO};ChangeStageInfo(GameDataHolder*,const char* entrance,const char* stage,bool,int,SubScenarioType){assert(std::string(stage)=="S");assert(std::string(entrance)=="E");}};
+struct ChangeStageInfo {enum SubScenarioType {NO_SUB_SCENARIO};ChangeStageInfo(GameDataHolder*,const char* entrance,const char* stage,bool,int,SubScenarioType){assert(std::string(stage)=="S");assert(std::string(entrance)=="E" || std::string(entrance)=="start");}};
 struct GameDataHolderAccessor {GameDataHolder* mData;GameDataHolderAccessor(GameDataHolder* h):mData(h){}};
 struct HomeMenuWorlds {static bool warpToStage(GameDataHolderAccessor,const char*,int,const CmdGo*);};
-int* tryGetPlayerActor(){assert(false);return nullptr;}
+int* tryGetPlayerActor(){static int player;return &player;}
 namespace PlayerFunction {bool isPlayerDeadStatus(int*){return false;}}
-namespace GameDataFunction {bool tryChangeNextStage(GameDataHolder*,ChangeStageInfo*){assert(false);return false;}}
+namespace GameDataFunction {bool tryChangeNextStage(GameDataHolder* h,ChangeStageInfo* i){h->changeNextStage(i);return true;}}
 struct StageScene{};StageScene* tryGetStageScene(){return nullptr;}
 int freshStarts=0;
 struct CategoryReloadScene {static void resetForTasStart(StageScene*,GameDataHolder* h){assert(h->changed==1);++freshStarts;}};
@@ -101,6 +101,20 @@ int main(){
  warp(V130,-1,5,true,true);assert(holder.worldAtChange==3 && currentWorld()==3);
  warp(V130,-1,5,true,false,true);assert(holder.worldAtChange==3 && currentWorld()==3);
  warp(V100,-1,5,true);assert(holder.worldAtChange==3 && currentWorld()==3);
+ // Mailbox command 9 and the Worlds menu supply no CmdGo. A nonempty
+ // request can return true even if the holder ignored it.
+ auto manual=[&](int main,int sub,bool accept){
+  compat::version=V130;worldList.main=main;worldList.sub=sub;currentWorld()=3;
+  holder.changed=0;holder.accept=accept;holder.mIsStageChanging=false;
+  return HomeMenuWorlds::warpToStage(&holder,"S",-1,nullptr);
+ };
+ assert(manual(-1,13,true) && holder.worldAtChange==13 && currentWorld()==13);
+ assert(!manual(-1,13,false) && holder.worldAtChange==13 && currentWorld()==3);
+ assert(manual(13,13,true) && holder.worldAtChange==3);
+ for(int world:{-1,3,17}){assert(manual(-1,world,true) && holder.worldAtChange==3);}
+ assert(!HomeMenuWorlds::warpToStage(&holder,"S",-1,nullptr) && holder.changed==1);
+ holder.mIsStageEnding=true;
+ assert(!manual(-1,13,true) && holder.changed==0 && currentWorld()==3);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='lunakit-commands-test-') as d:

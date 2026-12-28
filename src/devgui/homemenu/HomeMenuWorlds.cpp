@@ -111,7 +111,12 @@ inline const char* HomeMenuWorlds::getScenarioType(KingdomEnglishNameMain& entry
 }
 
 bool HomeMenuWorlds::warpToStage(GameDataHolderAccessor data, const char* stageName, int scenario, const CmdGo* script) {
+    auto* holder = data.mData;
+    if (!holder || !stageName || !*stageName)
+        return false;
     if (!script) {
+        if (compat::isV130() && (holder->mIsStageChanging || holder->mIsStageEnding))
+            return false;
         auto* player = tryGetPlayerActor();
         if (!player || PlayerFunction::isPlayerDeadStatus(player))
             return false;
@@ -120,11 +125,16 @@ bool HomeMenuWorlds::warpToStage(GameDataHolderAccessor data, const char* stageN
     const auto sub = script ? static_cast<ChangeStageInfo::SubScenarioType>(script->subScenario)
                             : ChangeStageInfo::SubScenarioType::NO_SUB_SCENARIO;
     ChangeStageInfo info(data.mData, script ? script->entrId : "start", stageName, script && script->returnPrev, scenario, sub);
-    if (!script)
-        return GameDataFunction::tryChangeNextStage(data.mData, &info);
-    auto* holder = data.mData;
-    if (compat::isV130() && !script->returnPrev && !holder->mIsStageChanging) {
-        // The game updates the current world only for main stages.
+    auto request = [&] {
+        if (!script)
+            return GameDataFunction::tryChangeNextStage(holder, &info);
+        holder->changeNextStage(&info);
+        return true;
+    };
+    if (compat::isV130() && (!script || !script->returnPrev) && !holder->mIsStageChanging) {
+        // The game updates the current world only for main stages. Mailbox GO
+        // and menu warps need the same correction as a scripted GO, otherwise
+        // the loader can allocate resources for both kingdoms in one heap.
         auto* worlds = edit::field<WorldList*>(holder, compat::layout130.GameDataHolder_mWorldList);
         auto* file = holder->getGameDataFile();
         if (file && worlds && worlds->tryFindWorldIndexByMainStageName(stageName) < 0) {
@@ -133,13 +143,13 @@ bool HomeMenuWorlds::warpToStage(GameDataHolderAccessor data, const char* stageN
             if (world >= 0 && world < worlds->mWorldList.size() && world != current) {
                 const int previous = current;
                 current = world;
-                holder->changeNextStage(&info);
-                if (!holder->mIsStageChanging)
+                if (request() && holder->mIsStageChanging)
+                    return true;
+                if (holder->getGameDataFile() == file)
                     current = previous;
-                return holder->mIsStageChanging;
+                return false;
             }
         }
     }
-    holder->changeNextStage(&info);
-    return true;
+    return request();
 }

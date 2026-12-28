@@ -250,7 +250,7 @@ Reply executeGame(STAS& tas, u32 seq, u32 cmd) {
             ++n;
         if (!n || n >= 0x80 || static_cast<s32>(value) < -1)
             return {1, "Invalid stage or scenario"};
-        // GameDataHolder_mWorldList is unverified on 1.3.0 and walking it crashes; skip the name check.
+        // Use the same world lookup and substage correction as the Worlds menu.
         if (!HomeMenuWorlds::warpToStage(holder, name, static_cast<s32>(value)))
             return {4, "Stage change refused"};
         return {};
