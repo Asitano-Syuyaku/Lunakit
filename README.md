@@ -22,14 +22,14 @@ LunaKit is a development tool / modification of Super Mario Odyssey designed to 
 ## How to use:
 
 ### Installation on switch
-- Install Atmosphere and SMO V1.0.0
+- Install Atmosphere and SMO 1.0.0 or 1.3.0
 - Remove any previous mods that would cause conflicts
-- Download newest build from [releases](https://github.com/Amethyst-szs/smo-lunakit/releases/)
+- Build the `port/smo130` branch using the [build instructions](#building). One build detects SMO 1.0.0 and 1.3.0 at startup.
 - Drag and drop the included `atmosphere` and `LunaKit` folders onto the root of your SD card
 
 ### Installation on [Ryujinx](https://ryujinx.org/)
 - Enable mouse input in Ryujinx settings
-- Download newest build from [releases](https://github.com/Amethyst-szs/smo-lunakit/releases/)
+- Build the `port/smo130` branch using the [build instructions](#building). One build detects SMO 1.0.0 and 1.3.0 at startup.
 - Drag and drop the included `atmosphere` and `LunaKit` folders onto the root of the [emulated SD card](https://github.com/Ryujinx/Ryujinx/wiki/Ryujinx-Setup-&-Configuration-Guide#managing-mods)
 
 ### Installation on Yuzu is NOT actively supported.
